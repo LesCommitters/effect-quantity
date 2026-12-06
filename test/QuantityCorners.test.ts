@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual, throws } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Order, Quantity, Result } from "effect"
+import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { BigDecimal, Order, Result } from "effect"
 import { defined } from "./utils/outcome.ts"
 
 const V = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {} })

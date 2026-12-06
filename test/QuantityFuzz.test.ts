@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue } from "@effect/vitest/utils"
-import { Arbitrary, BigDecimal, Effect, Equal, Quantity, QuantityCompiler, QuantitySI, Result, Schema } from "effect"
+import { Quantity, QuantityCompiler, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { Arbitrary, BigDecimal, Effect, Equal, Result, Schema } from "effect"
 import * as fc from "fast-check"
 
 const runs = { numRuns: Number(process.env.QUANTITY_RUNS ?? 10000) }
@@ -551,7 +552,7 @@ describe("Quantity reading, against an independent reader", () => {
       const codec = Quantity.codec(QuantitySI.vocabulary, options)
       const compiled = Quantity.codec(QuantitySI.vocabulary, options)
       QuantityCompiler.compile(compiled)
-      const schema = Schema.QuantityFromString(codec)
+      const schema = QuantitySchema.QuantityFromString(codec)
       const encode = Schema.encodeSync(schema)
       const decode = Schema.decodeSync(schema)
       const result = await Effect.runPromise(Arbitrary.checkEffect(

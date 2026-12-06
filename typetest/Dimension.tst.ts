@@ -1,4 +1,4 @@
-import { Dimension } from "effect"
+import { Dimension } from "@lescommitters/effect-quantity"
 import { describe, expect, it } from "tstyche"
 
 const EUR = Dimension.make("EUR")

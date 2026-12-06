@@ -1,5 +1,5 @@
 import { assertTrue } from "@effect/vitest/utils"
-import { Quantity } from "effect"
+import { Quantity } from "@lescommitters/effect-quantity"
 
 // Unwraps an outcome, failing the test with its reason
 export const defined = <A>(outcome: Quantity.Outcome<A>): A => {

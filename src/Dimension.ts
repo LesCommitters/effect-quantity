@@ -15,20 +15,20 @@
  * @stability unstable
  * @since 4.2.1
  */
-import type * as Brand from "./Brand.ts"
-import * as Data from "./Data.ts"
-import * as Equal from "./Equal.ts"
-import * as Equ from "./Equivalence.ts"
-import { dual } from "./Function.ts"
-import * as Hash from "./Hash.ts"
-import type { Inspectable } from "./Inspectable.ts"
+import type * as Brand from "effect/Brand"
+import * as Data from "effect/Data"
+import * as Equal from "effect/Equal"
+import * as Equ from "effect/Equivalence"
+import { dual } from "effect/Function"
+import * as Hash from "effect/Hash"
+import type { Inspectable } from "effect/Inspectable"
+import * as order from "effect/Order"
+import type { Pipeable } from "effect/Pipeable"
+import { hasProperty } from "effect/Predicate"
+import * as Reducer from "effect/Reducer"
+import * as Result from "effect/Result"
+import type * as Types from "effect/Types"
 import * as internal from "./internal/dimension.ts"
-import * as order from "./Order.ts"
-import type { Pipeable } from "./Pipeable.ts"
-import { hasProperty } from "./Predicate.ts"
-import * as Reducer from "./Reducer.ts"
-import * as Result from "./Result.ts"
-import type * as Types from "./Types.ts"
 
 const TypeId = "~effect/Dimension"
 const DimensionErrorTypeId = "~effect/Dimension/DimensionError"
@@ -45,7 +45,7 @@ const DimensionErrorTypeId = "~effect/Dimension/DimensionError"
  * **Example** (Reading the exponents of a rate)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * const perSeat = Dimension.divide(Dimension.make("EUR"), Dimension.make("seat"))
  *
@@ -346,7 +346,7 @@ export const dimensionless: Dimension<{}> = unchecked([])
  * **Example** (Declaring base dimensions)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * Dimension.format(Dimension.make("m")) // => "m"
  *
@@ -408,7 +408,7 @@ type ValidExponents<E> = string extends keyof E ? { readonly "exponents known on
  * **Example** (Building a dimension from a record)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * Dimension.format(Dimension.fromExponents({ s: -2, m: 1, kg: 1, A: 0 })) // => "kg·m·s^-2"
  * ```
@@ -474,7 +474,7 @@ export const isDimensionless = (self: Dimension): boolean => self.exponents.leng
  * **Example** (Cancelling a rate)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * const seat = Dimension.make("seat")
  * const perSeat = Dimension.divide(Dimension.make("EUR"), seat)
@@ -623,7 +623,7 @@ export const Order: order.Order<Dimension> = order.make((self, that) => {
  * **Example** (The dimension of a product of factors)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * const factors = ["EUR", "seat^-1", "month^-1", "month"].map(Dimension.parseUnsafe)
  *
@@ -658,7 +658,7 @@ export const equals: {
  * **Example** (Formatting a dimension)
  *
  * ```ts import.meta.vitest
- * import { Dimension } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * Dimension.format(Dimension.fromExponents({ m: 2, l: 1 })) // => "l·m^2"
  * Dimension.format(Dimension.dimensionless) // => "1"
@@ -711,7 +711,8 @@ const parseOrThrow = (input: string): Dimension =>
  * **Example** (Round-tripping the text form)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Dimension } from "@lescommitters/effect-quantity"
  *
  * const dimension = Dimension.parseUnsafe("Cents·Poste^-1")
  *

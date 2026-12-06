@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Equal, Hash, Quantity, QuantityPoint } from "effect"
+import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal, Hash } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
 

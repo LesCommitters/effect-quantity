@@ -26,17 +26,17 @@
  * @stability unstable
  * @since 4.2.1
  */
-import * as BigDecimal from "./BigDecimal.ts"
+import * as BigDecimal from "effect/BigDecimal"
+import * as Equal from "effect/Equal"
+import { dual } from "effect/Function"
+import * as Hash from "effect/Hash"
+import type { Inspectable } from "effect/Inspectable"
+import * as order from "effect/Order"
+import type { Pipeable } from "effect/Pipeable"
+import { pipeArguments } from "effect/Pipeable"
+import { hasProperty } from "effect/Predicate"
 import * as Dimension from "./Dimension.ts"
-import * as Equal from "./Equal.ts"
-import { dual } from "./Function.ts"
-import * as Hash from "./Hash.ts"
-import type { Inspectable } from "./Inspectable.ts"
 import * as unchecked from "./internal/quantity.ts"
-import * as order from "./Order.ts"
-import type { Pipeable } from "./Pipeable.ts"
-import { pipeArguments } from "./Pipeable.ts"
-import { hasProperty } from "./Predicate.ts"
 import * as Quantity from "./Quantity.ts"
 
 type Exponents = Dimension.Exponents
@@ -183,7 +183,8 @@ export const isScale = (u: unknown): u is Scale => hasProperty(u, ScaleTypeId)
  * **Example** (Kelvin, Celsius, and Fahrenheit)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity, QuantityPoint } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
  *
  * const K = Quantity.makeUnit(Dimension.make("K"))
  * // 5/9 K: positive amounts define units

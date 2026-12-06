@@ -4,7 +4,8 @@
 // fixtures/quantity-spec/disagreements.txt, and the run must find exactly those.
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Quantity, QuantityPoint, QuantitySI, Result } from "effect"
+import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"

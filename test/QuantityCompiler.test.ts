@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Quantity, QuantityCompiler, Result } from "effect"
+import { Dimension, Quantity, QuantityCompiler } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
 import * as fc from "fast-check"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"

@@ -6,7 +6,8 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Equal, Quantity, QuantityPoint } from "effect"
+import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal } from "effect"
 import * as fc from "fast-check"
 import { andThen, defined } from "./utils/outcome.ts"
 

@@ -64,24 +64,24 @@
  * @stability unstable
  * @since 4.2.1
  */
-import * as BigDecimal from "./BigDecimal.ts"
-import type * as Brand from "./Brand.ts"
-import * as Combiner from "./Combiner.ts"
-import * as Data from "./Data.ts"
+import * as BigDecimal from "effect/BigDecimal"
+import type * as Brand from "effect/Brand"
+import * as Combiner from "effect/Combiner"
+import * as Data from "effect/Data"
+import * as Equal from "effect/Equal"
+import * as Equ from "effect/Equivalence"
+import { dual } from "effect/Function"
+import * as Hash from "effect/Hash"
+import type { Inspectable } from "effect/Inspectable"
+import * as Option from "effect/Option"
+import * as order from "effect/Order"
+import type { Pipeable } from "effect/Pipeable"
+import { hasProperty } from "effect/Predicate"
+import * as Reducer from "effect/Reducer"
+import * as Result from "effect/Result"
+import type * as Types from "effect/Types"
 import * as Dimension from "./Dimension.ts"
-import * as Equal from "./Equal.ts"
-import * as Equ from "./Equivalence.ts"
-import { dual } from "./Function.ts"
-import * as Hash from "./Hash.ts"
-import type { Inspectable } from "./Inspectable.ts"
 import * as internal from "./internal/dimension.ts"
-import * as Option from "./Option.ts"
-import * as order from "./Order.ts"
-import type { Pipeable } from "./Pipeable.ts"
-import { hasProperty } from "./Predicate.ts"
-import * as Reducer from "./Reducer.ts"
-import * as Result from "./Result.ts"
-import type * as Types from "./Types.ts"
 
 const TypeId = "~effect/Quantity"
 
@@ -181,7 +181,8 @@ export type Undefined = "division-by-zero" | "non-terminating" | "out-of-domain"
  * **Example** (A division, its reason, and as an Option)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Option, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal, Option } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { m, s } = QuantitySI.units
  * const metres = (n: bigint) => Quantity.make(BigDecimal.fromBigInt(n), m)
@@ -328,7 +329,7 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
  * **Example** (A scale read from configuration)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const scale: number = JSON.parse("3")
  *
@@ -613,7 +614,7 @@ export const isUnit = (u: unknown): u is Unit => hasProperty(u, UnitTypeId)
  * **Example** (Declaring scaled units)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const kiloEuro = Quantity.makeUnit(EUR, 3)
@@ -649,7 +650,8 @@ export const makeUnit = <D extends Exponents, const S extends number = 0>(
  * **Example** (Miles and hours)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const m = Quantity.makeUnit(Dimension.make("m"))
  * const mile = Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("1609.344"), m))
@@ -1343,7 +1345,8 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  * **Example** (Lengths and durations with factors)
  *
  * ```ts import.meta.vitest
- * import { Equal, Quantity } from "effect"
+ * import { Equal } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Travel = Quantity.vocabulary({ m: { km: 3, mi: "1609.344" }, s: { min: "60", h: "3600" } })
  *
@@ -1354,7 +1357,8 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  * **Example** (A billing vocabulary)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({
  *   EUR: { "€": 0, "k€": 3, "ct": -2 },
@@ -1390,7 +1394,8 @@ export const vocabulary = <const V extends VocabularyDefinition>(
  * **Example** (A vocabulary read from configuration)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const definition: Quantity.VocabularyDefinition = JSON.parse(`{ "EUR": { "€": 0, "k€": 1.5 } }`)
  * const result = Quantity.makeVocabulary(definition)
@@ -1537,7 +1542,8 @@ type Conflicts<A, B> = string extends keyof A ? never : string extends keyof B ?
  * **Example** (Composing vocabularies)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
  * const Physics = Quantity.vocabulary({ m: { km: 3 } })
@@ -1639,7 +1645,8 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  * **Example** (Minutes written in hours, exactly)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Time = Quantity.vocabulary({ s: { min: "60", h: "3600" } })
  * const minute = Quantity.decodeUnsafe("1 min", Time)
@@ -1788,7 +1795,8 @@ type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], un
  * **Example** (Reading only the written form)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
  * const strict = Quantity.codec(Billing, { read: Quantity.readings.strict })
@@ -1878,7 +1886,8 @@ export const readings: {
  * **Example** (French amounts, to the cent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
  * const invoice = Quantity.codec(Billing, { ...Quantity.notations.fr, precision: { scale: 2, mode: "half-even" } })
@@ -2161,7 +2170,7 @@ export type CodecCheck<Units, O> =
  *
  * Options given replace those of the base, the others are kept. A vocabulary
  * is itself a codec, with plain marks; `encode`, `decode`, and
- * `Schema.QuantityFromString` take any codec. Reading
+ * `QuantitySchema.QuantityFromString` take any codec. Reading
  * is exact and accepts the variants a person types: any space as a space
  * separator, `'` or `’`, the signs `-`, `−`, and `+`, exponents written `e3`,
  * `×10^3`, or `×10³`, extra spaces, and a unit written without a space.
@@ -2182,7 +2191,8 @@ export type CodecCheck<Units, O> =
  * **Example** (Amounts as written in France)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
  * const invoice = Quantity.codec(Billing, {
@@ -2264,7 +2274,8 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
  * **Example** (Writing dollars as in the United States)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
  * const us = Quantity.encoder(Money, { group: ",", space: "", position: "before" })
@@ -2306,7 +2317,8 @@ export const encoder: {
  * **Example** (Reading what people type, strictly grouped)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
  * const typed = Quantity.decoder(Money, { group: ",", read: { ungrouped: false } })
@@ -2340,7 +2352,8 @@ export const decoder: {
  * **Example** (Options read from configuration)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
  * const scale: number = JSON.parse("2.5")
@@ -2932,7 +2945,8 @@ const readAndCache = <A>(
  * **Example** (Reading finance jargon)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const vocabulary = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {}, "1": { "%": -2 } })
  *
@@ -3573,7 +3587,8 @@ export const isQuantity = (u: unknown): u is Quantity => hasProperty(u, TypeId)
  * **Example** (Equal values in different units)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Equal, Quantity } from "effect"
+ * import { BigDecimal, Equal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
@@ -3614,10 +3629,11 @@ const assertSameDimension = (self: Unit, that: Unit): void => {
  * **Example** (A schema for prices in euros)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity, Schema } from "effect"
+ * import { Schema } from "effect"
+ * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const Price = Schema.QuantityFromString(Quantity.vocabulary({ EUR: {}, m: {} })).pipe(
+ * const Price = QuantitySchema.QuantityFromString(Quantity.vocabulary({ EUR: {}, m: {} })).pipe(
  *   Schema.refine(Quantity.hasDimension(EUR))
  * )
  *
@@ -3646,7 +3662,8 @@ export const hasDimension = <D extends Exponents>(
  * **Example** (Typing a parsed price)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const parsed = Quantity.decodeUnsafe("12.5 EUR", Quantity.vocabulary({ EUR: {}, m: {} }))
@@ -3684,7 +3701,8 @@ export const refine: {
  * **Example** (Converting to a parsed unit)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
@@ -3732,7 +3750,8 @@ export const refineUnit: {
  * **Example** (Converting kilo-euros to euros, and minutes to hours)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("1.25"), Quantity.makeUnit(EUR, 3))
@@ -3775,7 +3794,8 @@ export const convert: {
  * **Example** (Minutes in hours, to the hundredth)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { min: minute, h: hour } = QuantitySI.units
  * const ten = Quantity.make(BigDecimal.fromBigInt(10n), minute)
@@ -3858,7 +3878,8 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  * **Example** (Adding euros to kilo-euros)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const a = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(EUR, 3))
@@ -3901,7 +3922,8 @@ export const subtract: Binary<"quantity"> = dual(
  * **Example** (A price per seat times seats)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const seat = Quantity.makeUnit(Dimension.make("seat"))
@@ -3947,7 +3969,8 @@ export const multiply: {
  * **Example** (Exact division)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const hundred = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
@@ -4006,7 +4029,8 @@ export const divide: {
  * **Example** (The area of a square, and a frequency from a period)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { m, ms } = QuantitySI.units
  * const area = Quantity.pow(Quantity.make(BigDecimal.fromBigInt(3n), m), 2)
@@ -4088,7 +4112,8 @@ export const pow: {
  * **Example** (A third of 100 €, to the cent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const hundred = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
@@ -4230,7 +4255,8 @@ export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign
  * **Example** (Twelve seats at 40 €)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const price = Quantity.make(BigDecimal.fromBigInt(40n), Quantity.makeUnit(Dimension.make("EUR")))
  *
@@ -4262,7 +4288,8 @@ export const times: {
  * **Example** (A large count)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const price = Quantity.make(BigDecimal.fromBigInt(2n), Quantity.makeUnit(Dimension.make("EUR")))
  *
@@ -4289,7 +4316,8 @@ export const timesBigInt: {
  * **Example** (A rate of one and a half)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const hours = Quantity.make(BigDecimal.fromBigInt(8n), Quantity.makeUnit(Dimension.make("h")))
  *
@@ -4328,7 +4356,8 @@ export const timesBigDecimal: {
  * **Example** (A factor read at runtime)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const price = Quantity.make(BigDecimal.fromBigInt(40n), Quantity.makeUnit(Dimension.make("EUR")))
  * const seats: number = JSON.parse("12")
@@ -4368,7 +4397,8 @@ export const timesNumber: {
  * **Example** (A share of a budget)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const spent = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
@@ -4470,7 +4500,8 @@ const quotientAndRemainder = (
  * **Example** (How many 5 € vouchers in 23 €)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const result = Quantity.divideAndRemainder(
@@ -4504,7 +4535,8 @@ export const divideAndRemainder: Binary<"quotient"> = dual(2, quotientAndRemaind
  * **Example** (A duration in hours and minutes)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { h, min, s } = QuantitySI.units
  * const time = Quantity.make(BigDecimal.fromBigInt(5430n), s)
@@ -4565,7 +4597,8 @@ export const decompose: {
  * **Example** (What is left after whole boxes)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const kg = Quantity.makeUnit(Dimension.make("kg"))
  * const stock = Quantity.make(BigDecimal.fromStringUnsafe("17.5"), kg)
@@ -4605,7 +4638,8 @@ export const remainder: Binary<"remainder"> = dual(
  * **Example** (Rounding to the cent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
@@ -4650,7 +4684,8 @@ const roundBy = (mode: BigDecimal.RoundingMode) =>
  * **Example** (Whole hours worked)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const h = Quantity.makeUnit(Dimension.make("h"))
  * const hour = Quantity.make(BigDecimal.fromBigInt(1n), h)
@@ -4675,7 +4710,8 @@ export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
  * **Example** (Billing started quarters of an hour)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const min = Quantity.makeUnit(Dimension.make("min"))
  * const quarter = Quantity.make(BigDecimal.fromBigInt(15n), min)
@@ -4700,7 +4736,8 @@ export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
  * **Example** (Dropping fractions of a cent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
@@ -4786,7 +4823,8 @@ const allocateIn = (
  * **Example** (Sharing 100 € in 3 : 2 : 1, to the cent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
@@ -4817,7 +4855,8 @@ const maximumParts = 1_000_000
  * **Example** (100 € in three)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
@@ -4861,7 +4900,8 @@ export const split: WithOptions<"split", "allocated"> = dual(
  * **Example** (Brackets at 10 000 € and 20 000 €)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const euros = (n: bigint) => Quantity.make(BigDecimal.fromBigInt(n), EUR)
@@ -4923,7 +4963,8 @@ export const partition: WithOptions<"partition", "partitioned"> = dual(
  * **Example** (Ten days of a 30 € month of 31 days)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const monthly = Quantity.make(BigDecimal.fromBigInt(30n), EUR)
@@ -5007,7 +5048,8 @@ export const ReducerMultiply: Reducer.Reducer<Quantity> = Reducer.make<Quantity>
  * **Example** (Totalling prices)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const prices = [1n, 2n, 3n].map((n) => Quantity.make(BigDecimal.fromBigInt(n), EUR))
@@ -5126,7 +5168,8 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  * **Example** (A basket)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const euros = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(EUR))
@@ -5157,7 +5200,8 @@ export const sumAll = <D extends Exponents>(
  * **Example** (Hashing a quantity directly)
  *
  * ```ts
- * import { BigDecimal, Dimension, Hash, Quantity } from "effect"
+ * import { BigDecimal, Hash } from "effect"
+ * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
@@ -5281,7 +5325,8 @@ const ofDimension =
  * **Example** (The longest leg of a trip)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { km, mi } = QuantitySI.units
  * const legs = [
@@ -5456,7 +5501,8 @@ export const between: WithOptions<"range", "boolean"> = dual(
  * **Example** (A tolerance of one millimetre)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const m = Dimension.make("m")
  * const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(m))
@@ -5491,7 +5537,8 @@ export const equalsWithin: {
  * **Example** (Within one percent)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const m = Quantity.makeUnit(Dimension.make("m"))
  * const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), m)
@@ -5536,7 +5583,8 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
  * **Example** (5 % of 1000 €)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Dimension, Quantity } from "effect"
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
  * const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
@@ -5580,7 +5628,8 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  * **Example** (Kilo-euros when they read better)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Quantity, Result } from "effect"
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const vocabulary = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
  * const amount = Quantity.make(BigDecimal.fromBigInt(1500n), vocabulary.units["€"])
@@ -6109,7 +6158,8 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
  * **Example** (Round-tripping through a vocabulary)
  *
  * ```ts import.meta.vitest
- * import { Quantity, Result } from "effect"
+ * import { Result } from "effect"
+ * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const vocabulary = Quantity.vocabulary({ EUR: { "k€": 3 }, seat: {} })
  *

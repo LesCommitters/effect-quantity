@@ -1,0 +1,68 @@
+# effect-quantity
+
+Exact decimal quantities with units and compile-time dimension checks, for [Effect](https://effect.website).
+
+- **Exact**: a quantity is a decimal amount in a unit whose factor is an exact rational (powers of ten, miles, hours,
+  km/h). Nothing is rounded unless you ask; an operation that cannot be exact says why, as a value
+  (`"division-by-zero"`, `"out-of-range"`), never by throwing.
+- **Dimensions in the types**: adding metres to seconds does not compile; `Quantity<{ m: 1; s: -1 }>` is a speed.
+- **Affine scales**: temperatures are points (`QuantityPoint`): a point plus a difference is a point, two points do not
+  add.
+- **Effect-native**: `Equal`, `Hash`, `Order`, `Result`, `Duration`, and schemas (`QuantitySchema`) for decoding and
+  encoding quantities with `effect/Schema`.
+
+```ts
+import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal } from "effect"
+
+const { km, h } = QuantitySI.units
+const distance = Quantity.make(BigDecimal.fromStringUnsafe("120"), km)
+const time = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), h)
+
+const speed = Quantity.divide(distance, time) // a quantity, or "division-by-zero"
+if (Quantity.isDefined(speed)) {
+  Quantity.encode(speed, QuantitySI.vocabulary) // Result.succeed("80 km/h"), exactly
+}
+```
+
+## Modules
+
+| Module             | What it holds                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `Dimension`        | dimensions as exponents of base dimensions, at compile time and at run time                |
+| `Quantity`         | quantities, units, vocabularies, text codecs, exact arithmetic, rounding, allocation       |
+| `QuantityPoint`    | points on affine scales (temperatures)                                                     |
+| `QuantitySI`       | the SI vocabulary (generated from the specification's), temperature scales, `Duration`     |
+| `QuantitySchema`   | `effect/Schema` schemas for dimensions and quantities, checks, and representation revivers |
+| `QuantityCompiler` | compiled writers for `Quantity` encoders                                                   |
+
+## Conformance
+
+The library runs the public [quantity-spec](https://github.com/LesCommitters/quantity-spec) conformance suite under its
+own profile (`quantity-ts`), vendored in `test/fixtures/quantity-spec` and pinned by release and SHA-256
+(`pin.json`). Every case must agree; known disagreements, if any, are listed in `disagreements.txt` and the run must
+find exactly those.
+
+- `pnpm quantity-vendor <version>`: vendor a release of the suite (checked against its `SHA256SUMS`)
+- `pnpm quantity-codegen`: regenerate `QuantitySI`'s vocabulary from the vendored specification; a test fails while it
+  is stale
+
+## Development
+
+```sh
+pnpm install
+pnpm check        # types (effect-tsgo)
+pnpm lint         # oxlint and dprint
+pnpm vitest run   # tests, the conformance suite included
+pnpm test-types   # type tests (tstyche)
+pnpm doctest      # documentation examples
+```
+
+## Status
+
+Unstable: the API may change between minor versions until 1.0. Developed as a standalone library first, to be proposed
+for integration into Effect once it has proven itself in use.
+
+## License
+
+MIT

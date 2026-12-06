@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Quantity, Result, Schema } from "effect"
+import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result, Schema } from "effect"
 import { TestSchema } from "effect/testing"
 import * as fc from "fast-check"
 import { defined } from "./utils/outcome.ts"
@@ -48,22 +49,24 @@ describe("Quantity schema extras", () => {
     Result.isSuccess(Schema.decodeUnknownResult(schema)(value))
 
   it("checks bounds and signs", () => {
-    const Price = Schema.Quantity.check(
-      Schema.isPositiveQuantity(),
-      Schema.isLessThanOrEqualToQuantity(euros("100"))
+    const Price = QuantitySchema.Quantity.check(
+      QuantitySchema.isPositiveQuantity(),
+      QuantitySchema.isLessThanOrEqualToQuantity(euros("100"))
     )
     assertTrue(valid(Price, euros("12.5")))
     assertFalse(valid(Price, euros("0")))
     assertFalse(valid(Price, euros("100.01")))
-    assertTrue(valid(Schema.Quantity.check(Schema.isNonNegativeQuantity()), euros("0")))
-    const Range = Schema.Quantity.check(Schema.isBetweenQuantity({ minimum: euros("1"), maximum: euros("2") }))
+    assertTrue(valid(QuantitySchema.Quantity.check(QuantitySchema.isNonNegativeQuantity()), euros("0")))
+    const Range = QuantitySchema.Quantity.check(
+      QuantitySchema.isBetweenQuantity({ minimum: euros("1"), maximum: euros("2") })
+    )
     assertTrue(valid(Range, euros("1.5")))
     assertFalse(valid(Range, euros("2.5")))
   })
 
   it("reads and writes an amount whose unit the schema fixes", () => {
     const kEUR = Quantity.makeUnit(Dimension.make("EUR"), 3)
-    const Price = Schema.QuantityFromAmount(EUR)
+    const Price = QuantitySchema.QuantityFromAmount(EUR)
     const read = Schema.decodeUnknownSync(Price)("12.50")
     assertTrue(Quantity.equals(read, euros("12.5")))
     strictEqual(Schema.encodeSync(Price)(Quantity.make(BigDecimal.fromStringUnsafe("1.5"), kEUR)), "1500")
@@ -74,18 +77,26 @@ describe("Quantity schema extras", () => {
     const m = Quantity.makeUnit(Dimension.make("m"))
     const ft = defined(Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("0.3048"), m)))
     const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), m)
-    await new TestSchema.Asserts(Schema.QuantityFromAmount(EUR)).arbitrary().verifyGeneration()
-    await new TestSchema.Asserts(Schema.QuantityFromAmount(EUR).check(Schema.isPositiveQuantity())).arbitrary()
+    await new TestSchema.Asserts(QuantitySchema.QuantityFromAmount(EUR)).arbitrary().verifyGeneration()
+    await new TestSchema.Asserts(QuantitySchema.QuantityFromAmount(EUR).check(QuantitySchema.isPositiveQuantity()))
+      .arbitrary()
       .verifyGeneration()
-    await new TestSchema.Asserts(Schema.Quantity.check(Schema.isPositiveQuantity())).arbitrary().verifyGeneration()
+    await new TestSchema.Asserts(QuantitySchema.Quantity.check(QuantitySchema.isPositiveQuantity())).arbitrary()
+      .verifyGeneration()
     // bounds in two units, one of them inexact in the other: generated in feet, rounded inwards
     await new TestSchema.Asserts(
-      Schema.Quantity.check(
-        Schema.isBetweenQuantity({ minimum: Quantity.make(BigDecimal.fromBigInt(1n), ft), maximum: metres("1") })
+      QuantitySchema.Quantity.check(
+        QuantitySchema.isBetweenQuantity({
+          minimum: Quantity.make(BigDecimal.fromBigInt(1n), ft),
+          maximum: metres("1")
+        })
       )
     ).arbitrary().verifyGeneration()
     await new TestSchema.Asserts(
-      Schema.Quantity.check(Schema.isGreaterThanQuantity(metres("5")), Schema.isLessThanQuantity(metres("5.001")))
+      QuantitySchema.Quantity.check(
+        QuantitySchema.isGreaterThanQuantity(metres("5")),
+        QuantitySchema.isLessThanQuantity(metres("5.001"))
+      )
     ).arbitrary().verifyGeneration()
   })
 })

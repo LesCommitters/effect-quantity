@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Equal, Hash, Quantity, QuantityPoint, Result, Schema } from "effect"
+import { Dimension, Quantity, QuantityPoint, QuantitySchema } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal, Hash, Result, Schema } from "effect"
 
 const V = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
 const fast = <A>(label: string, f: () => A): A => {
@@ -42,7 +43,7 @@ describe("Quantity under attack", () => {
   })
 
   it("decodes only bounded quantities from JSON", () => {
-    const decode = Schema.decodeUnknownResult(Schema.toCodecJson(Schema.Quantity))
+    const decode = Schema.decodeUnknownResult(Schema.toCodecJson(QuantitySchema.Quantity))
     const fails = (input: unknown) => assertTrue(Result.isFailure(fast(JSON.stringify(input), () => decode(input))))
     fails({ amount: "1", dimension: "m", scale: 999999999 })
     fails({ amount: "1", dimension: "m", scale: -1001 })
@@ -249,18 +250,22 @@ describe("Quantity under attack, round 4", () => {
     const seconds = Quantity.make(BigDecimal.fromBigInt(5n), unit("s"))
     for (
       const check of [
-        Schema.isGreaterThanQuantity(one),
-        Schema.isGreaterThanOrEqualToQuantity(one),
-        Schema.isLessThanQuantity(one),
-        Schema.isLessThanOrEqualToQuantity(one),
-        Schema.isBetweenQuantity({ minimum: one, maximum: q(BigDecimal.fromBigInt(9n), "m") })
+        QuantitySchema.isGreaterThanQuantity(one),
+        QuantitySchema.isGreaterThanOrEqualToQuantity(one),
+        QuantitySchema.isLessThanQuantity(one),
+        QuantitySchema.isLessThanOrEqualToQuantity(one),
+        QuantitySchema.isBetweenQuantity({ minimum: one, maximum: q(BigDecimal.fromBigInt(9n), "m") })
       ]
     ) {
-      assertTrue(!Schema.is(Schema.Quantity.check(check))(seconds))
-      assertTrue(!Schema.is(Schema.Quantity.check(check))(Quantity.negate(seconds)))
+      assertTrue(!Schema.is(QuantitySchema.Quantity.check(check))(seconds))
+      assertTrue(!Schema.is(QuantitySchema.Quantity.check(check))(Quantity.negate(seconds)))
     }
-    assertTrue(Schema.is(Schema.Quantity.check(Schema.isGreaterThanQuantity(one)))(q(BigDecimal.fromBigInt(2n), "m")))
-    const mixed = Result.try(() => Schema.isBetweenQuantity({ minimum: one, maximum: seconds }))
+    assertTrue(
+      Schema.is(QuantitySchema.Quantity.check(QuantitySchema.isGreaterThanQuantity(one)))(
+        q(BigDecimal.fromBigInt(2n), "m")
+      )
+    )
+    const mixed = Result.try(() => QuantitySchema.isBetweenQuantity({ minimum: one, maximum: seconds }))
     assertTrue(Result.isFailure(mixed) && Quantity.isQuantityError(mixed.failure))
   })
 
@@ -281,7 +286,7 @@ describe("Quantity under attack, round 5", () => {
     Result.getOrThrow(Quantity.refine(Quantity.make(BigDecimal.fromStringUnsafe(amount), unit(s)), Dimension.make("m")))
 
   it("schema amounts are written only when they read back", () => {
-    const schema = Schema.QuantityFromAmount(unit("m"))
+    const schema = QuantitySchema.QuantityFromAmount(unit("m"))
     const far = Quantity.make(BigDecimal.make(7n, 400000), unit("m"))
     assertTrue(Result.isFailure(Result.try(() => Schema.encodeSync(schema)(far))))
     deepStrictEqualText(Schema.encodeSync(schema)(q("1.5", "m")), "1.5")
@@ -353,7 +358,7 @@ describe("Quantity under attack, round 7", () => {
 
 describe("Quantity under attack, round 8", () => {
   it("the JSON codec writes only amounts its reader takes, bounded in normal form", () => {
-    const json = Schema.toCodecJson(Schema.Quantity)
+    const json = Schema.toCodecJson(QuantitySchema.Quantity)
     const m = Quantity.makeUnit(Dimension.make("m"))
     const far = Quantity.make(BigDecimal.make(10n ** 999n, -5), m)
     assertTrue(Result.isFailure(Result.try(() => Schema.encodeUnknownSync(json)(far))))

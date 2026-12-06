@@ -4,7 +4,8 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Quantity, Result, Schema } from "effect"
+import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result, Schema } from "effect"
 import { defined } from "./utils/outcome.ts"
 
 // What the application talks about: euros, seats, and rates in percent
@@ -18,7 +19,7 @@ const french = Quantity.codec(Billing, {
 const EUR = Dimension.make("EUR")
 const seat = Dimension.make("seat")
 const Amount = <D extends Dimension.Exponents>(dimension: Dimension.Dimension<D>) =>
-  Schema.QuantityFromString(french).pipe(Schema.refine(Quantity.hasDimension(dimension)))
+  QuantitySchema.QuantityFromString(french).pipe(Schema.refine(Quantity.hasDimension(dimension)))
 const Line = Schema.Struct({
   price: Amount(Dimension.divide(EUR, seat)),
   seats: Amount(seat),

@@ -1,5 +1,5 @@
-import { NodeInspectSymbol } from "../Inspectable.ts"
-import { pipeArguments } from "../Pipeable.ts"
+import { NodeInspectSymbol } from "effect/Inspectable"
+import { pipeArguments } from "effect/Pipeable"
 
 /**
  * Members shared by dimensions, units, and quantities, declared on the

@@ -1,0 +1,63 @@
+{
+  "name": "@lescommitters/effect-quantity",
+  "version": "0.1.0",
+  "description": "Exact decimal quantities with units and compile-time dimension checks, for Effect",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LesCommitters/effect-quantity"
+  },
+  "type": "module",
+  "sideEffects": [],
+  "packageManager": "pnpm@11.20.0",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts",
+    "./internal/*": null
+  },
+  "files": [
+    "src/**/*.ts",
+    "dist/**/*.js",
+    "dist/**/*.js.map",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "exports": {
+      "./package.json": "./package.json",
+      ".": "./dist/index.js",
+      "./*": "./dist/*.js",
+      "./internal/*": null
+    }
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.src.json",
+    "check": "effect-tsgo tsrs -b tsconfig.json",
+    "test": "vitest",
+    "test-types": "tstyche --target '>=5.9'",
+    "doctest": "vitest --config vitest.docs.ts",
+    "lint": "oxlint -f unix && dprint check",
+    "lint-fix": "oxlint --fix && dprint fmt",
+    "quantity-codegen": "node scripts/quantity/generate.ts",
+    "quantity-vendor": "node scripts/quantity/vendor.ts"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
+  },
+  "devDependencies": {
+    "@effect/doctest": "^4.2.0",
+    "@effect/tsgo": "^0.74.1",
+    "@effect/vitest": "^4.2.0",
+    "@types/node": "^26.6.11",
+    "dprint": "^0.65.0",
+    "effect": "^4.2.0",
+    "fast-check": "^4.11.0",
+    "oxlint": "^1.96.0",
+    "tstyche": "^7.2.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

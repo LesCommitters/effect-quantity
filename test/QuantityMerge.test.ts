@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Equal, pipe, Quantity, Result } from "effect"
+import { Quantity } from "@lescommitters/effect-quantity"
+import { Equal, pipe, Result } from "effect"
 import * as fc from "fast-check"
 
 const Finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, "1": { "%": -2 } })

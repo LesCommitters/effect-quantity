@@ -6,7 +6,8 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, type Dimension, pipe, Quantity, Result } from "effect"
+import { type Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { BigDecimal, pipe, Result } from "effect"
 import { defined } from "./utils/outcome.ts"
 
 // Currencies: ISO codes are the dimensions; symbols and their aliases read the same unit

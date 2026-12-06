@@ -1,0 +1,37 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # weekly, so a new Effect release that breaks the library is seen without a push
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Types
+        run: pnpm check
+      - name: Lint and format
+        run: pnpm lint
+      - name: Tests, the quantity-spec conformance suite included
+        run: pnpm vitest run
+      - name: Type tests
+        run: pnpm test-types
+      - name: Documentation examples
+        run: pnpm vitest run --config vitest.docs.ts
+      - name: QuantitySI is generated from the vendored specification
+        run: node scripts/quantity/generate.ts --check

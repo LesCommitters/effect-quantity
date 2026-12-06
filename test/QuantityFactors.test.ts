@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Equal, Option, Quantity, QuantitySI, Result, Schema } from "effect"
+import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal, Option, Result, Schema } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
 
@@ -198,7 +199,7 @@ describe("Quantity units with factors", () => {
   })
 
   it("round-trips any unit with a factor through JSON", () => {
-    const codec = Schema.toCodecJson(Schema.Quantity)
+    const codec = Schema.toCodecJson(QuantitySchema.Quantity)
     fc.assert(fc.property(decimal, unit, (amount, unit) => {
       const q = Quantity.make(amount, unit)
       const back = Schema.decodeUnknownSync(codec)(JSON.parse(JSON.stringify(Schema.encodeSync(codec)(q))))

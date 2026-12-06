@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Dimension, Quantity, QuantityCompiler, Result } from "effect"
+import { Dimension, Quantity, QuantityCompiler } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
 
 const written = (r: Result.Result<string, Quantity.QuantityError>) =>
   Result.match(r, { onSuccess: (s) => s, onFailure: (e) => `failure: ${e.message}` })

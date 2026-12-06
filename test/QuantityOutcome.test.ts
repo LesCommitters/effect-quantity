@@ -3,7 +3,8 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Duration, Option, Quantity, QuantityPoint, QuantitySI, Result } from "effect"
+import { Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Duration, Option, Result } from "effect"
 
 const { m, s, min, h, km } = QuantitySI.units
 const n = (text: string) => BigDecimal.fromStringUnsafe(text)

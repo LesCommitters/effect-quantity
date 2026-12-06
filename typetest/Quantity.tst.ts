@@ -1,4 +1,5 @@
-import { BigDecimal, Dimension, pipe, Quantity, Result, Schema } from "effect"
+import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { BigDecimal, pipe, Result, Schema } from "effect"
 import { describe, expect, it } from "tstyche"
 
 const EUR = Quantity.makeUnit(Dimension.make("EUR"))
@@ -171,7 +172,7 @@ describe("Quantity", () => {
     expect(Quantity.refine(parsed, Dimension.make("EUR"))).type.toBe<
       Result.Result<Quantity.Quantity<{ readonly EUR: 1 }>, Quantity.QuantityError>
     >()
-    const Price = Schema.Quantity.pipe(Schema.refine(Quantity.hasDimension(Dimension.make("EUR"))))
+    const Price = QuantitySchema.Quantity.pipe(Schema.refine(Quantity.hasDimension(Dimension.make("EUR"))))
     expect<typeof Price.Type>().type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
   })
 })

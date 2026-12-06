@@ -2,8 +2,9 @@
 // read and quantities written by named codecs over the SI vocabulary, with their exact expectations
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual } from "@effect/vitest/utils"
+import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
 import type { BigDecimal } from "effect"
-import { Dimension, Quantity, QuantitySI, Result } from "effect"
+import { Result } from "effect"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"

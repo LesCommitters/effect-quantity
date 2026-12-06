@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { BigDecimal, Duration, Equal, Quantity, QuantityCompiler, QuantityPoint, QuantitySI, Result } from "effect"
+import { Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Duration, Equal, Result } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
 

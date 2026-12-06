@@ -31,7 +31,8 @@
  * **Example** (Reading and converting SI quantities)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Equal, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal, Equal } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const { km, h, m, s } = QuantitySI.units
  * const speed = Quantity.make(BigDecimal.fromBigInt(90n), Quantity.divideUnit(km, h))
@@ -45,10 +46,10 @@
  * @stability unstable
  * @since 4.2.1
  */
-import * as BigDecimal from "./BigDecimal.ts"
+import * as BigDecimal from "effect/BigDecimal"
+import * as Duration from "effect/Duration"
+import * as Option from "effect/Option"
 import * as Dimension from "./Dimension.ts"
-import * as Duration from "./Duration.ts"
-import * as Option from "./Option.ts"
 import * as Quantity from "./Quantity.ts"
 import * as QuantityPoint from "./QuantityPoint.ts"
 
@@ -182,7 +183,8 @@ const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.m
  * **Example** (A duration in seconds)
  *
  * ```ts import.meta.vitest
- * import { Duration, Quantity, QuantitySI } from "effect"
+ * import { Duration } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const time = QuantitySI.fromDuration(Duration.millis(1500))
  * Quantity.isDefined(time) && Quantity.format(time) // => "1500000000 s×10^-9"
@@ -211,7 +213,8 @@ const maxNanos = BigInt("9223372036854775807")
  * **Example** (Ninety minutes as a duration)
  *
  * ```ts import.meta.vitest
- * import { BigDecimal, Duration, Quantity, QuantitySI } from "effect"
+ * import { BigDecimal, Duration } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const time = Quantity.make(BigDecimal.fromBigInt(90n), QuantitySI.units.min)
  * const duration = QuantitySI.toDuration(time)

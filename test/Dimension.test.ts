@@ -1,6 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Equal, Hash, Result } from "effect"
+import { Dimension } from "@lescommitters/effect-quantity"
+import { Equal, Hash, Result } from "effect"
 import * as fc from "fast-check"
 
 const $ = Dimension.parseUnsafe
