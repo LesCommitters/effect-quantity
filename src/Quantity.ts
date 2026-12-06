@@ -70,7 +70,7 @@ import * as Combiner from "effect/Combiner"
 import * as Data from "effect/Data"
 import * as Equal from "effect/Equal"
 import * as Equ from "effect/Equivalence"
-import { dual } from "effect/Function"
+import { dual, identity } from "effect/Function"
 import * as Hash from "effect/Hash"
 import type { Inspectable } from "effect/Inspectable"
 import * as Option from "effect/Option"
@@ -409,9 +409,11 @@ const invalid = (message: string): never => {
 const attempt = <A>(evaluate: () => A): Result.Result<A, QuantityError> =>
   Result.try({
     try: evaluate,
+    // The builders throw QuantityError for what they refuse (their dimension names are checked before a dimension is
+    // made, and their dimension arithmetic goes through withinDimension); anything else is the host's own error, which
+    // propagates (a definition whose property getter throws)
     catch: (error) => {
       if (isQuantityError(error)) return error
-      if (Dimension.isDimensionError(error)) return new QuantityError({ message: error.message })
       throw error
     }
   })
@@ -424,7 +426,7 @@ const checkScale = (scale: number): number =>
     ? scale
     : invalid(`scale must be an integer within ±${maximumExponent}, received ${scale}`)
 
-const variance = { _D: (_: never) => _ }
+const variance = { _D: identity }
 
 // ---------------------------------------------------------------------------
 // Units
@@ -464,9 +466,7 @@ class UnitImpl extends internal.Value {
     const h = Hash.combine(Hash.hash(dimension), Hash.number(scale))
     this.hash = this.decimal ? h : Hash.combine(h, Hash.string(`${numerator}/${denominator}`))
   }
-  get [UnitTypeId]() {
-    return variance
-  }
+  declare readonly [UnitTypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
     return isUnit(that) && UnitEquivalence(this, that)
   }
@@ -480,14 +480,16 @@ class UnitImpl extends internal.Value {
     return { _id: "Unit", value: formatUnit(this) }
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(UnitImpl.prototype, UnitTypeId, { value: variance })
 
 const bigZero = BigInt(0)
 const bigOne = BigInt(1)
 const bigTen = BigInt(10)
 
+// `b` is positive at every call: a denominator or a factor's part
 const gcd = (a: bigint, b: bigint): bigint => {
   if (a < 0) a = -a
-  if (b < 0) b = -b
   while (b !== BigInt(0)) [a, b] = [b, a % b]
   return a
 }
@@ -511,7 +513,8 @@ const uncheckedUnit = <D extends Exponents>(dimension: Dimension.Dimension<D>, s
 // physical scale, and a larger factor (`eV^999·eV^999·…`) would cost seconds to compute before any check
 const maximumFactorBits = 65_536
 
-const bitLength = (n: bigint): number => n === bigZero ? 0 : (n < bigZero ? -n : n).toString(16).length * 4
+// For n > 0: every call passes a factor's numerator or denominator, or a power of two of one
+const bitLength = (n: bigint): number => n.toString(16).length * 4
 
 // A lower bound on `floor(log2 n)` for `n >= 1`: `bitLength` counts whole hexadecimal digits, up to three bits over
 const leastLog2 = (n: bigint): number => n > bigOne ? Math.max(1, bitLength(n) - 4) : 0
@@ -757,8 +760,8 @@ const withinDimension = <A>(f: () => A): A => {
   try {
     return f()
   } catch (e) {
-    if (Dimension.isDimensionError(e)) throw new QuantityError({ message: e.message })
-    throw e
+    // Dimension arithmetic throws only DimensionError (an exponent past the safe integers)
+    throw new QuantityError({ message: (e as Dimension.DimensionError).message })
   }
 }
 
@@ -1053,9 +1056,7 @@ class Lexicon extends internal.Value {
       this.largestScale = largest
     }
   }
-  get [VocabularyTypeId](): typeof VocabularyTypeId {
-    return VocabularyTypeId
-  }
+  declare readonly [VocabularyTypeId]: typeof VocabularyTypeId
   override toString() {
     return `Vocabulary(${this.names.map(([name]) => name).join(", ")})`
   }
@@ -1066,6 +1067,8 @@ class Lexicon extends internal.Value {
     }
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(Lexicon.prototype, VocabularyTypeId, { value: VocabularyTypeId })
 
 // The lexicon behind a vocabulary; refuses, clearly, a plain object passed by untyped code
 const lexiconOf = (vocabulary: Encoder | Decoder): Lexicon =>
@@ -2642,8 +2645,7 @@ const readAmount = (lexicon: Lexicon, input: string): Quantity => {
   if (input.length > read.maximumLength) {
     return invalid(`the text is longer than the maximum of ${read.maximumLength} characters`)
   }
-  const simple = readSimple(lexicon, input)
-  if (simple !== undefined) return simple
+  // decode has run the fast reader on this text already (readSimpleOrNot): only the full readers remain
   if (read.compound) {
     const parts = compoundParts(input)
     if (parts !== undefined) {
@@ -2967,8 +2969,9 @@ const readAndCache = <A>(
   try {
     result = Result.succeed(read(lexicon, input))
   } catch (error) {
-    const message = isQuantityError(error) || Dimension.isDimensionError(error) ? error.message : undefined
-    if (message === undefined) throw error
+    // The readers throw only QuantityError: a text cannot make a dimension's exponent leave the safe integers (a
+    // factor's exponent is bounded by the reading, a text by its length)
+    const message = (error as QuantityError).message
     result = Result.fail(new QuantityError({ message: `Invalid ${label} ${JSON.stringify(input)}: ${message}`, input }))
   }
   // Short inputs only: a cache must not keep large attacker-chosen strings alive
@@ -3274,18 +3277,16 @@ const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome
   let factored: Unit
   try {
     factored = factoredUnit(u.dimension, u.scale, u.numerator, u.denominator * d)
-  } catch (error) {
-    // A factor past the bound
-    if (isQuantityError(error)) return "out-of-range"
-    throw error
+  } catch {
+    // A factor past the bound: factoredUnit throws nothing else
+    return "out-of-range"
   }
   return unchecked(factored, demote(n), exponent)
 }
 
 // The exact decimal quotient `x / y`, as `quotientDigits × 10^-k` with `k` returned,
-// or `undefined` when it does not terminate (or `y` is zero)
+// or `undefined` when it does not terminate; `y` is not zero (every caller refuses a zero divisor first)
 const divideExactly = (x: Digits, y: Digits): number | undefined => {
-  if (signDigits(y) === 0) return undefined
   const g = gcdDigits(x, y)
   let d = divideDigits(y, g, "to-zero")
   // A reduced fraction terminates when its denominator is 2^a × 5^b
@@ -3409,9 +3410,7 @@ class QuantityImpl extends internal.Value {
   get amount(): BigDecimal.BigDecimal {
     return BigDecimal.make(toBigInt(this.digits), -this.exponent || 0)
   }
-  get [TypeId]() {
-    return variance
-  }
+  declare readonly [TypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
     return isQuantity(that) && Equivalence(this, that)
   }
@@ -3425,6 +3424,8 @@ class QuantityImpl extends internal.Value {
     return { _id: "Quantity", amount: BigDecimal.format(this.amount), unit: formatUnit(this.unit) }
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(QuantityImpl.prototype, TypeId, { value: variance })
 
 // Every quantity is made here, its value's exponent within ±2^50: the exponent of its normal form in the base unit
 // (`exponent + scale`, plus the trailing zeros of the digits times the unit's numerator), so that equal values,
@@ -3543,8 +3544,8 @@ const scaleDigits = (d: Digits, e: number, p: bigint, q: bigint): number | undef
 }
 
 // Whether every amount in `from` has a finite decimal in `to`
+// Called by commonUnit, for two units not both powers of ten
 const convertsExactly = (from: UnitImpl, to: UnitImpl): boolean => {
-  if (from.decimal && to.decimal) return true
   let q = (from.denominator * to.numerator) / gcd(from.numerator * to.denominator, from.denominator * to.numerator)
   while (q % BigInt(2) === BigInt(0)) q /= BigInt(2)
   while (q % BigInt(5) === BigInt(0)) q /= BigInt(5)
@@ -4129,10 +4130,9 @@ export const pow: {
     let unit: Unit
     try {
       unit = raiseUnit(self.unit, n)
-    } catch (error) {
-      // A unit whose factor is too large to raise exactly
-      if (isQuantityError(error)) return "out-of-range"
-      throw error
+    } catch {
+      // A unit whose factor is too large to raise exactly: raiseUnit throws nothing else
+      return "out-of-range"
     }
     try {
       if (n >= 0) return unchecked(unit, digits, exponent)
@@ -4140,10 +4140,10 @@ export const pow: {
       return shift === undefined
         ? quotientIn(unit, 1, digits, -exponent)
         : unchecked(unit, quotientDigits, -exponent - shift)
-    } catch (error) {
-      // A value whose exponent passes the bound: the trailing zeros of the amount, raised
-      if (isQuantityError(error)) return "out-of-range"
-      throw error
+    } catch {
+      // A value whose exponent passes the bound (the trailing zeros of the amount, raised): unchecked and quotientIn
+      // throw nothing else, the sizes being bounded above
+      return "out-of-range"
     }
   }
 )
@@ -5287,30 +5287,18 @@ let canonicalDenominator: bigint = bigOne
 // The value of `self` as `n / canonicalDenominator × 10^e` in the base unit, with `n` (in `strippedDigits`)
 // without trailing zeros and the denominator reduced and coprime to 10: one form per value. A unit that is a
 // power of ten gives the denominator 1, the value in the base unit
+// Called for a unit that is not a power of ten (hash and normalize take the decimal path themselves): its
+// denominator is coprime to 10 by construction (factoredUnit), and so is what remains of it once reduced
 const canonical = (self: QuantityImpl): number => {
   const unit = self.unit as UnitImpl
-  canonicalDenominator = bigOne
-  if (unit.decimal) return strip(self.digits, self.exponent + unit.scale)
   let n = toBigInt(self.digits) * unit.numerator
-  let d = unit.denominator
-  if (n === BigInt(0)) return strip(0, 0)
-  const g = gcd(n, d)
-  n /= g
-  d /= g
-  let twos = 0
-  let fives = 0
-  while (d % BigInt(2) === BigInt(0)) {
-    d /= BigInt(2)
-    twos++
+  if (n === BigInt(0)) {
+    canonicalDenominator = bigOne
+    return strip(0, 0)
   }
-  while (d % BigInt(5) === BigInt(0)) {
-    d /= BigInt(5)
-    fives++
-  }
-  const k = Math.max(twos, fives)
-  if (k > 0) n *= BigInt(2) ** BigInt(k - twos) * BigInt(5) ** BigInt(k - fives)
-  canonicalDenominator = d
-  return strip(demote(n), self.exponent + unit.scale - k)
+  const g = gcd(n, unit.denominator)
+  canonicalDenominator = unit.denominator / g
+  return strip(demote(n / g), self.exponent + unit.scale)
 }
 
 /**
@@ -5794,16 +5782,11 @@ let splitFraction = ""
 const splitAmount = (digits: number, exponent: number): void => {
   const magnitude = digits < 0 ? -digits : digits
   const p = powersOfTen[-exponent]
-  // The quotient rounded by the division is corrected: products of safe integers stay exact
-  let whole = Math.trunc(magnitude / p)
-  let fraction = magnitude - whole * p
-  if (fraction < 0) {
-    whole -= 1
-    fraction += p
-  } else if (fraction >= p) {
-    whole += 1
-    fraction -= p
-  }
+  // No correction is needed: when magnitude/p falls short of an integer n, it falls short by 1/p at least, more than
+  // half an ulp there (below n·2^-53 < 1/p, since magnitude <= 2^53), so the rounded quotient never reaches n; and
+  // whole·p <= magnitude stays exact
+  const whole = Math.trunc(magnitude / p)
+  const fraction = magnitude - whole * p
   splitWhole = whole
   splitFraction = fraction >= powersOfTen[-exponent - 1] ? `${fraction}` : `${fraction}`.padStart(-exponent, "0")
 }
@@ -5891,13 +5874,9 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
       )
       : Result.succeed(text)
   } catch (error) {
-    if (isQuantityError(error)) return Result.fail(error)
-    if (Dimension.isDimensionError(error)) return Result.fail(new QuantityError({ message: error.message }))
-    // An amount too large to write at all (`1e-1000000000 m` in its base unit)
-    if (error instanceof RangeError) {
-      return Result.fail(new QuantityError({ message: `too large to write: ${error.message}` }))
-    }
-    throw error
+    // The writers throw only QuantityError: their dimension arithmetic goes through withinDimension, and the range
+    // checked when a value is made keeps every text and integer far below the host's limits
+    return Result.fail(error as QuantityError)
   }
 }
 
@@ -6102,8 +6081,8 @@ const preferredUnit = (lexicon: Lexicon, choice: UnitChoice, unit: Unit): Unit =
   // Own properties only: a dimension may be named like a prototype property
   // A symbol the codec does not read (a paired decoder may lack it): the unit as it is
   if (!Object.hasOwn(choice, key)) return unit
-  const entry = choice[key]
-  return typeof entry === "string" ? namedUnit(lexicon, entry) ?? unit : unit
+  // A declared entry is a symbol here: buildCodec refuses any other kind, and a chooser is not given to this function
+  return namedUnit(lexicon, choice[key] as string) ?? unit
 }
 
 // The symbol chosen for the unit's dimension, when the codec writes the unit with it

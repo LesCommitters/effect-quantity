@@ -28,7 +28,7 @@
  */
 import * as BigDecimal from "effect/BigDecimal"
 import * as Equal from "effect/Equal"
-import { dual } from "effect/Function"
+import { dual, identity } from "effect/Function"
 import * as Hash from "effect/Hash"
 import type { Inspectable } from "effect/Inspectable"
 import * as order from "effect/Order"
@@ -82,7 +82,7 @@ export interface Point<out D extends Exponents = Exponents> extends Pipeable, Eq
   readonly offset: Quantity.Quantity<D>
 }
 
-const variance = { _D: (_: never) => _ }
+const variance = { _D: identity }
 
 class ScaleImpl {
   readonly unit: Quantity.Unit
@@ -95,9 +95,7 @@ class ScaleImpl {
     this.symbol = symbol
     this.lowest = lowest
   }
-  get [ScaleTypeId]() {
-    return variance
-  }
+  declare readonly [ScaleTypeId]: { readonly _D: (_: never) => any }
   pipe() {
     return pipeArguments(this, arguments)
   }
@@ -116,6 +114,8 @@ class ScaleImpl {
     return this.toJSON()
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(ScaleImpl.prototype, ScaleTypeId, { value: variance })
 
 class PointImpl {
   readonly scale: Scale
@@ -128,9 +128,7 @@ class PointImpl {
     this.offset = offset
     this.denoted = unchecked.sum(offset, scale.origin)
   }
-  get [TypeId]() {
-    return variance
-  }
+  declare readonly [TypeId]: { readonly _D: (_: never) => any };
   [Equal.symbol](that: unknown): boolean {
     return isPoint(that) && Equivalence(this as unknown as Point, that)
   }
@@ -150,6 +148,8 @@ class PointImpl {
     return this.toJSON()
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(PointImpl.prototype, TypeId, { value: variance })
 
 /**
  * Checks whether a value is a `Point`.

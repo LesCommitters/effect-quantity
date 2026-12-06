@@ -19,7 +19,7 @@ import type * as Brand from "effect/Brand"
 import * as Data from "effect/Data"
 import * as Equal from "effect/Equal"
 import * as Equ from "effect/Equivalence"
-import { dual } from "effect/Function"
+import { dual, identity } from "effect/Function"
 import * as Hash from "effect/Hash"
 import type { Inspectable } from "effect/Inspectable"
 import * as order from "effect/Order"
@@ -211,7 +211,7 @@ const invalid = (message: string): never => {
 
 type Entries = ReadonlyArray<readonly [string, number]>
 
-const variance = { _D: (_: never) => _ }
+const variance = { _D: identity }
 
 // Dimensions are interned: each distinct dimension is one object, so equality
 // is usually a pointer comparison, and the object carries its hash and caches
@@ -238,9 +238,7 @@ class DimensionImpl extends internal.Value {
     this.exponents = exponents
     this.hash = hash
   }
-  get [TypeId]() {
-    return variance
-  }
+  declare readonly [TypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
     return isDimension(that) && Equivalence(this, that)
   }
@@ -254,6 +252,8 @@ class DimensionImpl extends internal.Value {
     return { _id: "Dimension", value: format(this) }
   }
 }
+// The brand, as data on the prototype: the guards test its presence, nothing reads it
+Object.defineProperty(DimensionImpl.prototype, TypeId, { value: variance })
 
 const hashEntries = (entries: Entries): number => {
   let h = 5381
