@@ -3841,7 +3841,8 @@ export const convert: {
 /**
  * Expresses a quantity in another unit of the same dimension, rounded to
  * `scale` decimals with `mode`: the explicit way to convert an amount that
- * has no finite decimal in that unit.
+ * has no finite decimal in that unit. `"out-of-range"` when the scale is not
+ * an integer within ±1,000,000, as for `divideRounded`.
  *
  * **Example** (Minutes in hours, to the hundredth)
  *
@@ -3852,7 +3853,8 @@ export const convert: {
  * const { min: minute, h: hour } = QuantitySI.units
  * const ten = Quantity.make(BigDecimal.fromBigInt(10n), minute)
  *
- * BigDecimal.format(Quantity.convertRounded(ten, hour, { scale: 2, mode: "half-even" }).amount) // => "0.17"
+ * const tenth = Quantity.convertRounded(ten, hour, { scale: 2, mode: "half-even" })
+ * Quantity.isDefined(tenth) && BigDecimal.format(tenth.amount) // => "0.17"
  * ```
  *
  * @see {@link convert} for the exact conversion
@@ -3864,20 +3866,19 @@ export const convertRounded: {
   <B extends Exponents>(
     unit: Unit<B>,
     rounding: Rounding
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Quantity<A>
+  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<Quantity<A>, "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A> & SameAs<B, A>,
     unit: Unit<B>,
     rounding: Rounding
-  ): Quantity<A>
+  ): Outcome<Quantity<A>, "out-of-range">
 } = dual(
   3,
-  (self: QuantityImpl, unit: Unit, rounding: Rounding) => {
+  (self: QuantityImpl, unit: Unit, rounding: Rounding): Outcome<Quantity, "out-of-range"> => {
     assertSameDimension(self.unit, unit)
     checkMode(rounding.mode)
-    if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) {
-      invalid(`invalid rounding scale ${rounding.scale}: a safe integer within ±${maximumShift}`)
-    }
+    // A scale is a count of decimals, within the digits an exact alignment holds: refused as divideRounded refuses it
+    if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) return "out-of-range"
     return unchecked(unit, roundedIn(self, unit as UnitImpl, rounding.scale, rounding.mode), -rounding.scale || 0)
   }
 )
@@ -4131,8 +4132,17 @@ export const pow: {
     try {
       unit = raiseUnit(self.unit, n)
     } catch {
-      // A unit whose factor is too large to raise exactly: raiseUnit throws nothing else
-      return "out-of-range"
+      // A unit whose factor is too large to raise exactly (raiseUnit throws nothing else). When the factor is an
+      // integer times a power of ten (1 mi is 1609344 × 10^-3 m), the value is raised in the base unit instead, so
+      // that the outcome depends on the value, not on the unit it is written in (1 mi and 1609.344 m alike)
+      const from = self.unit as UnitImpl
+      if (from.denominator !== bigOne) return "out-of-range"
+      const inBase = unchecked(
+        uncheckedUnit(from.dimension, 0),
+        multiplyDigits(self.digits, demote(from.numerator)),
+        self.exponent + from.scale
+      )
+      return (pow as (self: Quantity, n: number) => Outcome<Quantity, "division-by-zero" | "out-of-range">)(inBase, n)
     }
     try {
       if (n >= 0) return unchecked(unit, digits, exponent)
@@ -4209,8 +4219,10 @@ export const divideRounded: {
   ): Outcome<Quantity, "division-by-zero" | "out-of-range"> => {
     const scale = rounding.scale
     const quotient = divideUnit(self.unit, that.unit)
-    const unit = rounding.unit
-    if (unit !== undefined) assertSameDimension(quotient, unit)
+    // With no unit asked, decimals of the base unit of the quotient's dimension: a rounding of the values alone, not
+    // of the units they were written in (quantity-spec D55)
+    const unit = rounding.unit ?? uncheckedUnit(quotient.dimension, 0)
+    if (rounding.unit !== undefined) assertSameDimension(quotient, unit)
     if (signDigits(that.digits) === 0) return "division-by-zero"
     if (!Number.isSafeInteger(scale)) return "out-of-range"
     checkMode(rounding.mode)
@@ -4460,8 +4472,8 @@ export const timesNumber: {
  *
  * // a third of the budget: exact, and its decimal only when asked for
  * const third = Quantity.ratio(Quantity.make(BigDecimal.fromBigInt(2000n), Quantity.makeUnit(EUR)), budget)
- * Quantity.isDefined(third) &&
- *   BigDecimal.format(Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }).amount) // => "0.3333"
+ * const rounded = Quantity.isDefined(third) ? Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }) : third
+ * Quantity.isDefined(rounded) && BigDecimal.format(rounded.amount) // => "0.3333"
  * ```
  *
  * @see {@link ratioRounded} to round the ratio explicitly

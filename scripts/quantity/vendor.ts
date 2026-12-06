@@ -3,18 +3,26 @@
 // and the suite's SHA-256 as the release's SHA256SUMS states it, which test/QuantitySpec.test.ts checks. Then run
 // generate.ts, since the SI vocabulary of src/QuantitySI.ts is generated from the vendored one.
 //
-//   node packages/effect/scripts/quantity/vendor.ts 0.7.0
+//   node scripts/quantity/vendor.ts 0.7.0
+//
+// Or from a local checkout of the specification, for a version in progress: its spec/version.json names the version,
+// and its out/<profile>.jsonl, as tools/check.sh generated it, is the suite (a release must later give the same bytes)
+//
+//   node scripts/quantity/vendor.ts --from ../quantity-spec
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { gunzipSync } from "node:zlib"
+import { gunzipSync, gzipSync } from "node:zlib"
 
-const version = process.argv[2]
+const local = process.argv[2] === "--from" ? process.argv[3] : undefined
+const version = local === undefined
+  ? process.argv[2]
+  : JSON.parse(readFileSync(join(local, "spec", "version.json"), "utf8")).spec
 if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) {
-  console.error("usage: vendor.ts <version>, as 0.7.0")
+  console.error("usage: vendor.ts <version>, as 0.7.0, or vendor.ts --from <quantity-spec checkout>")
   process.exit(2)
 }
 const repository = "https://github.com/LesCommitters/quantity-spec"
@@ -27,16 +35,25 @@ const fetchBytes = async (url: string): Promise<Buffer> => {
   return Buffer.from(await response.arrayBuffer())
 }
 
-const suite = await fetchBytes(`${repository}/releases/download/v${version}/${profile}.jsonl.gz`)
-const sums = (await fetchBytes(`${repository}/releases/download/v${version}/SHA256SUMS`)).toString("utf8")
-const stated = sums.split("\n").map((l) => l.split(/\s+/)).find(([, name]) => name === `${profile}.jsonl`)?.[0]
-const sha256 = createHash("sha256").update(gunzipSync(suite)).digest("hex")
-if (stated !== sha256) throw new Error(`the suite's SHA-256 ${sha256} is not the release's ${stated}`)
-
-// the specification's files at the release's tag
-const work = mkdtempSync(join(tmpdir(), "quantity-spec-"))
-writeFileSync(join(work, "src.tar.gz"), await fetchBytes(`${repository}/archive/refs/tags/v${version}.tar.gz`))
-execFileSync("tar", ["-xzf", join(work, "src.tar.gz"), "-C", work, "--strip-components", "1"])
+let suite: Buffer
+let sha256: string
+let work: string
+if (local === undefined) {
+  suite = await fetchBytes(`${repository}/releases/download/v${version}/${profile}.jsonl.gz`)
+  const sums = (await fetchBytes(`${repository}/releases/download/v${version}/SHA256SUMS`)).toString("utf8")
+  const stated = sums.split("\n").map((l) => l.split(/\s+/)).find(([, name]) => name === `${profile}.jsonl`)?.[0]
+  sha256 = createHash("sha256").update(gunzipSync(suite)).digest("hex")
+  if (stated !== sha256) throw new Error(`the suite's SHA-256 ${sha256} is not the release's ${stated}`)
+  // the specification's files at the release's tag
+  work = mkdtempSync(join(tmpdir(), "quantity-spec-"))
+  writeFileSync(join(work, "src.tar.gz"), await fetchBytes(`${repository}/archive/refs/tags/v${version}.tar.gz`))
+  execFileSync("tar", ["-xzf", join(work, "src.tar.gz"), "-C", work, "--strip-components", "1"])
+} else {
+  const plain = readFileSync(join(local, "out", `${profile}.jsonl`))
+  suite = gzipSync(plain, { level: 9 })
+  sha256 = createHash("sha256").update(plain).digest("hex")
+  work = local
+}
 
 // the release's files replaced; the triaged disagreements (disagreements.txt) kept
 rmSync(join(fixtures, "spec"), { recursive: true, force: true })
@@ -49,5 +66,5 @@ cpSync(join(work, "spec", "properties.json"), join(fixtures, "spec", "properties
 cpSync(join(work, "profiles", `${profile}.json`), join(fixtures, "profile.json"))
 writeFileSync(join(fixtures, `${profile}.jsonl.gz`), suite)
 writeFileSync(join(fixtures, "pin.json"), JSON.stringify({ version, profile, sha256 }, null, 2) + "\n")
-rmSync(work, { recursive: true, force: true })
+if (local === undefined) rmSync(work, { recursive: true, force: true })
 console.log(`vendored quantity-spec ${version} (${profile}, ${sha256.slice(0, 12)}): now run generate.ts`)

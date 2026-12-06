@@ -195,7 +195,8 @@ const boundedQuantityArbitrary = (
     const exact = uncheckedQuantity.convert(bound, unit)
     return typeof exact !== "string"
       ? exact.amount
-      : uncheckedQuantity.convertRounded(bound, unit, { scale: 12, mode }).amount
+      // twelve decimals: always a valid scale
+      : (uncheckedQuantity.convertRounded(bound, unit, { scale: 12, mode }) as Quantity_.Quantity).amount
   }
   const checks: Array<SchemaAST.Check<BigDecimal_.BigDecimal>> = []
   if (constraint.minimum !== undefined) {

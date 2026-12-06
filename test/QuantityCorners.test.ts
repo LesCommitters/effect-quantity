@@ -81,8 +81,8 @@ describe("Quantity corner cases", () => {
       Quantity.makeUnit(Dimension.make("m")),
       defined(Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one)))
     )
-    const r = Quantity.convertRounded(far as any, thirds as any, { scale: 2, mode: "half-even" })
-    strictEqual(r.amount.value, 0n)
+    const r = defined(Quantity.convertRounded(far as any, thirds as any, { scale: 2, mode: "half-even" }))
+    strictEqual((r as Quantity.Quantity).amount.value, 0n)
     const d = defined(Quantity.divideRounded(far, q("3 €"), { scale: 2, mode: "half-even" }))
     strictEqual(d.amount.value, 0n)
   })

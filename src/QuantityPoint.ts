@@ -387,16 +387,24 @@ export const convertRounded: {
   <E extends Exponents>(
     scale: Scale<E>,
     rounding: Quantity.Rounding
-  ): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => Quantity.Outcome<Point<D>, "out-of-domain">
+  ): <D extends Exponents>(
+    self: Point<D> & Dimension.SameAs<E, D>
+  ) => Quantity.Outcome<Point<D>, "out-of-domain" | "out-of-range">
   <D extends Exponents, E extends Exponents>(
     self: Point<D>,
     scale: Scale<E> & Dimension.SameAs<D, E>,
     rounding: Quantity.Rounding
-  ): Quantity.Outcome<Point<D>, "out-of-domain">
+  ): Quantity.Outcome<Point<D>, "out-of-domain" | "out-of-range">
 } = dual(
   3,
-  (self: Point, scale: Scale, rounding: Quantity.Rounding): Quantity.Outcome<Point, "out-of-domain"> =>
-    pointIn(scale, unchecked.convertRounded(fromOrigin(self, scale), scale.unit, rounding))
+  (
+    self: Point,
+    scale: Scale,
+    rounding: Quantity.Rounding
+  ): Quantity.Outcome<Point, "out-of-domain" | "out-of-range"> => {
+    const offset = unchecked.convertRounded(fromOrigin(self, scale), scale.unit, rounding)
+    return Quantity.isDefined(offset) ? pointIn(scale, offset) : offset
+  }
 )
 
 /**

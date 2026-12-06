@@ -330,11 +330,11 @@ describe("Quantity operations", () => {
           const r = Quantity.divideRounded(x, y, { scale, mode })
           if (y.amount.value === 0n) return assertUndefined(r)
           assertTrue(Quantity.isDefined(r))
-          const k = roundRational(
-            mul(div(ofDecimal(x.amount), ofDecimal(y.amount)), ofDecimal(BigDecimal.make(1n, -scale))),
-            mode
-          )
-          strictEqual(cmp(ofDecimal(r.amount), ofDecimal(BigDecimal.make(k, scale))), 0)
+          // decimals of the base unit: the values' quotient rounded, whatever units they are written in (D55)
+          const valueOf = (q: Quantity.Quantity) =>
+            mul(ofDecimal(q.amount), ofDecimal(BigDecimal.make(1n, -q.unit.scale)))
+          const k = roundRational(mul(div(valueOf(x), valueOf(y)), ofDecimal(BigDecimal.make(1n, -scale))), mode)
+          strictEqual(cmp(valueOf(r), ofDecimal(BigDecimal.make(k, scale))), 0)
           assertTrue(Equal.equals(Quantity.divideRounded(y, { scale, mode })(x), r))
         }),
         runs
@@ -402,7 +402,7 @@ describe("Quantity operations", () => {
       const third = defined(Quantity.ratio(euros("1"), euros("3")))
       assertTrue(Equal.equals(Quantity.timesBigInt(third, 3n), Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)))
       deepStrictEqual(
-        Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }).amount,
+        (Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }) as Quantity.Quantity).amount,
         BigDecimal.fromStringUnsafe("0.3333")
       )
       strictEqual<unknown>(Quantity.convert(third, Quantity.one), "non-terminating")

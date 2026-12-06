@@ -493,7 +493,7 @@ describe("Quantity.defineUnit and convertRounded", () => {
     expect(mile).type.toBe<Quantity.Outcome<Quantity.Unit<{ readonly m: 1 }>, "out-of-domain">>()
     const metres = Quantity.make(BigDecimal.fromBigInt(1n), m)
     expect(Quantity.convertRounded(metres, m, { scale: 2, mode: "half-even" })).type.toBe<
-      Quantity.Quantity<{ readonly m: 1 }>
+      Quantity.Outcome<Quantity.Quantity<{ readonly m: 1 }>, "out-of-range">
     >()
     expect(Quantity.convertRounded).type.not.toBeCallableWith(metres, Quantity.makeUnit(Dimension.make("s")), {
       scale: 2,

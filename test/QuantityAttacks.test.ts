@@ -1,5 +1,5 @@
 import { describe, it } from "@effect/vitest"
-import { assertTrue } from "@effect/vitest/utils"
+import { assertTrue, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint, QuantitySchema } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, Result, Schema } from "effect"
 
@@ -131,7 +131,12 @@ describe("Quantity under attack, round 2", () => {
     fast("order", () => assertTrue(Quantity.Order(tiny, one) === -1 && !Quantity.equals(tiny, one)))
     fast("sum", () => assertTrue(Result.isFailure(Result.try(() => Quantity.sum(tiny, one)))))
     fast("pow", () => assertTrue(Quantity.pow(read("7 km"), 1_000_000_000 as 2) === "out-of-range"))
-    fast("pow of a factor", () => assertTrue(Quantity.pow(read("7 mi"), 100_000 as 2) === "out-of-range"))
+    // a factor too large to raise in its unit (mi^100000): the value is raised in the base unit, as written in m
+    fast("pow of a factor", () => {
+      const inMiles = Quantity.pow(read("7 mi"), 100_000 as 2)
+      const inMetres = Quantity.pow(read("11265.408 m"), 100_000 as 2)
+      assertTrue(Quantity.isDefined(inMiles) && Quantity.isDefined(inMetres) && Quantity.equals(inMiles, inMetres))
+    })
   })
 
   it("refuses a unit whose exact factor grows past its bound, at once", () => {
@@ -235,14 +240,12 @@ describe("Quantity under attack, round 4", () => {
   })
 
   it("convertRounded refuses a rounding scale past the digits it can align, whatever its sign", () => {
-    for (const scale of [1_000_001, -1_000_001, 9e15]) {
-      const r = Result.try(() =>
-        Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
-          scale,
-          mode: "floor"
-        })
-      )
-      assertTrue(Result.isFailure(r) && Quantity.isQuantityError(r.failure), `${scale}`)
+    for (const scale of [1_000_001, -1_000_001, 9e15, 1.5]) {
+      const r = Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
+        scale,
+        mode: "floor"
+      })
+      strictEqual<unknown>(r, "out-of-range", `${scale}`)
     }
   })
 

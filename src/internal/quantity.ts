@@ -22,4 +22,4 @@ export const convertRounded = Quantity.convertRounded as unknown as (
   self: Q,
   unit: Quantity.Unit,
   rounding: Quantity.Rounding
-) => Q
+) => Quantity.Outcome<Q, "out-of-range">

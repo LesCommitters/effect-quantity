@@ -141,7 +141,7 @@ describe("Quantity units with factors", () => {
 
   it("converts with explicit rounding, within one step", () => {
     fc.assert(fc.property(length, fc.constantFrom(...lengthUnits), mode, (x, unit, mode) => {
-      const rounded = Quantity.convertRounded(x, unit, { scale: 2, mode })
+      const rounded = Quantity.convertRounded(x, unit, { scale: 2, mode }) as Quantity.Quantity<any>
       strictEqual(rounded.amount.scale, 2)
       const error = addR(value(rounded), mul(value(x), [-1n, 1n]))
       const step = mul(factor(unit), [1n, 100n])

@@ -91,7 +91,16 @@ const exact = (x: Quantity.Quantity): string => {
   if (x.amount.value === 0n) return "0"
   let n = x.amount.value * x.unit.numerator
   let d = x.unit.denominator
-  const s = x.unit.scale - x.amount.scale
+  let s = x.unit.scale - x.amount.scale
+  // a value held far past the range (`1e-700000000000000 m`): its power of ten is kept apart, not expanded. Decided
+  // on one form per value, the trailing zeros moved into the power (a unit's denominator is coprime to 10), so two
+  // writings of one value print alike
+  if (Math.abs(s) > 1_000_000) {
+    const zeros = n.toString().match(/0+$/)?.[0].length ?? 0
+    n /= 10n ** BigInt(zeros)
+    s += zeros
+    if (Math.abs(s) > 1_000_000) return `${fraction(n, d)}×10^${s}`
+  }
   if (s >= 0) n *= 10n ** BigInt(s)
   else d *= 10n ** BigInt(-s)
   return fraction(n, d)
@@ -315,11 +324,15 @@ const operate = (c: any): unknown => {
     case "convertRounded": {
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, a.unit.dimension)) return "refused"
-      return valueOf(Quantity.convertRounded(a as any, u as any, { scale: c.scale, mode: modeOf(c) }))
+      return outcome(Quantity.convertRounded(a as any, u as any, { scale: c.scale, mode: modeOf(c) }), valueOf)
     }
     case "divideRounded": {
-      // to decimals of the unit given, the dimensionless one when empty; another dimension refuses first
-      const u = unitOf(c.unit ?? "")
+      // to decimals of the unit given, the dimensionless one when empty, the base unit when none (D55); another
+      // dimension refuses first
+      if (c.unit === undefined) {
+        return outcome(Quantity.divideRounded(a, b, { scale: c.scale, mode: modeOf(c) }), valueOf)
+      }
+      const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, Dimension.divide(a.unit.dimension, b.unit.dimension))) return "refused"
       return outcome(Quantity.divideRounded(a, b, { scale: c.scale, mode: modeOf(c), unit: u as any }), valueOf)
     }
@@ -331,10 +344,23 @@ const operate = (c: any): unknown => {
       return valueOf(Quantity.max(a, b as any))
     case "ratio":
       return outcome(Quantity.ratio(a, b as any), valueOf)
-    case "round":
-      return outcome(Quantity.round(a, { quantum: b as any, mode: modeOf(c) }), valueOf)
-    case "allocate":
-      return outcome(Quantity.allocate(a, { ratios: c.ratios, quantum: b as any }), (l) => l.map(valueOf))
+    case "round": {
+      const rounded = outcome(Quantity.round(a, { quantum: b as any, mode: modeOf(c) }), valueOf)
+      // floor, ceiling and toward zero are also functions of their own: each answers as round in its mode
+      const own = c.mode === "floor" ? Quantity.floor : c.mode === "ceil" ?
+        Quantity.ceil :
+        c.mode === "to-zero"
+        ? Quantity.truncate
+        : undefined
+      if (own === undefined) return rounded
+      const again = outcome(own(a, b as any), valueOf)
+      return JSON.stringify(again) === JSON.stringify(rounded) ? rounded : "round-and-its-function-disagree"
+    }
+    case "allocate": {
+      // a ratio written as a string of digits is an integer of any size
+      const ratios = (c.ratios as Array<number | string>).map((r) => typeof r === "string" ? BigInt(r) : r)
+      return outcome(Quantity.allocate(a, { ratios, quantum: b as any }), (l) => l.map(valueOf))
+    }
     case "split":
       return outcome(Quantity.split(a, { parts: c.parts, quantum: b as any }), (l) => l.map(valueOf))
     case "sumAll": {
@@ -343,7 +369,10 @@ const operate = (c: any): unknown => {
           ? "out-of-domain"
           : valueOf(Quantity.make(BigDecimal.fromBigInt(0n), unitOf(c.unit)))
       }
-      const totals = orders(xs).map((o) => JSON.stringify(valueOf(Quantity.sumAll(o as any))))
+      // in the unit asked, when the case gives one
+      const sum = (o: Array<Quantity.Quantity>) =>
+        c.unit === undefined ? Quantity.sumAll(o as any) : Quantity.makeReducerSum(unitOf(c.unit) as any).combineAll(o)
+      const totals = orders(xs).map((o) => JSON.stringify(valueOf(sum(o))))
       return totals.every((t) => t === totals[0]) ? JSON.parse(totals[0]) : "order-dependent"
     }
     case "roundTrip": {
