@@ -25,6 +25,14 @@ if (Quantity.isDefined(speed)) {
 }
 ```
 
+## Install
+
+With `effect` 4.2 or later as a peer, from a GitHub release (npm to follow):
+
+```sh
+pnpm add effect https://github.com/LesCommitters/effect-quantity/releases/download/v0.1.0/lescommitters-effect-quantity-0.1.0.tgz
+```
+
 ## Outcome and Result
 
 Operations that can fail for a known reason return an `Outcome`: the value itself, or a string literal naming the
@@ -83,6 +91,10 @@ pnpm vitest run   # tests, the conformance suite included
 pnpm test-types   # type tests (tstyche)
 pnpm doctest      # documentation examples
 ```
+
+Releases are made by CI from a tag: push `v<version>` matching `package.json`, and the release workflow runs every
+check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release (and
+publishes it to npm with provenance once the `NPM_TOKEN` secret is set).
 
 ## Status
 

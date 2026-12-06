@@ -35,3 +35,8 @@ jobs:
         run: pnpm vitest run --config vitest.docs.ts
       - name: QuantitySI is generated from the vendored specification
         run: node scripts/quantity/generate.ts --check
+      - name: The packed package installs, type-checks and runs in an empty project
+        run: |
+          pnpm build
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          node scripts/package/smoke.ts "$RUNNER_TEMP"/*.tgz

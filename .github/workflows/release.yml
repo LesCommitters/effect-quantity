@@ -1,0 +1,53 @@
+name: Release
+
+# Push a tag v<version> matching package.json: the package is built here, from the tag, checked,
+# and released; never from a workstation
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # the GitHub release
+  id-token: write # npm provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: The tag names the package's version
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - name: Every check, as on main
+        run: |
+          pnpm check
+          pnpm lint
+          pnpm vitest run
+          pnpm test-types
+          pnpm vitest run --config vitest.docs.ts
+          node scripts/quantity/generate.ts --check
+      - name: Build, pack, and use the packed package in an empty project
+        run: |
+          pnpm build
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          node scripts/package/smoke.ts "$RUNNER_TEMP"/*.tgz
+      - name: GitHub release with the package attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+      - name: npm, with provenance, once the NPM_TOKEN secret is set
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set: released on GitHub only"
+            exit 0
+          fi
+          npm publish "$RUNNER_TEMP"/*.tgz --provenance --access public
