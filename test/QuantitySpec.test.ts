@@ -2,7 +2,7 @@
 // in test/fixtures/quantity-spec with the specification's vocabulary and codecs: every case's outcome, computed here,
 // is the one the suite expects, or one a level the profile declares accepts. Disagreements are triaged in
 // fixtures/quantity-spec/disagreements.txt, and the run must find exactly those.
-import { describe, it } from "@effect/vitest"
+import { it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
@@ -12,6 +12,8 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
+// vitest's own describe, for its options (concurrent, timeout)
+import { describe } from "vitest"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "quantity-spec")
 const json = (path: string): any => JSON.parse(readFileSync(join(root, path), "utf8"))
@@ -380,7 +382,9 @@ const outcomeOf = (c: any): unknown => {
 // The library's answer to each case, by its about, kept by the agreement test for the properties
 const answers = new Map<string, { readonly group: string | undefined; readonly got: unknown }>()
 
-describe("Quantity against its quantity-spec suite", () => {
+// One after another: the agreement test runs 44,000 cases, and the properties read its answers; a timeout that fits
+// a slow CI runner
+describe("Quantity against its quantity-spec suite", { concurrent: false, timeout: 300_000 }, () => {
   it("ships the specification's SI vocabulary, generated from it (scripts/quantity/generate.ts)", () => {
     // fails, naming the fix (pnpm quantity-codegen), while src/QuantitySI.ts differs from the generator's output
     execFileSync(process.execPath, [
