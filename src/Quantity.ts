@@ -2255,6 +2255,7 @@ export type CodecCheck<Units, O> =
  * Quantity.decodeUnsafe("1 234,5 €", invoice).amount // => BigDecimal.fromStringUnsafe("1234.5")
  * ```
  *
+ * @see {@link makeCodec} for options known only at runtime, as a `Result`
  * @see {@link CodecOptions} for the options
  * @stability unstable
  * @category constructors
@@ -2376,6 +2377,7 @@ export const encoder: {
  * Result.isFailure(Quantity.decode("$1234.50", typed)) // => true
  * ```
  *
+ * @see {@link makeCodec} for options known only at runtime, as a `Result` (a codec reads too)
  * @see {@link codec} for writing and reading
  * @stability unstable
  * @category constructors
