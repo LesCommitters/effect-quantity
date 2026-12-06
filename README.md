@@ -27,11 +27,14 @@ if (Quantity.isDefined(speed)) {
 
 ## Install
 
-With `effect` 4.2 or later as a peer, from a GitHub release (npm to follow):
+With `effect` 4.2 or later as a peer:
 
 ```sh
-pnpm add effect https://github.com/LesCommitters/effect-quantity/releases/download/v0.1.0/lescommitters-effect-quantity-0.1.0.tgz
+pnpm add effect @lescommitters/effect-quantity
 ```
+
+Each release is built and published by CI, with npm provenance (`npm audit signatures` verifies it); the tarball is
+also attached to the GitHub release.
 
 ## Outcome and Result
 
@@ -93,8 +96,8 @@ pnpm doctest      # documentation examples
 ```
 
 Releases are made by CI from a tag: push `v<version>` matching `package.json`, and the release workflow runs every
-check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release (and
-publishes it to npm with provenance once the `NPM_TOKEN` secret is set).
+check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release and publishes it to npm with
+provenance.
 
 ## Status
 
