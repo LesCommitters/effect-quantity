@@ -41,13 +41,25 @@ jobs:
       - name: GitHub release with the package attached
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        # Rerunnable: an existing release gets the package again
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
       - name: npm, with provenance, once the NPM_TOKEN secret is set
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
             echo "::warning::NPM_TOKEN is not set: released on GitHub only"
+            exit 0
+          fi
+          # Rerunnable: a version already on npm is left as it is
+          name=$(node -p 'require("./package.json").name'); version=$(node -p 'require("./package.json").version')
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm"
             exit 0
           fi
           npm publish "$RUNNER_TEMP"/*.tgz --provenance --access public
