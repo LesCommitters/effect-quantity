@@ -96,8 +96,8 @@ pnpm doctest      # documentation examples
 ```
 
 Releases are made by CI from a tag: push `v<version>` matching `package.json`, and the release workflow runs every
-check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release and publishes it to npm with
-provenance.
+check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release and publishes it to npm by trusted
+publishing (no npm token is stored), with provenance.
 
 ## Status
 

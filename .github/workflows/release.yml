@@ -21,7 +21,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       - name: The tag names the package's version
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
@@ -48,18 +47,15 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
           fi
-      - name: npm, with provenance, once the NPM_TOKEN secret is set
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Trusted publishing: npm trusts this workflow of this repository (set in the package's settings on npmjs.com),
+      # through GitHub's OIDC token; no npm token is stored, and provenance comes with it
+      - name: npm, through trusted publishing
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::warning::NPM_TOKEN is not set: released on GitHub only"
-            exit 0
-          fi
+          npm install --global npm@^11.5.1
           # Rerunnable: a version already on npm is left as it is
           name=$(node -p 'require("./package.json").name'); version=$(node -p 'require("./package.json").version')
           if npm view "$name@$version" version >/dev/null 2>&1; then
             echo "$name@$version is already on npm"
             exit 0
           fi
-          npm publish "$RUNNER_TEMP"/*.tgz --provenance --access public
+          npm publish "$RUNNER_TEMP"/*.tgz --access public
