@@ -521,3 +521,13 @@ describe("pow", () => {
     expect(Quantity.pow).type.not.toBeCallableWith(three, 2 as number)
   })
 })
+
+describe("a unit chosen per value", () => {
+  const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {} })
+  it("a chooser of the dimension's symbols", () => {
+    expect(Quantity.codec).type.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "k€" => "€" } })
+  })
+  it("a chooser that may name a unit of another dimension is refused", () => {
+    expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "seat" => "€" } })
+  })
+})

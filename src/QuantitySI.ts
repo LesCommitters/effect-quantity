@@ -44,7 +44,7 @@
  * ```
  *
  * @stability unstable
- * @since 4.2.1
+ * @since 0.1.0
  */
 import * as BigDecimal from "effect/BigDecimal"
 import * as Duration from "effect/Duration"
@@ -60,7 +60,7 @@ import * as QuantityPoint from "./QuantityPoint.ts"
  *
  * @stability unstable
  * @category vocabularies
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const vocabulary = /* @__PURE__ */ Quantity.vocabulary({
   // generated from the quantity-spec SI vocabulary (scripts/quantity/generate.ts): do not edit
@@ -117,7 +117,7 @@ function unitsOf<U extends Quantity.UnitTable>(vocabulary: Quantity.Vocabulary<U
  *
  * @stability unstable
  * @category units
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const units = /* @__PURE__ */ unitsOf(vocabulary)
 
@@ -132,7 +132,7 @@ const K = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("K"))
  *
  * @stability unstable
  * @category temperatures
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   K,
@@ -145,7 +145,7 @@ export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ Qu
  *
  * @stability unstable
  * @category temperatures
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const celsius: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   K,
@@ -166,7 +166,7 @@ const degreeFahrenheit = /* @__PURE__ */ Quantity.divideUnit(
  *
  * @stability unstable
  * @category temperatures
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const fahrenheit: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   degreeFahrenheit,
@@ -193,7 +193,7 @@ const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.m
  *
  * @stability unstable
  * @category durations
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const fromDuration = (
   duration: Duration.Duration
@@ -223,7 +223,7 @@ const maxNanos = BigInt("9223372036854775807")
  *
  * @stability unstable
  * @category durations
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const toDuration = (
   quantity: Quantity.Quantity<{ readonly s: 1 }>

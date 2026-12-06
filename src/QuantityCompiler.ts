@@ -9,7 +9,7 @@
  * does not import this module does not carry the compiler.
  *
  * @stability unstable
- * @since 4.2.1
+ * @since 0.1.0
  */
 import * as Result from "effect/Result"
 import * as Quantity from "./Quantity.ts"
@@ -24,6 +24,10 @@ const isPrecision = (value: unknown): value is Quantity.Precision =>
 const writerSource = (notation: Quantity.Notation): string | undefined => {
   const precision = notation.precision
   if (notation.unit === "compact" || notation.grouping === "indian") return undefined
+  // A unit chosen per value by a function: the interpreter writes it
+  if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => typeof entry === "function")) {
+    return undefined
+  }
   if (notation.position === "before" || notation.negative === "parentheses") return undefined
   if (precision !== undefined && !isPrecision(precision)) return undefined
   if (precision !== undefined && precision.scale < 0) return undefined
@@ -134,7 +138,7 @@ let compilable: boolean | undefined = undefined
  *
  * @stability unstable
  * @category compiling
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const compile = (encoder: Quantity.Encoder): void => {
   const access = Quantity.compilerAccess(encoder)
@@ -182,7 +186,7 @@ const notationKey = (notation: unknown): string =>
  * @see {@link installCompiled} for what the module calls
  * @stability unstable
  * @category compiling
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const compileModule = (encoders: ReadonlyArray<Quantity.Encoder>): string => {
   const writers = encoders.map((encoder) => {
@@ -214,7 +218,7 @@ export const install = (encoders) => installCompiled(encoders, writers, notation
  *
  * @stability unstable
  * @category compiling
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const installCompiled = (
   encoders: ReadonlyArray<Quantity.Encoder>,

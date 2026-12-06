@@ -13,7 +13,7 @@
  * Units and scaled values built on dimensions live in `Quantity`.
  *
  * @stability unstable
- * @since 4.2.1
+ * @since 0.1.0
  */
 import type * as Brand from "effect/Brand"
 import * as Data from "effect/Data"
@@ -57,7 +57,7 @@ const DimensionErrorTypeId = "~effect/Dimension/DimensionError"
  * @see {@link parse} for decoding the text form
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Dimension<out D extends Exponents = Exponents> extends Pipeable, Equal.Equal, Inspectable {
   readonly [TypeId]: { readonly _D: Types.Covariant<D> }
@@ -75,7 +75,7 @@ export interface Dimension<out D extends Exponents = Exponents> extends Pipeable
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Exponents = { readonly [name: string]: number }
 
@@ -112,7 +112,7 @@ type IsWide<A extends Exponents> = string extends keyof A ? true : false
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Multiply<A extends Exponents, B extends Exponents> = IsWide<A> extends true ? Exponents
   : IsWide<B> extends true ? Exponents
@@ -127,7 +127,7 @@ export type Multiply<A extends Exponents, B extends Exponents> = IsWide<A> exten
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Invert<A extends Exponents> = IsWide<A> extends true ? Exponents
   : { readonly [K in keyof A]: Negate<A[K]> }
@@ -137,7 +137,7 @@ export type Invert<A extends Exponents> = IsWide<A> extends true ? Exponents
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Divide<A extends Exponents, B extends Exponents> = Multiply<A, Invert<B>>
 
@@ -152,7 +152,7 @@ type PowNatural<A extends Exponents, N extends number, Acc extends Exponents = {
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Pow<A extends Exponents, N extends number> = number extends N ? Exponents
   : IsNegative<N> extends true ? Invert<AsExponents<PowNatural<A, Abs<N>>>>
@@ -164,7 +164,7 @@ export type Pow<A extends Exponents, N extends number> = number extends N ? Expo
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type IsSame<A extends Exponents, B extends Exponents> = [A] extends [B]
   ? [B] extends [A] ? [keyof A] extends [keyof B] ? [keyof B] extends [keyof A] ? true : false : false : false
@@ -176,7 +176,7 @@ export type IsSame<A extends Exponents, B extends Exponents> = [A] extends [B]
  *
  * @stability unstable
  * @category utility types
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type SameAs<A extends Exponents, B extends Exponents> = IsSame<A, B> extends true ? unknown
   : { readonly "dimension mismatch": { readonly expected: A; readonly received: B } }
@@ -187,7 +187,7 @@ export type SameAs<A extends Exponents, B extends Exponents> = IsSame<A, B> exte
  * @see {@link isDimensionError} for narrowing unknown values
  * @stability unstable
  * @category errors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export class DimensionError extends Data.TaggedError("DimensionError")<{
   readonly message: string
@@ -201,7 +201,7 @@ export class DimensionError extends Data.TaggedError("DimensionError")<{
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isDimensionError = (u: unknown): u is DimensionError => hasProperty(u, DimensionErrorTypeId)
 
@@ -314,7 +314,7 @@ const reservedName = /[\s·*/^()⁰¹²³⁴⁵⁶⁷⁸⁹⁻\p{Cc}\p{Cf}\ufe00
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isValidName = (name: string): name is Name => name.length > 0 && name !== "1" && !reservedName.test(name)
 
@@ -326,7 +326,7 @@ const checkName = (name: string): string =>
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isDimension = (u: unknown): u is Dimension => hasProperty(u, TypeId)
 
@@ -335,7 +335,7 @@ export const isDimension = (u: unknown): u is Dimension => hasProperty(u, TypeId
  *
  * @stability unstable
  * @category constants
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const dimensionless: Dimension<{}> = unchecked([])
 
@@ -360,7 +360,7 @@ export const dimensionless: Dimension<{}> = unchecked([])
  * @see {@link fromExponents} for several base dimensions at once
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const make: {
   (name: Name): Dimension
@@ -373,7 +373,7 @@ export const make: {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Name = Brand.Branded<string, "effect/Dimension/Name">
 
@@ -415,7 +415,7 @@ type ValidExponents<E> = string extends keyof E ? { readonly "exponents known on
  *
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const fromExponents = <const E extends Exponents>(
   exponents: E & ValidExponents<E>
@@ -442,7 +442,7 @@ const fromEntries = (entries: Entries): Dimension => {
  *
  * @stability unstable
  * @category getters
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const exponent: {
   (name: string): (self: Dimension) => number
@@ -459,7 +459,7 @@ export const exponent: {
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isDimensionless = (self: Dimension): boolean => self.exponents.length === 0
 
@@ -484,7 +484,7 @@ export const isDimensionless = (self: Dimension): boolean => self.exponents.leng
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const multiply: {
   <B extends Exponents>(that: Dimension<B>): <A extends Exponents>(self: Dimension<A>) => Dimension<Multiply<A, B>>
@@ -538,7 +538,7 @@ const mergeEntries = (xs: Entries, ys: Entries): Dimension => {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const pow: {
   <const N extends number>(n: N & IntegerLiteral<N>): <A extends Exponents>(self: Dimension<A>) => Dimension<Pow<A, N>>
@@ -563,7 +563,7 @@ export const pow: {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const invert = <A extends Exponents>(self: Dimension<A>): Dimension<Invert<A>> => pow(self, -1) as any
 
@@ -572,7 +572,7 @@ export const invert = <A extends Exponents>(self: Dimension<A>): Dimension<Inver
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const divide: {
   <B extends Exponents>(that: Dimension<B>): <A extends Exponents>(self: Dimension<A>) => Dimension<Divide<A, B>>
@@ -585,7 +585,7 @@ export const divide: {
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Equivalence: Equ.Equivalence<Dimension> = Equ.make((self, that) =>
   (self as DimensionImpl).hash === (that as DimensionImpl).hash && sameEntries(self.exponents, that.exponents)
@@ -602,7 +602,7 @@ export const Equivalence: Equ.Equivalence<Dimension> = Equ.make((self, that) =>
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Order: order.Order<Dimension> = order.make((self, that) => {
   const xs = self.exponents
@@ -632,7 +632,7 @@ export const Order: order.Order<Dimension> = order.make((self, that) => {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const ReducerMultiply: Reducer.Reducer<Dimension> = Reducer.make<Dimension>(
   (self, that) => multiply(self, that),
@@ -644,7 +644,7 @@ export const ReducerMultiply: Reducer.Reducer<Dimension> = Reducer.make<Dimensio
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const equals: {
   (that: Dimension): (self: Dimension) => boolean
@@ -667,7 +667,7 @@ export const equals: {
  * @see {@link parse} for the inverse operation
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const format = (self: Dimension): string => {
   const impl = self as DimensionImpl
@@ -724,7 +724,7 @@ const parseOrThrow = (input: string): Dimension =>
  * @see {@link parseUnsafe} for throwing validation
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const parse = (input: string): Result.Result<Dimension, DimensionError> =>
   parsed.get(input) ?? parseAndCache(input)
@@ -757,6 +757,6 @@ const parseAndCache = (input: string): Result.Result<Dimension, DimensionError> 
  * @see {@link parse} for non-throwing validation
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const parseUnsafe = (input: string): Dimension => Result.getOrThrow(parse(input))

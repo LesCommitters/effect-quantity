@@ -24,7 +24,7 @@
  * `convertRounded` rounds explicitly.
  *
  * @stability unstable
- * @since 4.2.1
+ * @since 0.1.0
  */
 import * as BigDecimal from "effect/BigDecimal"
 import * as Equal from "effect/Equal"
@@ -51,7 +51,7 @@ const ScaleTypeId = "~effect/QuantityPoint/Scale"
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Scale<out D extends Exponents = Exponents> extends Pipeable, Inspectable {
   readonly [ScaleTypeId]: { readonly _D: (_: never) => D }
@@ -73,7 +73,7 @@ export interface Scale<out D extends Exponents = Exponents> extends Pipeable, In
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Point<out D extends Exponents = Exponents> extends Pipeable, Equal.Equal, Inspectable {
   readonly [TypeId]: { readonly _D: (_: never) => D }
@@ -156,7 +156,7 @@ class PointImpl {
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isPoint = (u: unknown): u is Point => hasProperty(u, TypeId)
 
@@ -165,7 +165,7 @@ export const isPoint = (u: unknown): u is Point => hasProperty(u, TypeId)
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isScale = (u: unknown): u is Scale => hasProperty(u, ScaleTypeId)
 
@@ -207,7 +207,7 @@ export const isScale = (u: unknown): u is Scale => hasProperty(u, ScaleTypeId)
  *
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeScale = <D extends Exponents>(
   unit: Quantity.Unit<D>,
@@ -245,7 +245,7 @@ const fromOrigin = (self: Point, scale: Scale): Quantity.Quantity => unchecked.s
  *
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const make = <D extends Exponents>(
   amount: BigDecimal.BigDecimal,
@@ -264,7 +264,7 @@ export const make = <D extends Exponents>(
  * @see {@link make} for points that may be below the scale's lowest point
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeUnsafe = <D extends Exponents>(amount: BigDecimal.BigDecimal, scale: Scale<D>): Point<D> => {
   const point = make(amount, scale)
@@ -281,7 +281,7 @@ export const makeUnsafe = <D extends Exponents>(amount: BigDecimal.BigDecimal, s
  *
  * @stability unstable
  * @category getters
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const absolute = <D extends Exponents>(self: Point<D>): Quantity.Quantity<D> =>
   (self as unknown as PointImpl).denoted as Quantity.Quantity<D>
@@ -293,7 +293,7 @@ export const absolute = <D extends Exponents>(self: Point<D>): Quantity.Quantity
  *
  * @stability unstable
  * @category getters
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const amount = (self: Point): Quantity.Outcome<BigDecimal.BigDecimal, "non-terminating"> => {
   const offset = unchecked.convert(self.offset, self.scale.unit)
@@ -306,7 +306,7 @@ export const amount = (self: Point): Quantity.Outcome<BigDecimal.BigDecimal, "no
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const difference: {
   <E extends Exponents>(
@@ -331,7 +331,7 @@ export const difference: {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const translate: {
   <E extends Exponents>(
@@ -354,7 +354,7 @@ export const translate: {
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const convert: {
   <E extends Exponents>(
@@ -381,7 +381,7 @@ export const convert: {
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const convertRounded: {
   <E extends Exponents>(
@@ -404,7 +404,7 @@ export const convertRounded: {
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Equivalence = (self: Point, that: Point): boolean =>
   self === that || Quantity.equals(absolute(self), absolute(that))
@@ -414,7 +414,7 @@ export const Equivalence = (self: Point, that: Point): boolean =>
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Order: order.Order<Point> = order.make((self, that) => Quantity.Order(absolute(self), absolute(that)))
 
@@ -423,7 +423,7 @@ export const Order: order.Order<Point> = order.make((self, that) => Quantity.Ord
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isLessThan: {
   <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
@@ -435,7 +435,7 @@ export const isLessThan: {
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isGreaterThan: {
   <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
@@ -449,7 +449,7 @@ export const isGreaterThan: {
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const format = (self: Point): string => {
   const value = amount(self)

@@ -62,7 +62,7 @@
  * unknown token is an error rather than a new dimension.
  *
  * @stability unstable
- * @since 4.2.1
+ * @since 0.1.0
  */
 import * as BigDecimal from "effect/BigDecimal"
 import type * as Brand from "effect/Brand"
@@ -115,7 +115,7 @@ type Unknown<A> = string extends keyof A ? true
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Scalar = number | bigint | BigDecimal.BigDecimal
 
@@ -138,7 +138,7 @@ type Factor<N> = IntegerLiteral<N, "use timesNumber", "use timesBigDecimal">
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Rounding {
   readonly scale: number
@@ -162,7 +162,7 @@ export interface Rounding {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Undefined = "division-by-zero" | "non-terminating" | "out-of-domain" | "out-of-range"
 
@@ -197,7 +197,7 @@ export type Undefined = "division-by-zero" | "non-terminating" | "out-of-domain"
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Outcome<A, R extends Undefined = Undefined> = A | R
 
@@ -206,7 +206,7 @@ export type Outcome<A, R extends Undefined = Undefined> = A | R
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isDefined = <A, R extends Undefined>(outcome: Outcome<A, R>): outcome is A => typeof outcome !== "string"
 
@@ -215,7 +215,7 @@ export const isDefined = <A, R extends Undefined>(outcome: Outcome<A, R>): outco
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const toOption = <A, R extends Undefined>(outcome: Outcome<A, R>): Option.Option<A> =>
   typeof outcome === "string" ? Option.none() : Option.some(outcome as A)
@@ -225,7 +225,7 @@ export const toOption = <A, R extends Undefined>(outcome: Outcome<A, R>): Option
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const toResult = <A, R extends Undefined>(outcome: Outcome<A, R>): Result.Result<A, R> =>
   typeof outcome === "string" ? Result.fail(outcome as R) : Result.succeed(outcome as A)
@@ -299,7 +299,7 @@ type WithOptions<O extends keyof Options<Exponents>, R extends keyof Results<Exp
  * @see {@link parseUnit} for reading units from text
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Unit<out D extends Exponents = Exponents> extends Pipeable, Equal.Equal, Inspectable {
   readonly [UnitTypeId]: { readonly _D: Types.Covariant<D> }
@@ -318,7 +318,7 @@ export interface Unit<out D extends Exponents = Exponents> extends Pipeable, Equ
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
 
@@ -341,7 +341,7 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
  * @see {@link makeUnit} for making a unit of it
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const toScale = (n: number): Outcome<Scale, "out-of-domain"> =>
   Number.isSafeInteger(n) ? (n + 0) as Scale : "out-of-domain"
@@ -369,7 +369,7 @@ type ScaleArgument<S> = S extends Brand.Brand<"effect/Quantity/Scale"> ? unknown
  * @see {@link make} for creating quantities
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Quantity<out D extends Exponents = Exponents> extends Pipeable, Equal.Equal, Inspectable {
   readonly [TypeId]: { readonly _D: Types.Covariant<D> }
@@ -384,7 +384,7 @@ export interface Quantity<out D extends Exponents = Exponents> extends Pipeable,
  * @see {@link isQuantityError} for narrowing unknown values
  * @stability unstable
  * @category errors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export class QuantityError extends Data.TaggedError("QuantityError")<{
   readonly message: string
@@ -398,7 +398,7 @@ export class QuantityError extends Data.TaggedError("QuantityError")<{
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isQuantityError = (u: unknown): u is QuantityError => hasProperty(u, QuantityErrorTypeId)
 
@@ -603,7 +603,7 @@ const factoredUnit = <D extends Exponents>(
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isUnit = (u: unknown): u is Unit => hasProperty(u, UnitTypeId)
 
@@ -627,7 +627,7 @@ export const isUnit = (u: unknown): u is Unit => hasProperty(u, UnitTypeId)
  * @see {@link toScale} for a scale known only at runtime
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeUnit = <D extends Exponents, const S extends number = 0>(
   dimension: Dimension.Dimension<D>,
@@ -666,7 +666,7 @@ export const makeUnit = <D extends Exponents, const S extends number = 0>(
  * @see {@link makeUnit} for a power of ten of the base unit
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const defineUnit = <D extends Exponents>(quantity: Quantity<D>): Outcome<Unit<D>, "out-of-domain"> => {
   const self = quantity as unknown as QuantityImpl
@@ -685,7 +685,7 @@ export const defineUnit = <D extends Exponents>(quantity: Quantity<D>): Outcome<
  *
  * @stability unstable
  * @category constants
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const one: Unit<{}> = uncheckedUnit(Dimension.dimensionless, 0)
 
@@ -694,7 +694,7 @@ export const one: Unit<{}> = uncheckedUnit(Dimension.dimensionless, 0)
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const multiplyUnit: {
   <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Multiply<A, B>>
@@ -723,7 +723,7 @@ export const multiplyUnit: {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const powUnit: {
   <const N extends number>(
@@ -771,7 +771,7 @@ const powDimension = Dimension.pow as (self: Dimension.Dimension, n: number) => 
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const invertUnit = <A extends Exponents>(self: Unit<A>): Unit<Dimension.Invert<A>> => {
   const impl = self as unknown as UnitImpl
@@ -791,7 +791,7 @@ export const invertUnit = <A extends Exponents>(self: Unit<A>): Unit<Dimension.I
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const divideUnit: {
   <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Divide<A, B>>
@@ -803,7 +803,7 @@ export const divideUnit: {
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const UnitEquivalence: Equ.Equivalence<Unit> = Equ.make((self, that) =>
   self.scale === that.scale && self.numerator === that.numerator && self.denominator === that.denominator &&
@@ -821,7 +821,7 @@ export const UnitEquivalence: Equ.Equivalence<Unit> = Equ.make((self, that) =>
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const formatUnit = (self: Unit): string => {
   const impl = self as UnitImpl
@@ -861,7 +861,7 @@ const VocabularyTypeId = "~effect/Quantity/Vocabulary"
  * @see {@link parseUnit} for the accepted syntax
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Vocabulary<Units extends UnitTable = any> extends Codec<Units, PlainMarks> {}
 
@@ -870,7 +870,7 @@ export interface Vocabulary<Units extends UnitTable = any> extends Codec<Units, 
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type UnitTable = { readonly [token: string]: Unit }
 
@@ -880,7 +880,7 @@ export type UnitTable = { readonly [token: string]: Unit }
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type DimensionsOf<Units> = {
   [K in keyof Units]: Units[K] extends Unit<infer E> ? keyof E & string : never
@@ -894,7 +894,7 @@ export type DimensionsOf<Units> = {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Marks {
   readonly decimal: "." | ","
@@ -911,7 +911,7 @@ export interface Marks {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface PlainMarks extends Marks {
   readonly decimal: "."
@@ -935,7 +935,7 @@ declare const DecoderVariance: unique symbol
  * @see {@link encoder} for making one
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Encoder<D extends string = never, M extends Marks = any> extends Pipeable, Inspectable {
   readonly [VocabularyTypeId]: typeof VocabularyTypeId
@@ -950,7 +950,7 @@ export interface Encoder<D extends string = never, M extends Marks = any> extend
  * @see {@link decoder} for making one
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Decoder<Units extends UnitTable = UnitTable, M extends Marks = any> extends Pipeable, Inspectable {
   readonly [VocabularyTypeId]: typeof VocabularyTypeId
@@ -965,7 +965,7 @@ export interface Decoder<Units extends UnitTable = UnitTable, M extends Marks = 
  * @see {@link codec} for making one
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Codec<Units extends UnitTable = any, M extends Marks = any>
   extends Encoder<EncodedDimensions<Units>, M>, Decoder<Units, M>
@@ -983,7 +983,7 @@ type EncodedDimensions<Units> = string extends keyof Units ? never : DimensionsO
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type Decoded<Units> = string extends keyof Units ? Exponents
   : { readonly [K in DimensionsOf<Units>]: number }
@@ -995,7 +995,7 @@ export type Decoded<Units> = string extends keyof Units ? Exponents
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface VocabularyDefinition {
   readonly [dimension: string]: { readonly [symbol: string]: number | string }
@@ -1282,7 +1282,7 @@ type Problem<K extends string, V> = [V] extends [never] ? unknown : { readonly [
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type VocabularyCheck<V> =
   & Problem<"invalid dimension name", InvalidName<Exclude<keyof V, typeof dimensionlessKey | DerivedKey<keyof V>>>>
@@ -1299,7 +1299,7 @@ export type VocabularyCheck<V> =
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type VocabularyUnits<V> =
   & {
@@ -1312,7 +1312,7 @@ export type VocabularyUnits<V> =
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, VocabularyTypeId)
 
@@ -1374,7 +1374,7 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  * @see {@link makeVocabulary} for a definition known only at runtime
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const vocabulary = <const V extends VocabularyDefinition>(
   definition: V & VocabularyCheck<V>
@@ -1405,7 +1405,7 @@ export const vocabulary = <const V extends VocabularyDefinition>(
  * @see {@link vocabulary} for a literal definition, checked at compile time
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeVocabulary = (definition: VocabularyDefinition): Result.Result<Vocabulary<UnitTable>, QuantityError> =>
   attempt(() => buildVocabulary(definition) as unknown as Vocabulary<UnitTable>)
@@ -1556,7 +1556,7 @@ type Conflicts<A, B> = string extends keyof A ? never : string extends keyof B ?
  *
  * @stability unstable
  * @category combinators
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const merge: {
   <B extends UnitTable, MB extends Marks>(
@@ -1657,7 +1657,7 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface CodecOptions<Units = UnitTable> {
   readonly decimal?: "." | "," | undefined
@@ -1667,7 +1667,13 @@ export interface CodecOptions<Units = UnitTable> {
   readonly position?: "after" | "before" | undefined
   readonly negative?: "minus" | "parentheses" | undefined
   readonly precision?: Precision | { readonly [dimension: string]: Precision } | undefined
-  readonly unit?: "as-is" | "compact" | "base" | { readonly [dimension: string]: keyof Units & string } | undefined
+  readonly unit?:
+    | "as-is"
+    | "compact"
+    | "base"
+    // A chooser typed with its symbols is checked at compile time; one returning `string`, each time it chooses
+    | { readonly [dimension: string]: (keyof Units & string) | UnitChooser }
+    | undefined
   readonly fractions?: boolean | undefined
   readonly read?: ReadOptions | undefined
 }
@@ -1677,7 +1683,7 @@ export interface CodecOptions<Units = UnitTable> {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type EncoderOptions<Units = UnitTable> = Omit<CodecOptions<Units>, "read">
 
@@ -1686,7 +1692,7 @@ export type EncoderOptions<Units = UnitTable> = Omit<CodecOptions<Units>, "read"
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type DecoderOptions = Pick<CodecOptions, keyof Marks | "read">
 
@@ -1744,7 +1750,7 @@ export type DecoderOptions = Pick<CodecOptions, keyof Marks | "read">
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface ReadOptions {
   readonly excessDecimals?: "keep" | "reject" | "round" | undefined
@@ -1777,7 +1783,7 @@ export interface ReadOptions {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export interface Precision extends Rounding {
   readonly minimum?: number | undefined
@@ -1808,7 +1814,7 @@ type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], un
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const readings: {
   readonly lenient: Reading & { readonly maximumExponent: 10000; readonly maximumLength: 12000 }
@@ -1898,7 +1904,7 @@ export const readings: {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const notations = {
   en: { decimal: ".", group: "," },
@@ -1909,6 +1915,46 @@ export const notations = {
   in: { decimal: ".", group: ",", grouping: "indian" }
 } as const satisfies { readonly [name: string]: CodecOptions }
 
+/**
+ * Chooses, for a quantity about to be written, the symbol of the unit to write it in.
+ *
+ * **When to use**
+ *
+ * Use to write each value in a unit that depends on the value or on a preference known where the codec is made: kilo-
+ * units above a threshold, a user's preferred unit. The unit chosen must be one the codec reads and of the quantity's
+ * dimension, or the encoding fails; the value is written exactly in it, rounded only by the codec's `precision`.
+ *
+ * **Example** (Kilo-euros from a thousand up)
+ *
+ * ```ts import.meta.vitest
+ * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { BigDecimal, Result } from "effect"
+ *
+ * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+ * const thousand = Quantity.make(BigDecimal.fromStringUnsafe("1000"), Billing.units["€"])
+ * const codec = Quantity.codec(Billing, {
+ *   unit: { EUR: (q) => Quantity.Order(Quantity.abs(q), thousand) >= 0 ? "k€" : "€" }
+ * })
+ *
+ * const price = Quantity.make(BigDecimal.fromStringUnsafe("2500"), Billing.units["€"])
+ * Result.getOrThrow(Quantity.encode(price, codec)) // => "2.5 k€"
+ * ```
+ *
+ * @stability unstable
+ * @category Codecs
+ * @since 0.1.0
+ */
+export type UnitChooser<Symbol extends string = string> = (quantity: Quantity) => Symbol
+
+/**
+ * The unit to write each dimension in: a symbol, or a {@link UnitChooser} of one, keyed by dimension in its normal form.
+ *
+ * @stability unstable
+ * @category Codecs
+ * @since 0.1.0
+ */
+export type UnitChoice = { readonly [dimension: string]: string | UnitChooser }
+
 /** @internal */
 export interface Notation {
   readonly decimal: "." | ","
@@ -1918,7 +1964,7 @@ export interface Notation {
   readonly position: "after" | "before"
   readonly negative: "minus" | "parentheses"
   readonly precision: Precision | { readonly [dimension: string]: Precision } | undefined
-  readonly unit: "as-is" | "compact" | "base" | { readonly [dimension: string]: string }
+  readonly unit: "as-is" | "compact" | "base" | UnitChoice
   readonly fractions: boolean
   readonly read: Reading
 }
@@ -2033,21 +2079,21 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
   }
   const unit = notation.unit
   if (typeof unit === "object") {
-    for (const [dimension, token] of Object.entries(unit)) {
+    for (const [dimension, entry] of Object.entries(unit)) {
+      // A chooser's symbol is checked each time it chooses
+      if (typeof entry === "function") {
+        checkChoiceKey(dimension)
+        continue
+      }
+      if (typeof entry !== "string") fail(`invalid unit choice for ${JSON.stringify(dimension)}`)
+      const token = entry
       // Written next to the amount, a unit starting like a number reads as more of it (`5 1/s`, `51/s`)
       if (/^[\p{Nd}\p{No}+\-−–.,'’()]/u.test(token)) {
         fail(`the unit ${JSON.stringify(token)} starts like a number; write it with negative powers (\`s^-1\`)`)
       }
       const preferred = namedUnit(lexicon, token)
       if (preferred === undefined) fail(`unknown unit ${JSON.stringify(token)}`)
-      // a dimension in its normal form (`m·s^-1`), as units are keyed when written
-      const parsed = dimension === dimensionlessKey ? undefined : Dimension.parse(dimension)
-      if (parsed !== undefined && (Result.isFailure(parsed) || Dimension.format(parsed.success) !== dimension)) {
-        fail(`invalid dimension ${JSON.stringify(dimension)} in unit`)
-      }
-      const expected = parsed === undefined
-        ? Dimension.dimensionless
-        : (parsed as Result.Success<Dimension.Dimension, unknown>).success
+      const expected = checkChoiceKey(dimension)
       if (!Dimension.Equivalence(preferred!.dimension, expected)) {
         fail(`${JSON.stringify(token)} is not a unit of ${JSON.stringify(dimension)}`)
       }
@@ -2121,14 +2167,17 @@ type UnitsCheck<Units, O> =
       : never
   >
 
+// A chooser may name any of the symbols its return type allows: each must be of the dimension
 type MismatchedPreferences<Units, P> = {
-  [K in keyof P]: P[K] extends keyof Units
-    ? Units[P[K]] extends Unit<infer E> ? K extends typeof dimensionlessKey ? {} extends E ? never : K
+  [K in keyof P]: MismatchedSymbol<Units, K, P[K] extends (quantity: never) => infer S ? S : P[K]>
+}[keyof P]
+
+type MismatchedSymbol<Units, K, S> = string extends S ? never :
+  S extends keyof Units ? Units[S] extends Unit<infer E> ? K extends typeof dimensionlessKey ? {} extends E ? never : K
       : E extends { readonly [_ in K & string]: 1 } ? keyof E extends K ? never : K
       : K
     : K
-    : K
-}[keyof P]
+  : K
 
 /**
  * The compile-time checks `codec`, `encoder` and `decoder` put on their
@@ -2138,7 +2187,7 @@ type MismatchedPreferences<Units, P> = {
  *
  * @stability unstable
  * @category models
- * @since 4.2.1
+ * @since 0.1.0
  */
 export type CodecCheck<Units, O> =
   & Problem<
@@ -2209,7 +2258,7 @@ export type CodecCheck<Units, O> =
  * @see {@link CodecOptions} for the options
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const codec: {
   <D extends string, Units extends UnitTable, ME extends Marks, MD extends Marks>(
@@ -2287,7 +2336,7 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
  * @see {@link codec} for writing and reading
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const encoder: {
   <const O extends EncoderOptions<any>>(
@@ -2330,7 +2379,7 @@ export const encoder: {
  * @see {@link codec} for writing and reading
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const decoder: {
   <const O extends DecoderOptions>(
@@ -2364,7 +2413,7 @@ export const decoder: {
  * @see {@link codec} for options checked at compile time
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeCodec = <Units extends UnitTable, M extends Marks>(
   base: Codec<Units, M>,
@@ -2958,7 +3007,7 @@ const readAndCache = <A>(
  * @see {@link parseUnitUnsafe} for throwing validation
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const parseUnit: {
   (decoder: Decoder): (input: string) => Result.Result<Unit, QuantityError>
@@ -2976,7 +3025,7 @@ export const parseUnit: {
  * @see {@link parseUnit} for non-throwing validation
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const parseUnitUnsafe: {
   (decoder: Decoder): (input: string) => Unit
@@ -2999,7 +3048,7 @@ const readQuantity = (lexicon: Lexicon, input: string): Quantity => readAmount(l
  * @see {@link refine} for typing the result
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const decode: {
   <Units extends UnitTable>(
@@ -3050,7 +3099,7 @@ const readSimpleOrNot = (lexicon: Lexicon, input: string): Quantity | undefined 
  * @see {@link decode} for non-throwing validation
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const decodeUnsafe: {
   <Units extends UnitTable>(decoder: Decoder<Units>): (input: string) => Quantity<Decoded<Units>>
@@ -3577,7 +3626,7 @@ const unalignedIn = (self: QuantityImpl, that: QuantityImpl): number => {
  *
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isQuantity = (u: unknown): u is Quantity => hasProperty(u, TypeId)
 
@@ -3599,7 +3648,7 @@ export const isQuantity = (u: unknown): u is Quantity => hasProperty(u, TypeId)
  *
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const make: {
   <D extends Exponents>(unit: Unit<D>): (amount: BigDecimal.BigDecimal) => Quantity<D>
@@ -3643,7 +3692,7 @@ const assertSameDimension = (self: Unit, that: Unit): void => {
  * @see {@link refine} for a checked conversion
  * @stability unstable
  * @category guards
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const hasDimension = <D extends Exponents>(
   dimension: Dimension.Dimension<D>
@@ -3674,7 +3723,7 @@ export const hasDimension = <D extends Exponents>(
  *
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const refine: {
   <D extends Exponents>(
@@ -3716,7 +3765,7 @@ export const refine: {
  * @see {@link refine} for quantities
  * @stability unstable
  * @category constructors
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const refineUnit: {
   <D extends Exponents>(dimension: Dimension.Dimension<D>): (self: Unit) => Result.Result<Unit<D>, QuantityError>
@@ -3766,7 +3815,7 @@ export const refineUnit: {
  * @see {@link convertRounded} to round to a number of decimals
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const convert: {
   <B extends Exponents>(
@@ -3806,7 +3855,7 @@ export const convert: {
  * @see {@link convert} for the exact conversion
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const convertRounded: {
   <B extends Exponents>(
@@ -3890,7 +3939,7 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const sum: Binary<"quantity"> = dual(
   2,
@@ -3909,7 +3958,7 @@ export const sum: Binary<"quantity"> = dual(
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const subtract: Binary<"quantity"> = dual(
   2,
@@ -3935,7 +3984,7 @@ export const subtract: Binary<"quantity"> = dual(
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const multiply: {
   <B extends Exponents>(
@@ -3992,7 +4041,7 @@ export const multiply: {
  * @see {@link split} and {@link allocate} to share an amount without losing any of it
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const divide: {
   <B extends Exponents>(
@@ -4042,7 +4091,7 @@ export const divide: {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const pow: {
   <const N extends number>(
@@ -4135,7 +4184,7 @@ export const pow: {
  * @see {@link divide} for the exact quotient
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const divideRounded: {
   <B extends Exponents>(
@@ -4186,7 +4235,7 @@ export const divideRounded: {
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const negate = <D extends Exponents>(self: Quantity<D>): Quantity<D> =>
   unchecked(
@@ -4200,7 +4249,7 @@ export const negate = <D extends Exponents>(self: Quantity<D>): Quantity<D> =>
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const sign = (self: Quantity): -1 | 0 | 1 => signDigits((self as QuantityImpl).digits)
 
@@ -4209,7 +4258,7 @@ export const sign = (self: Quantity): -1 | 0 | 1 => signDigits((self as Quantity
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isZero = (self: Quantity): boolean => sign(self) === 0
 
@@ -4218,7 +4267,7 @@ export const isZero = (self: Quantity): boolean => sign(self) === 0
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isPositive = (self: Quantity): boolean => sign(self) > 0
 
@@ -4227,7 +4276,7 @@ export const isPositive = (self: Quantity): boolean => sign(self) > 0
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isNegative = (self: Quantity): boolean => sign(self) < 0
 
@@ -4237,7 +4286,7 @@ export const isNegative = (self: Quantity): boolean => sign(self) < 0
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign(self) < 0 ? negate(self) : self
 
@@ -4267,7 +4316,7 @@ export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign
  * @see {@link timesBigDecimal} for a decimal factor
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const times: {
   <const N extends number>(factor: N & Factor<N>): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
@@ -4299,7 +4348,7 @@ export const times: {
  * @see {@link times} for an integer literal
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const timesBigInt: {
   (factor: bigint): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
@@ -4327,7 +4376,7 @@ export const timesBigInt: {
  * @see {@link times} for an integer literal
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const timesBigDecimal: {
   (factor: BigDecimal.BigDecimal): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
@@ -4370,7 +4419,7 @@ export const timesBigDecimal: {
  * @see {@link times} for an integer literal
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const timesNumber: {
   (factor: number): <D extends Exponents>(self: Quantity<D>) => Outcome<Quantity<D>, "out-of-domain">
@@ -4417,7 +4466,7 @@ export const timesNumber: {
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: QuantityImpl) => {
   // The exponents' gap goes to the result's scale: aligning the amounts would cost its square in digits
@@ -4437,7 +4486,7 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const ratioRounded: {
   <B extends Exponents>(
@@ -4515,7 +4564,7 @@ const quotientAndRemainder = (
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const divideAndRemainder: Binary<"quotient"> = dual(2, quotientAndRemainder)
 
@@ -4547,7 +4596,7 @@ export const divideAndRemainder: Binary<"quotient"> = dual(2, quotientAndRemaind
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const decompose: {
   <B extends Exponents>(
@@ -4611,7 +4660,7 @@ export const decompose: {
  * @see {@link divideAndRemainder} for the quotient too
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const remainder: Binary<"remainder"> = dual(
   2,
@@ -4652,7 +4701,7 @@ export const remainder: Binary<"remainder"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const round: WithOptions<"round", "rounded"> = dual(
   2,
@@ -4698,7 +4747,7 @@ const roundBy = (mode: BigDecimal.RoundingMode) =>
  * @see {@link round} for any rounding mode
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
 
@@ -4724,7 +4773,7 @@ export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
  * @see {@link round} for any rounding mode
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
 
@@ -4750,7 +4799,7 @@ export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
  * @see {@link round} for any rounding mode
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const truncate: Binary<"rounded"> = dual(2, roundBy("to-zero"))
 
@@ -4837,7 +4886,7 @@ const allocateIn = (
  * @see {@link split} for equal parts
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const allocate: WithOptions<"allocate", "allocated"> = dual(
   2,
@@ -4869,7 +4918,7 @@ const maximumParts = 1_000_000
  * @see {@link allocate} for the details and the errors
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const split: WithOptions<"split", "allocated"> = dual(
   2,
@@ -4913,7 +4962,7 @@ export const split: WithOptions<"split", "allocated"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const partition: WithOptions<"partition", "partitioned"> = dual(
   2,
@@ -4977,7 +5026,7 @@ export const partition: WithOptions<"partition", "partitioned"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const prorate: WithOptions<"prorate", "prorated"> = dual(
   2,
@@ -5015,7 +5064,7 @@ export const prorate: WithOptions<"prorate", "prorated"> = dual(
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const ReducerMultiply: Reducer.Reducer<Quantity> = Reducer.make<Quantity>(
   (self, that) => multiply(self, that),
@@ -5059,7 +5108,7 @@ export const ReducerMultiply: Reducer.Reducer<Quantity> = Reducer.make<Quantity>
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeReducerSum = <D extends Exponents>(unit: Unit<D>): Reducer.Reducer<Quantity<D>> =>
   Reducer.make<Quantity<D>>(
@@ -5180,7 +5229,7 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  * @see {@link makeReducerSum} for collections that may be empty
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const sumAll = <D extends Exponents>(
   collection: readonly [Quantity<D>, ...Array<Quantity<D>>] & SameAs<D, D>
@@ -5199,21 +5248,21 @@ export const sumAll = <D extends Exponents>(
  *
  * **Example** (Hashing a quantity directly)
  *
- * ```ts
+ * ```ts import.meta.vitest
  * import { BigDecimal, Hash } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
  * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
  * const b = Quantity.make(BigDecimal.fromStringUnsafe("1500"), Quantity.makeUnit(EUR))
  *
- * console.log(Quantity.hash(a) === Quantity.hash(b)) // true
- * console.log(Quantity.hash(a) === Hash.hash(a)) // true
+ * Quantity.hash(a) === Quantity.hash(b) // => true
+ * Quantity.hash(a) === Hash.hash(a) // => true
  * ```
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const hash = (self: Quantity): number => {
   const impl = self as QuantityImpl
@@ -5268,7 +5317,7 @@ const canonical = (self: QuantityImpl): number => {
  *
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Equivalence: Equ.Equivalence<Quantity> = Equ.make((self, that) =>
   self === that ||
@@ -5281,7 +5330,7 @@ export const Equivalence: Equ.Equivalence<Quantity> = Equ.make((self, that) =>
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const equals: {
   (that: Quantity): (self: Quantity) => boolean
@@ -5301,7 +5350,7 @@ export const equals: {
  * @see {@link isLessThan} for comparisons checked to share a dimension
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const Order: order.Order<Quantity> = order.make((self, that) =>
   Dimension.Order(self.unit.dimension, that.unit.dimension) || compareValues(self as QuantityImpl, that as QuantityImpl)
@@ -5343,7 +5392,7 @@ const ofDimension =
  * @see {@link makeCombinerMin} for keeping the smallest
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeCombinerMax: <D extends Exponents>() => Combiner.Combiner<Quantity<D>> = /* @__PURE__ */ ofDimension(
   /* @__PURE__ */ Combiner.max(Order)
@@ -5362,7 +5411,7 @@ export const makeCombinerMax: <D extends Exponents>() => Combiner.Combiner<Quant
  * @see {@link makeCombinerMax} for keeping the largest
  * @stability unstable
  * @category instances
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const makeCombinerMin: <D extends Exponents>() => Combiner.Combiner<Quantity<D>> = /* @__PURE__ */ ofDimension(
   /* @__PURE__ */ Combiner.min(Order)
@@ -5387,7 +5436,7 @@ type Compare = Binary<"boolean">
  *
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isLessThan: Compare = dual(2, (self: Quantity, that: Quantity) => compareSame(self, that) < 0)
 
@@ -5398,7 +5447,7 @@ export const isLessThan: Compare = dual(2, (self: Quantity, that: Quantity) => c
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isLessThanOrEqualTo: Compare = dual(2, (self: Quantity, that: Quantity) => compareSame(self, that) <= 0)
 
@@ -5409,7 +5458,7 @@ export const isLessThanOrEqualTo: Compare = dual(2, (self: Quantity, that: Quant
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isGreaterThan: Compare = dual(2, (self: Quantity, that: Quantity) => compareSame(self, that) > 0)
 
@@ -5420,7 +5469,7 @@ export const isGreaterThan: Compare = dual(2, (self: Quantity, that: Quantity) =
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const isGreaterThanOrEqualTo: Compare = dual(
   2,
@@ -5434,7 +5483,7 @@ export const isGreaterThanOrEqualTo: Compare = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const min: Binary<"quantity"> = dual(
   2,
@@ -5448,7 +5497,7 @@ export const min: Binary<"quantity"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const max: Binary<"quantity"> = dual(
   2,
@@ -5462,7 +5511,7 @@ export const max: Binary<"quantity"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const clamp: WithOptions<"range", "quantity"> = dual(
   2,
@@ -5480,7 +5529,7 @@ export const clamp: WithOptions<"range", "quantity"> = dual(
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const between: WithOptions<"range", "boolean"> = dual(
   2,
@@ -5515,7 +5564,7 @@ export const between: WithOptions<"range", "boolean"> = dual(
  * @see {@link equalsWithinRelative} for a tolerance relative to the values
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const equalsWithin: {
   <D extends Exponents>(that: Quantity<D>, tolerance: Quantity<D>): (self: Quantity<D> & SameAs<D, D>) => boolean
@@ -5552,7 +5601,7 @@ export const equalsWithin: {
  * @see {@link equalsWithin} for an absolute tolerance
  * @stability unstable
  * @category predicates
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const equalsWithinRelative: {
   <D extends Exponents>(that: Quantity<D>, rate: Quantity<{}>): (self: Quantity<D> & SameAs<D, D>) => boolean
@@ -5599,7 +5648,7 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> => {
   const impl = self as unknown as QuantityImpl
@@ -5639,7 +5688,7 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  *
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const toCompact: {
   (encoder: Encoder): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
@@ -5699,7 +5748,7 @@ const compactIn = (lexicon: Lexicon, self: QuantityImpl, numerator: bigint, deno
  *
  * @stability unstable
  * @category math
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const sumByDimension = (quantities: Iterable<Quantity>): Array<Quantity> => {
   const totals: Array<Quantity> = []
@@ -5809,7 +5858,7 @@ const writeAmount = (digits: Digits, exponent: number, notation: Notation): stri
  * @see {@link encode} for text that `decode` reads back
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const format = (self: Quantity): string => {
   // Digits as they are, with no BigDecimal built on the way
@@ -6017,22 +6066,54 @@ const namedUnit = (lexicon: Lexicon, token: string): Unit | undefined => {
 }
 
 // The unit a codec prefers for the dimension of `unit`, else `unit` itself
-const preferredUnit = (lexicon: Lexicon, choice: { readonly [dimension: string]: string }, unit: Unit): Unit => {
+// A dimension in its normal form (`m·s^-1`), as units are keyed when written
+const checkChoiceKey = (dimension: string): Dimension.Dimension => {
+  if (dimension === dimensionlessKey) return Dimension.dimensionless
+  const parsed = Dimension.parse(dimension)
+  if (Result.isFailure(parsed) || Dimension.format(parsed.success) !== dimension) {
+    return invalid(`invalid dimension ${JSON.stringify(dimension)} in unit`)
+  }
+  return parsed.success
+}
+
+// The symbol a chooser names for a quantity, checked as a symbol given in the options is when the codec is made
+const chosenSymbol = (lexicon: Lexicon, chooser: UnitChooser, self: Quantity): string => {
+  let token: unknown
+  try {
+    token = chooser(self)
+  } catch (error) {
+    return invalid(`the unit chooser failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (typeof token !== "string") return invalid(`a unit chooser returned ${typeof token}, not a unit symbol`)
+  const unit = namedUnit(lexicon, token)
+  if (unit === undefined) {
+    return invalid(`a unit chooser chose ${JSON.stringify(token)}, a unit the codec does not read`)
+  }
+  if (!Dimension.Equivalence(unit.dimension, self.unit.dimension)) {
+    return invalid(`a unit chooser chose ${JSON.stringify(token)}, not a unit of ${formatUnit(self.unit)}`)
+  }
+  return token
+}
+
+const preferredUnit = (lexicon: Lexicon, choice: UnitChoice, unit: Unit): Unit => {
   const key = dimensionKey(unit.dimension)
   // Own properties only: a dimension may be named like a prototype property
   // A symbol the codec does not read (a paired decoder may lack it): the unit as it is
-  return Object.hasOwn(choice, key) ? namedUnit(lexicon, choice[key]) ?? unit : unit
+  if (!Object.hasOwn(choice, key)) return unit
+  const entry = choice[key]
+  return typeof entry === "string" ? namedUnit(lexicon, entry) ?? unit : unit
 }
 
 // The symbol chosen for the unit's dimension, when the codec writes the unit with it
 const chosenToken = (
   lexicon: Lexicon,
-  choice: { readonly [dimension: string]: string },
+  choice: UnitChoice,
   unit: Unit
 ): string | undefined => {
   const key = dimensionKey(unit.dimension)
   if (!Object.hasOwn(choice, key)) return undefined
   const token = choice[key]
+  if (typeof token !== "string") return undefined
   const named = namedUnit(lexicon, token)
   return named !== undefined && (named === unit || UnitEquivalence(named, unit)) ? token : undefined
 }
@@ -6067,7 +6148,16 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     ? (self) => uncheckedUnit(self.unit.dimension, 0)
     : choice === "compact"
     ? (self) => compactUnit(lexicon, self) ?? uncheckedUnit(self.unit.dimension, 0)
-    : (self) => preferredUnit(lexicon, choice, self.unit)
+    : (self) => {
+      const entry = Object.hasOwn(choice, dimensionKey(self.unit.dimension))
+        ? choice[dimensionKey(self.unit.dimension)]
+        : undefined
+      if (typeof entry !== "function") return preferredUnit(lexicon, choice, self.unit)
+      picked = chosenSymbol(lexicon, entry, self)
+      return namedUnit(lexicon, picked)!
+    }
+  // The symbol a chooser picked for the quantity being written, or undefined
+  let picked: string | undefined
   // Per unit written: the unit, its token, and its dimension's precision, found once
   const resolved = new Map<Unit, readonly [Unit, string | undefined, Precision | undefined, string]>()
   const space = notation.space
@@ -6086,6 +6176,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
   }
   const usual = !before && !parentheses
   return (self) => {
+    picked = undefined
     let chosen = unitOf(self)
     // A compact unit is the compact unit of the amount written, rounded: `999.6 m` to no decimals is `1 km`, not
     // `1000 m`, which would be written `1 km` once read back; an amount rounded to zero goes to the base unit
@@ -6117,6 +6208,9 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
       entry = [unit, written, precisionFor(notation, unit.dimension), written === undefined ? "" : space + written]
       if (resolved.size < parsedLimit) resolved.set(chosen, entry)
     }
+    // A chooser's symbol, which may be an alias of the unit cached under another symbol
+    const tail = picked === undefined || picked === entry[1] ? entry[3] : space + picked
+    const written = picked ?? entry[1]
     const target = entry[0] as UnitImpl
     const from = self.unit as UnitImpl
     let amount: string
@@ -6136,8 +6230,8 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
         )
       }
     }
-    if (!usual) return layout(amount, entry[1])
-    return entry[1] === undefined ? amount : amount + entry[3]
+    if (!usual) return layout(amount, written)
+    return written === undefined ? amount : amount + tail
   }
 }
 
@@ -6172,7 +6266,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
  * @see {@link decode} for the inverse operation
  * @stability unstable
  * @category converting
- * @since 4.2.1
+ * @since 0.1.0
  */
 export const encode: {
   <D extends string>(
