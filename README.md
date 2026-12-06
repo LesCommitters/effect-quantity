@@ -25,6 +25,32 @@ if (Quantity.isDefined(speed)) {
 }
 ```
 
+## Outcome and Result
+
+Operations that can fail for a known reason return an `Outcome`: the value itself, or a string literal naming the
+reason (`"division-by-zero"`, `"out-of-range"`, `"non-terminating"`, …). Arithmetic is the hot path, and an `Outcome`
+allocates nothing when the operation succeeds. Narrow it with `Quantity.isDefined`, or turn it into a `Result` or an
+`Option` where you compose with Effect:
+
+```ts
+import { Quantity } from "@lescommitters/effect-quantity"
+import { Effect, Result } from "effect"
+
+const speed = Quantity.divide(distance, time) // Quantity | "division-by-zero" | "out-of-range"
+if (Quantity.isDefined(speed)) {
+  // speed is a Quantity
+}
+
+Quantity.toResult(Quantity.divide(distance, time)).pipe(
+  Result.match({ onFailure: (reason) => reason, onSuccess: (speed) => speed })
+)
+
+Effect.gen(function*() {
+  // the reason becomes the error channel
+  const speed = yield* Effect.fromResult(Quantity.toResult(Quantity.divide(distance, time)))
+})
+```
+
 ## Modules
 
 | Module             | What it holds                                                                              |
