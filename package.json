@@ -41,7 +41,8 @@
     "lint": "oxlint -f unix && dprint check",
     "lint-fix": "oxlint --fix && dprint fmt",
     "quantity-codegen": "node scripts/quantity/generate.ts",
-    "quantity-vendor": "node scripts/quantity/vendor.ts"
+    "quantity-vendor": "node scripts/quantity/vendor.ts",
+    "coverage-spec": "vitest run --config vitest.spec.ts --coverage"
   },
   "peerDependencies": {
     "effect": "^4.2.0"
@@ -51,6 +52,7 @@
     "@effect/tsgo": "^0.74.1",
     "@effect/vitest": "^4.2.0",
     "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "dprint": "^0.65.0",
     "effect": "^4.2.0",
     "fast-check": "^4.11.0",

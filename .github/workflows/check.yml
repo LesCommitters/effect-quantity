@@ -29,6 +29,8 @@ jobs:
         run: pnpm lint
       - name: Tests, the quantity-spec conformance suite included
         run: pnpm vitest run
+      - name: What the quantity-spec suite covers of the library, held to its thresholds (a ratchet)
+        run: pnpm coverage-spec
       - name: Type tests
         run: pnpm test-types
       - name: Documentation examples
