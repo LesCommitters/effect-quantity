@@ -37,7 +37,7 @@ describe("Quantity", () => {
     >()
     expect(Quantity.isLessThan(euros, euros)).type.toBe<boolean>()
     expect(Quantity.clamp(euros, { minimum: euros, maximum: euros })).type.toBe<
-      Quantity.Quantity<{ readonly EUR: 1 }>
+      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1 }>, "out-of-domain">
     >()
     expect(Quantity.makeReducerSum(EUR).combineAll([euros])).type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
   })
@@ -82,7 +82,9 @@ describe("Quantity", () => {
     >()
     expect(Quantity.isLessThan(Quantity.make(amount, kilo), euros)).type.toBe<boolean>()
     expect(Quantity.isGreaterThanOrEqualTo(euros, Quantity.make(amount, kilo))).type.toBe<boolean>()
-    expect(Quantity.clamp(Quantity.make(amount, kilo), { minimum: euros, maximum: euros })).type.toBe<R>()
+    expect(Quantity.clamp(Quantity.make(amount, kilo), { minimum: euros, maximum: euros })).type.toBe<
+      Quantity.Outcome<R, "out-of-domain">
+    >()
     expect(Quantity.between(Quantity.make(amount, kilo), { minimum: euros, maximum: euros })).type.toBe<boolean>()
     expect(Quantity.sum(Quantity.make(amount, kilo))(euros)).type.toBe<R>()
     expect(pipe(Quantity.make(amount, kilo), Quantity.sum(euros))).type.toBe<R>()
@@ -247,13 +249,16 @@ describe("Quantity operations", () => {
       Quantity.Outcome<Quantity.Quantity<{}>, "division-by-zero" | "out-of-range">
     >()
     expect(Quantity.ratioRounded(euros, cent, { scale: 2, mode: "half-even" })).type.toBe<
-      Quantity.Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-range">
+      Quantity.Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
     >()
     expect(Quantity.times(euros, 3)).type.toBe<R>()
     expect(Quantity.abs(euros)).type.toBe<R>()
     expect(Quantity.normalize(euros)).type.toBe<R>()
     expect(Quantity.divideRounded(euros, seats, { scale: 2, mode: "floor" })).type.toBe<
-      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1; readonly seat: -1 }>, "division-by-zero" | "out-of-range">
+      Quantity.Outcome<
+        Quantity.Quantity<{ readonly EUR: 1; readonly seat: -1 }>,
+        "division-by-zero" | "out-of-domain" | "out-of-range"
+      >
     >()
   })
   it("rejects quanta, breakpoints, and operands of another dimension", () => {
@@ -479,7 +484,7 @@ describe("Quantity: review of the literal checks", () => {
 
 describe("Quantity.equalsWithin", () => {
   it("compares quantities and tolerances of one dimension", () => {
-    expect(Quantity.equalsWithin(euros, euros, euros)).type.toBe<boolean>()
+    expect(Quantity.equalsWithin(euros, euros, euros)).type.toBe<Quantity.Outcome<boolean, "out-of-domain">>()
     expect(Quantity.equalsWithin).type.not.toBeCallableWith(euros, metres, euros)
     expect(Quantity.equalsWithin).type.not.toBeCallableWith(euros, euros, metres)
     expect(Quantity.equalsWithin).type.not.toBeCallableWith(parsed, parsed, parsed)
@@ -493,7 +498,7 @@ describe("Quantity.defineUnit and convertRounded", () => {
     expect(mile).type.toBe<Quantity.Outcome<Quantity.Unit<{ readonly m: 1 }>, "out-of-domain">>()
     const metres = Quantity.make(BigDecimal.fromBigInt(1n), m)
     expect(Quantity.convertRounded(metres, m, { scale: 2, mode: "half-even" })).type.toBe<
-      Quantity.Outcome<Quantity.Quantity<{ readonly m: 1 }>, "out-of-range">
+      Quantity.Outcome<Quantity.Quantity<{ readonly m: 1 }>, "out-of-domain" | "out-of-range">
     >()
     expect(Quantity.convertRounded).type.not.toBeCallableWith(metres, Quantity.makeUnit(Dimension.make("s")), {
       scale: 2,

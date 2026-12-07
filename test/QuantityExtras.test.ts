@@ -15,29 +15,33 @@ const inMetres = (q: Quantity.Quantity) => BigDecimal.multiply(q.amount, BigDeci
 const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
 
 describe("Quantity tolerances", () => {
-  it("equalsWithin is |a - b| <= |t|, exactly", () => {
+  it("equalsWithin is |a - b| <= t, exactly, and out-of-domain for a negative t", () => {
     fc.assert(fc.property(length, length, length, (a, b, t) => {
-      const expected = BigDecimal.isLessThanOrEqualTo(
+      const expected = BigDecimal.sign(inMetres(t)) < 0 ? "out-of-domain" : BigDecimal.isLessThanOrEqualTo(
         BigDecimal.abs(BigDecimal.subtract(inMetres(a), inMetres(b))),
-        BigDecimal.abs(inMetres(t))
+        inMetres(t)
       )
-      strictEqual(Quantity.equalsWithin(a, b, t), expected)
-      strictEqual(Quantity.equalsWithin(b, t)(a), expected)
+      strictEqual<unknown>(Quantity.equalsWithin(a, b, t), expected)
+      strictEqual<unknown>(Quantity.equalsWithin(b, t)(a), expected)
     }))
   })
 
-  it("equalsWithinRelative is 2|a - b| <= |r| (|a| + |b|), exactly", () => {
+  it("equalsWithinRelative is Knuth's: |a - b| <= r max(|a|, |b|), or r min with `essentially`", () => {
     fc.assert(fc.property(length, length, decimal, (a, b, r) => {
-      const x = inMetres(a)
-      const y = inMetres(b)
-      const expected = BigDecimal.isLessThanOrEqualTo(
-        BigDecimal.multiply(BigDecimal.fromBigInt(2n), BigDecimal.abs(BigDecimal.subtract(x, y))),
-        BigDecimal.multiply(
-          BigDecimal.multiply(BigDecimal.abs(r), BigDecimal.make(1n, 2)),
-          BigDecimal.sum(BigDecimal.abs(x), BigDecimal.abs(y))
-        )
-      )
-      strictEqual(Quantity.equalsWithinRelative(a, b, Quantity.make(r, percent)), expected)
+      const x = BigDecimal.abs(inMetres(a))
+      const y = BigDecimal.abs(inMetres(b))
+      const difference = BigDecimal.abs(BigDecimal.subtract(inMetres(a), inMetres(b)))
+      const rate = BigDecimal.multiply(r, BigDecimal.make(1n, 2))
+      const within = (reference: BigDecimal.BigDecimal) =>
+        BigDecimal.sign(r) < 0
+          ? "out-of-domain"
+          : BigDecimal.isLessThanOrEqualTo(difference, BigDecimal.multiply(rate, reference))
+      const rated = Quantity.make(r, percent)
+      strictEqual<unknown>(Quantity.equalsWithinRelative(a, b, rated), within(BigDecimal.max(x, y)))
+      strictEqual<unknown>(Quantity.equalsWithinRelative(b, rated)(a), within(BigDecimal.max(x, y)))
+      strictEqual<unknown>(Quantity.equalsWithinRelative(a, b, rated, "approximately"), within(BigDecimal.max(x, y)))
+      strictEqual<unknown>(Quantity.equalsWithinRelative(a, b, rated, "essentially"), within(BigDecimal.min(x, y)))
+      strictEqual<unknown>(Quantity.equalsWithinRelative(b, rated, "essentially")(a), within(BigDecimal.min(x, y)))
     }))
   })
 })

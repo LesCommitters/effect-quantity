@@ -18,16 +18,35 @@ const failsWith = (input: string, text: string) => {
 }
 
 describe("Quantity corner cases", () => {
-  it("divides with remainder at any signs, truncating toward zero", () => {
-    const show = (x: string, y: string) => {
-      const [n, r] = defined(Quantity.divideAndRemainder(eur(x), eur(y)))
+  it("divides with remainder at any signs, by the convention asked: floored unless said", () => {
+    const show = (x: string, y: string, convention?: Quantity.Convention) => {
+      const [n, r] = defined(Quantity.divideAndRemainder(eur(x), eur(y), { convention }))
       return `${n} r ${Quantity.format(r)}`
     }
-    strictEqual(show("7 €", "2 €"), "3 r 1 EUR")
-    strictEqual(show("-7 €", "2 €"), "-3 r -1 EUR")
-    strictEqual(show("7 €", "-2 €"), "-3 r 1 EUR")
-    strictEqual(show("-7 €", "-2 €"), "3 r -1 EUR")
-    strictEqual(show("-7.5 €", "2 k€"), "0 r -7.5 EUR")
+    const rows: Array<[string, string, string, string, string]> = [
+      // dividend, divisor, truncated, floored, euclidean
+      ["7 €", "2 €", "3 r 1 EUR", "3 r 1 EUR", "3 r 1 EUR"],
+      ["-7 €", "2 €", "-3 r -1 EUR", "-4 r 1 EUR", "-4 r 1 EUR"],
+      ["7 €", "-2 €", "-3 r 1 EUR", "-4 r -1 EUR", "-3 r 1 EUR"],
+      ["-7 €", "-2 €", "3 r -1 EUR", "3 r -1 EUR", "4 r 1 EUR"]
+    ]
+    for (const [x, y, truncated, floored, euclidean] of rows) {
+      strictEqual(show(x, y, "truncated"), truncated)
+      strictEqual(show(x, y, "floored"), floored)
+      strictEqual(show(x, y, "euclidean"), euclidean)
+      strictEqual(show(x, y), floored)
+      strictEqual(Quantity.format(defined(Quantity.remainder(eur(x), eur(y)))), floored.split(" r ")[1])
+      strictEqual(
+        Quantity.format(defined(Quantity.remainder(eur(y), { convention: "euclidean" })(eur(x)))),
+        euclidean.split(" r ")[1]
+      )
+    }
+    strictEqual(show("-7.5 €", "2 k€", "truncated"), "0 r -7.5 EUR")
+    strictEqual(show("-7.5 €", "2 k€"), "-1 r 1992.5 EUR")
+    throws(
+      () => Quantity.remainder(eur("1 €"), eur("1 €"), { convention: "banker" as Quantity.Convention }),
+      isQuantityError
+    )
   })
 
   it("never reads a prototype property as a choice or a unit", () => {
@@ -49,14 +68,13 @@ describe("Quantity corner cases", () => {
     )
   })
 
-  it("treats a range whose minimum exceeds its maximum as Order does, without throwing", () => {
+  it("refuses a range whose minimum exceeds its maximum, as empty: nothing is in it, no point answers", () => {
     const range = { minimum: eur("10 €"), maximum: eur("1 €") }
     for (const x of ["0 €", "5 €", "20 €"]) {
-      strictEqual(Quantity.format(Quantity.clamp(eur(x), range)), "1 EUR")
+      strictEqual<unknown>(Quantity.clamp(eur(x), range), "out-of-domain")
       strictEqual(Quantity.between(eur(x), range), false)
     }
-    // the same as Order.clamp and Order.isBetween on the amounts
-    strictEqual(Order.clamp(Order.Number)(5, { minimum: 10, maximum: 1 }), 1)
+    // Order.isBetween agrees on the amounts: the empty range holds nothing (quantity-spec I6)
     strictEqual(Order.isBetween(Order.Number)(5, { minimum: 10, maximum: 1 }), false)
   })
 

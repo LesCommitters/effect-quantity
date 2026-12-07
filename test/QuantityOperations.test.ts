@@ -411,20 +411,27 @@ describe("Quantity operations", () => {
   })
 
   describe("divideAndRemainder", () => {
-    it("truncates: self = quotient × divisor + remainder, the remainder smaller and of self's sign", () => {
-      fc.assert(
-        fc.property(quantity, quantity, (x, y) => {
-          const r = Quantity.divideAndRemainder(x, y)
-          if (value(y).n === 0n) return assertUndefined(r)
-          assertTrue(Quantity.isDefined(r))
-          const [quotient, remainder] = r
-          assertTrue(remainder.unit === x.unit)
-          strictEqual(cmp(value(x), add(mul(ofInt(quotient), value(y)), value(remainder))), 0)
-          assertTrue(cmp(abs(value(remainder)), abs(value(y))) < 0)
-          assertTrue(value(remainder).n === 0n || (value(remainder).n < 0n) === (value(x).n < 0n))
-        }),
-        runs
-      )
+    it("self = quotient × divisor + remainder, the remainder smaller, of the sign the convention gives", () => {
+      for (const convention of [undefined, "truncated", "floored", "euclidean"] as const) {
+        fc.assert(
+          fc.property(quantity, quantity, (x, y) => {
+            const r = Quantity.divideAndRemainder(x, y, { convention })
+            if (value(y).n === 0n) return assertUndefined(r)
+            assertTrue(Quantity.isDefined(r))
+            const [quotient, remainder] = r
+            assertTrue(remainder.unit === x.unit)
+            strictEqual(cmp(value(x), add(mul(ofInt(quotient), value(y)), value(remainder))), 0)
+            assertTrue(cmp(abs(value(remainder)), abs(value(y))) < 0)
+            const zero = value(remainder).n === 0n
+            const negative = value(remainder).n < 0n
+            // truncated: the dividend's sign; floored (the default): the divisor's; euclidean: never negative
+            if (convention === "truncated") assertTrue(zero || negative === (value(x).n < 0n))
+            else if (convention === "euclidean") assertTrue(!negative)
+            else assertTrue(zero || negative === (value(y).n < 0n))
+          }),
+          runs
+        )
+      }
       const [bags, left] = defined(Quantity.divideAndRemainder(euros("23"), euros("5")))
       strictEqual(bags, 4n)
       assertTrue(Equal.equals(left, euros("3")))

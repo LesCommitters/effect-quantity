@@ -133,8 +133,9 @@ type Factor<N> = IntegerLiteral<N, "use timesNumber", "use timesBigDecimal">
 /**
  * Where and how to round a result: `scale` is the number of decimal places
  * kept in the amount (negative to round to tens, hundreds, …), and `mode` is
- * required, so every rounding is explicit. A scale that is not a safe
- * integer makes the division return `"out-of-range"`.
+ * required, so every rounding is explicit. A scale that is not a whole number
+ * is `"out-of-domain"`, and a whole number past the safe integers
+ * `"out-of-range"`.
  *
  * @stability unstable
  * @category models
@@ -239,6 +240,7 @@ interface Results<A extends Exponents> {
   readonly quotient: Outcome<readonly [quotient: bigint, remainder: Quantity<A>], "division-by-zero">
   readonly remainder: Outcome<Quantity<A>, "division-by-zero">
   readonly rounded: Outcome<Quantity<A>, "out-of-domain">
+  readonly clamped: Outcome<Quantity<A>, "out-of-domain">
   readonly prorated: Outcome<Quantity<A>, "division-by-zero" | "out-of-domain">
   readonly allocated: Outcome<Array<Quantity<A>>, "out-of-domain">
   readonly partitioned: Outcome<Array<Quantity<A>>, "out-of-domain">
@@ -265,6 +267,47 @@ type Binary<R extends keyof Results<Exponents>> = {
   <B extends Exponents>(that: Quantity<B>): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R]
   <A extends Exponents, B extends Exponents>(self: Quantity<A>, that: Quantity<B> & SameAs<A, B>): Results<A>[R]
   <A extends Exponents, B extends Exponents>(self: Quantity<A> & SameAs<B, A>, that: Quantity<B>): Results<A>[R]
+}
+
+// What a division's remainder is when the dividend or the divisor is negative (quantity-spec D50)
+/**
+ * The sign of a remainder, which mathematics leaves to a choice (Boute, 1992): `"floored"` takes the sign of the
+ * divisor (Knuth, *The Art of Computer Programming* 1.2.4: `x mod y = x - y⌊x/y⌋`, the default), `"euclidean"` is
+ * never negative, `"truncated"` takes the sign of the dividend (C and ECMAScript).
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export type Convention = "truncated" | "floored" | "euclidean"
+
+/**
+ * The options of a division with a remainder: its `convention`, `"floored"` when none is given.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export interface DivisionOptions {
+  readonly convention?: Convention | undefined
+}
+
+// A dual operation on two quantities of one dimension, with the options of a division
+type WithConvention<R extends keyof Results<Exponents>> = {
+  <B extends Exponents>(
+    that: Quantity<B>,
+    options?: DivisionOptions
+  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R]
+  <A extends Exponents, B extends Exponents>(
+    self: Quantity<A>,
+    that: Quantity<B> & SameAs<A, B>,
+    options?: DivisionOptions
+  ): Results<A>[R]
+  <A extends Exponents, B extends Exponents>(
+    self: Quantity<A> & SameAs<B, A>,
+    that: Quantity<B>,
+    options?: DivisionOptions
+  ): Results<A>[R]
 }
 
 // A dual operation on a quantity and options holding quantities of its dimension
@@ -3843,8 +3886,9 @@ export const convert: {
 /**
  * Expresses a quantity in another unit of the same dimension, rounded to
  * `scale` decimals with `mode`: the explicit way to convert an amount that
- * has no finite decimal in that unit. `"out-of-range"` when the scale is not
- * an integer within ±1,000,000, as for `divideRounded`.
+ * has no finite decimal in that unit. `"out-of-domain"` when the scale is not
+ * a whole number, `"out-of-range"` when it is past ±1,000,000, as for
+ * `divideRounded`.
  *
  * **Example** (Minutes in hours, to the hundredth)
  *
@@ -3868,18 +3912,19 @@ export const convertRounded: {
   <B extends Exponents>(
     unit: Unit<B>,
     rounding: Rounding
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<Quantity<A>, "out-of-range">
+  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<Quantity<A>, "out-of-domain" | "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A> & SameAs<B, A>,
     unit: Unit<B>,
     rounding: Rounding
-  ): Outcome<Quantity<A>, "out-of-range">
+  ): Outcome<Quantity<A>, "out-of-domain" | "out-of-range">
 } = dual(
   3,
-  (self: QuantityImpl, unit: Unit, rounding: Rounding): Outcome<Quantity, "out-of-range"> => {
+  (self: QuantityImpl, unit: Unit, rounding: Rounding): Outcome<Quantity, "out-of-domain" | "out-of-range"> => {
     assertSameDimension(self.unit, unit)
     checkMode(rounding.mode)
     // A scale is a count of decimals, within the digits an exact alignment holds: refused as divideRounded refuses it
+    if (!Number.isInteger(rounding.scale)) return "out-of-domain"
     if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) return "out-of-range"
     return unchecked(unit, roundedIn(self, unit as UnitImpl, rounding.scale, rounding.mode), -rounding.scale || 0)
   }
@@ -4206,28 +4251,30 @@ export const divideRounded: {
     rounding: Rounding & { readonly unit?: Unit | undefined }
   ): <A extends Exponents>(
     self: Quantity<A>
-  ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
+  ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A>,
     that: Quantity<B>,
     rounding: Rounding & { readonly unit?: Unit<Dimension.Divide<A, B>> | undefined }
-  ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
+  ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range">
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
     rounding: Rounding & { readonly unit?: Unit | undefined }
-  ): Outcome<Quantity, "division-by-zero" | "out-of-range"> => {
+  ): Outcome<Quantity, "division-by-zero" | "out-of-domain" | "out-of-range"> => {
     const scale = rounding.scale
     const quotient = divideUnit(self.unit, that.unit)
     // With no unit asked, decimals of the base unit of the quotient's dimension: a rounding of the values alone, not
     // of the units they were written in (quantity-spec D55)
     const unit = rounding.unit ?? uncheckedUnit(quotient.dimension, 0)
     if (rounding.unit !== undefined) assertSameDimension(quotient, unit)
+    checkMode(rounding.mode)
+    // the reasons in their order: a scale outside the domain, then a zero divisor, then a scale past the range
+    if (!Number.isInteger(scale)) return "out-of-domain"
     if (signDigits(that.digits) === 0) return "division-by-zero"
     if (!Number.isSafeInteger(scale)) return "out-of-range"
-    checkMode(rounding.mode)
     if (unit === undefined || unit === quotient) {
       const digits = divideShifted(self.digits, self.exponent - that.exponent + scale, that.digits, rounding.mode)
       return unchecked(quotient, digits, -scale || 0)
@@ -4495,8 +4542,9 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
 
 /**
  * Divides two quantities of one dimension into a plain number with `scale`
- * decimal places, rounded by `mode`. Returns `"division-by-zero"` when `that`
- * is zero, and `"out-of-range"` for a scale that is not a safe integer.
+ * decimal places, rounded by `mode`. Returns `"out-of-domain"` for a scale
+ * that is not a whole number, `"division-by-zero"` when `that` is zero, and
+ * `"out-of-range"` for a scale past the safe integers.
  *
  * @see {@link ratio} for the exact ratio
  * @see {@link isLessThan} for the runtime check of dimensions
@@ -4510,44 +4558,69 @@ export const ratioRounded: {
     rounding: Rounding
   ): <A extends Exponents>(
     self: Quantity<A> & SameAs<B, A>
-  ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-range">
+  ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A>,
     that: Quantity<B> & SameAs<A, B>,
     rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-range">
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A> & SameAs<B, A>,
     that: Quantity<B>,
     rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-range">
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
     rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-range"> => {
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range"> => {
     const scale = rounding.scale
-    if (!Number.isSafeInteger(scale)) return "out-of-range"
     const gap = unalignedIn(self, that)
-    if (signDigits(unalignedY) === 0) return "division-by-zero"
     checkMode(rounding.mode)
+    if (!Number.isInteger(scale)) return "out-of-domain"
+    if (signDigits(unalignedY) === 0) return "division-by-zero"
+    if (!Number.isSafeInteger(scale)) return "out-of-range"
     return BigDecimal.make(toBigInt(divideShifted(unalignedX, gap + scale, unalignedY, rounding.mode)), scale)
   }
 )
 
-// The truncated quotient and the remainder, typed without the compile-time dimension check (checked at runtime)
+// The quotient and the remainder by a convention, typed without the compile-time dimension check (checked at runtime)
 const quotientAndRemainder = (
   self: QuantityImpl,
-  that: QuantityImpl
+  that: QuantityImpl,
+  options?: DivisionOptions
 ): Outcome<readonly [bigint, Quantity], "division-by-zero"> => {
+  const convention = options?.convention ?? "floored"
+  if (convention !== "floored" && convention !== "truncated" && convention !== "euclidean") {
+    throw new QuantityError({ message: `no remainder convention ${String(convention)}` })
+  }
   const e = alignIn(self, that)
   const x = alignedX
   const y = alignedY
   if (signDigits(y) === 0) return "division-by-zero"
-  const q = divideDigits(x, y, "to-zero")
-  return [toBigInt(q), unchecked(alignedUnit, addDigits(x, negateDigits(multiplyDigits(q, y))), e)] as const
+  let q = toBigInt(divideDigits(x, y, "to-zero"))
+  let r = toBigInt(addDigits(x, negateDigits(multiplyDigits(demote(q), y))))
+  const divisor = toBigInt(y)
+  const zero = BigInt(0)
+  const one = BigInt(1)
+  // The truncated remainder has the dividend's sign: moved by one divisor where the convention asks another sign
+  if (r !== zero) {
+    if (convention === "floored" && (r < zero) === (divisor > zero)) {
+      q -= one
+      r += divisor
+    } else if (convention === "euclidean" && r < zero) {
+      if (divisor > zero) {
+        q -= one
+        r += divisor
+      } else {
+        q += one
+        r -= divisor
+      }
+    }
+  }
+  return [q, unchecked(alignedUnit, demote(r), e)] as const
 }
 
 /**
@@ -4556,11 +4629,15 @@ const quotientAndRemainder = (
  *
  * **Details**
  *
- * The quotient is truncated toward zero, so `self = quotient × that +
- * remainder`, the remainder is smaller than `that` and has the sign of
- * `self`, and it is written in the unit a sum of the two would be (`self`'s
- * when `that` converts into it exactly). Returns `"division-by-zero"` when
- * `that` is zero.
+ * Always `self = quotient × that + remainder`, the remainder smaller than
+ * `that` in magnitude, written in the unit a sum of the two would be
+ * (`self`'s when `that` converts into it exactly). Its sign is the
+ * `convention`'s: `"floored"` (the default) the quotient is rounded down and
+ * the remainder has the sign of `that`, as Knuth's `x mod y`; `"euclidean"`
+ * the remainder is never negative; `"truncated"` the quotient is truncated
+ * toward zero and the remainder has the sign of `self` (`-7 m` by `2 m` is
+ * `-4` and `1 m`, `-3` and `-1 m`, `-4` and `1 m`). Returns
+ * `"division-by-zero"` when `that` is zero.
  *
  * **Example** (How many 5 € vouchers in 23 €)
  *
@@ -4582,7 +4659,10 @@ const quotientAndRemainder = (
  * @category math
  * @since 0.1.0
  */
-export const divideAndRemainder: Binary<"quotient"> = dual(2, quotientAndRemainder)
+export const divideAndRemainder: WithConvention<"quotient"> = dual(
+  (args) => isQuantity(args[1]),
+  quotientAndRemainder
+)
 
 /**
  * Splits a quantity into whole amounts of decreasing units and an exact
@@ -4627,11 +4707,12 @@ export const decompose: {
 } = dual(
   2,
   (self: QuantityImpl, units: ReadonlyArray<Unit>): Outcome<Array<Quantity>, "out-of-domain" | "non-terminating"> => {
+    // A mismatch of dimensions is refused before any other reason, whichever unit it is in
+    for (const unit of units) assertSameDimension(self.unit, unit)
     const parts: Array<Quantity> = []
     let rest: QuantityImpl = self
     for (let i = 0; i < units.length; i++) {
       const unit = units[i]
-      assertSameDimension(self.unit, unit)
       const oneOf = unchecked(unit, 1, 0) as QuantityImpl
       if (i > 0 && compareValues(unchecked(units[i - 1], 1, 0) as QuantityImpl, oneOf) <= 0) return "out-of-domain"
       if (i === units.length - 1) {
@@ -4656,8 +4737,10 @@ export const decompose: {
 
 /**
  * The remainder of the division of a quantity by another of the same
- * dimension, with the sign of the first, in the unit of the finer;
- * `"division-by-zero"` when the divisor is zero.
+ * dimension, in the unit of the finer, with the sign its `convention` gives
+ * (the divisor's by default, as Knuth's `x mod y`: `-7 m` mod `2 m` is
+ * `1 m`; see `divideAndRemainder`); `"division-by-zero"` when the divisor is
+ * zero.
  *
  * **Example** (What is left after whole boxes)
  *
@@ -4678,10 +4761,10 @@ export const decompose: {
  * @category math
  * @since 0.1.0
  */
-export const remainder: Binary<"remainder"> = dual(
-  2,
-  (self: QuantityImpl, that: QuantityImpl) => {
-    const result = quotientAndRemainder(self, that)
+export const remainder: WithConvention<"remainder"> = dual(
+  (args) => isQuantity(args[1]),
+  (self: QuantityImpl, that: QuantityImpl, options?: DivisionOptions) => {
+    const result = quotientAndRemainder(self, that, options)
     return typeof result === "string" ? result : result[1]
   }
 )
@@ -4996,8 +5079,9 @@ export const partition: WithOptions<"partition", "partitioned"> = dual(
     const minus = (a: QuantityImpl, b: QuantityImpl) => add(a, b, true) as QuantityImpl
     const parts: Array<Quantity> = []
     let lower = zero
+    // A mismatch of dimensions is refused before any other reason, whichever breakpoint it is in
+    for (const breakpoint of options.breakpoints) assertSameDimension(breakpoint.unit, unit)
     for (const breakpoint of options.breakpoints as ReadonlyArray<QuantityImpl>) {
-      assertSameDimension(breakpoint.unit, unit)
       // In `self`'s unit when exact, so the bands share it
       const e = convertDigits(breakpoint.digits, breakpoint.exponent, breakpoint.unit as UnitImpl, unit as UnitImpl)
       const upper = e === undefined ? breakpoint : unchecked(unit, convertedDigits, e) as QuantityImpl
@@ -5055,18 +5139,20 @@ export const prorate: WithOptions<"prorate", "prorated"> = dual(
       readonly mode: BigDecimal.RoundingMode
     }
   ): Outcome<Quantity, "division-by-zero" | "out-of-domain"> => {
+    // The reasons in their order: a mismatch of dimensions, a parameter outside the domain, a zero whole
+    const e = alignQuantum(self, options.quantum as QuantityImpl)
+    const x = alignedX
+    const step = alignedY
+    const unit = alignedUnit
     const pe = readScalar(options.part)
     const pd = scalarDigits
     const we = readScalar(options.whole)
     const wd = scalarDigits
-    if (pe === undefined || we === undefined) return "out-of-domain"
+    if (e === undefined || pe === undefined || we === undefined) return "out-of-domain"
     if (signDigits(wd) === 0) return "division-by-zero"
-    const e = alignQuantum(self, options.quantum as QuantityImpl)
-    if (e === undefined) return "out-of-domain"
-    const step = alignedY
     checkMode(options.mode)
-    const k = divideShifted(multiplyDigits(alignedX, pd), pe - we, multiplyDigits(step, wd), options.mode)
-    return unchecked(alignedUnit, multiplyDigits(k, step), e)
+    const k = divideShifted(multiplyDigits(x, pd), pe - we, multiplyDigits(step, wd), options.mode)
+    return unchecked(unit, multiplyDigits(k, step), e)
   }
 )
 
@@ -5508,21 +5594,27 @@ export const max: Binary<"quantity"> = dual(
   (self: Quantity, that: Quantity) => compareSame(self, that) >= 0 ? self : that
 )
 
-// Refuses an empty range rather than answering for it
 /**
- * Restricts a quantity to an inclusive range of the same dimension.
+ * Restricts a quantity to an inclusive range of the same dimension: the
+ * minimum below it, the maximum above it, the quantity itself (in its own
+ * unit) inside. `"out-of-domain"` when the maximum is below the minimum: an
+ * empty range has no point to answer with.
  *
  * @see {@link isLessThan} for the runtime check of dimensions
  * @stability unstable
  * @category math
  * @since 0.1.0
  */
-export const clamp: WithOptions<"range", "quantity"> = dual(
+export const clamp: WithOptions<"range", "clamped"> = dual(
   2,
-  (self: Quantity, options: { readonly minimum: Quantity; readonly maximum: Quantity }): Quantity => {
-    // As `Order.clamp`: the minimum first, then the maximum, so a maximum below the minimum wins
-    const atLeast = compareSame(self, options.minimum) < 0 ? options.minimum : self
-    return compareSame(atLeast, options.maximum) > 0 ? options.maximum : atLeast
+  (
+    self: Quantity,
+    options: { readonly minimum: Quantity; readonly maximum: Quantity }
+  ): Outcome<Quantity, "out-of-domain"> => {
+    const below = compareSame(self, options.minimum) < 0
+    const above = compareSame(self, options.maximum) > 0
+    if (compareSame(options.minimum, options.maximum) > 0) return "out-of-domain"
+    return below ? options.minimum : above ? options.maximum : self
   }
 )
 
@@ -5544,11 +5636,11 @@ export const between: WithOptions<"range", "boolean"> = dual(
 /**
  * Checks whether two quantities of one dimension differ by at most a
  * tolerance of that dimension, exactly: for measurements, where equality is
- * too strict.
+ * too strict. `"out-of-domain"` when the tolerance is negative.
  *
  * **Details**
  *
- * The comparison is exact (`|self - that| <= |tolerance|`), in any units of
+ * The comparison is exact (`|self - that| <= tolerance`), in any units of
  * the dimension: `1 m` is within `1 mm` of `1000.5 mm`.
  *
  * **Example** (A tolerance of one millimetre)
@@ -5571,21 +5663,44 @@ export const between: WithOptions<"range", "boolean"> = dual(
  * @since 0.1.0
  */
 export const equalsWithin: {
-  <D extends Exponents>(that: Quantity<D>, tolerance: Quantity<D>): (self: Quantity<D> & SameAs<D, D>) => boolean
-  <D extends Exponents>(self: Quantity<D> & SameAs<D, D>, that: Quantity<D>, tolerance: Quantity<D>): boolean
-} = dual(3, (self: Quantity, that: Quantity, tolerance: Quantity): boolean => {
+  <D extends Exponents>(
+    that: Quantity<D>,
+    tolerance: Quantity<D>
+  ): (self: Quantity<D> & SameAs<D, D>) => Outcome<boolean, "out-of-domain">
+  <D extends Exponents>(
+    self: Quantity<D> & SameAs<D, D>,
+    that: Quantity<D>,
+    tolerance: Quantity<D>
+  ): Outcome<boolean, "out-of-domain">
+} = dual(3, (self: Quantity, that: Quantity, tolerance: Quantity): Outcome<boolean, "out-of-domain"> => {
   const difference = abs(add(self as QuantityImpl, that as QuantityImpl, true))
-  return compareSame(difference, abs(tolerance)) <= 0
+  const within = compareSame(difference, tolerance) <= 0
+  return sign(tolerance) < 0 ? "out-of-domain" : within
 })
 
 /**
+ * Which of Knuth's two relations a relative tolerance is measured by
+ * (*The Art of Computer Programming* 4.2.2): `"approximately"` equal, the
+ * rate of the larger magnitude, or `"essentially"` equal, of the smaller.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export type Relation = "approximately" | "essentially"
+
+/**
  * Checks whether two quantities of one dimension differ by at most a rate
- * of their mean magnitude, exactly: `1 %` accepts `100 m` and `101 m`.
+ * of their magnitude, exactly: `1 %` accepts `100 m` and `101 m`.
+ * `"out-of-domain"` when the rate is negative.
  *
  * **Details**
  *
- * The comparison is exact: `2 × |self - that| <= |rate| × (|self| + |that|)`.
- * Two zeros are equal within any rate.
+ * By default the two are approximately equal, in Knuth's sense (*The Art of
+ * Computer Programming* 4.2.2): `|self - that| <= rate × max(|self|, |that|)`,
+ * which is also Python's `math.isclose`. With `"essentially"` the rate is of
+ * the smaller magnitude: `|self - that| <= rate × min(|self|, |that|)`. The
+ * comparison is exact, and two zeros are equal within any rate.
  *
  * **Example** (Within one percent)
  *
@@ -5608,15 +5723,36 @@ export const equalsWithin: {
  * @since 0.1.0
  */
 export const equalsWithinRelative: {
-  <D extends Exponents>(that: Quantity<D>, rate: Quantity<{}>): (self: Quantity<D> & SameAs<D, D>) => boolean
-  <D extends Exponents>(self: Quantity<D> & SameAs<D, D>, that: Quantity<D>, rate: Quantity<{}>): boolean
-} = dual(3, (self: Quantity, that: Quantity, rate: Quantity): boolean => {
-  const a = self as QuantityImpl
-  const difference = abs(add(a, that as QuantityImpl, true)) as QuantityImpl
-  const twice = add(difference, difference, false)
-  const magnitude = add(abs(self) as QuantityImpl, abs(that) as QuantityImpl, false) as QuantityImpl
-  return compareSame(twice, multiply(magnitude, abs(rate)) as Quantity) <= 0
-})
+  <D extends Exponents>(
+    that: Quantity<D>,
+    rate: Quantity<{}>,
+    relation?: Relation
+  ): (self: Quantity<D> & SameAs<D, D>) => Outcome<boolean, "out-of-domain">
+  <D extends Exponents>(
+    self: Quantity<D> & SameAs<D, D>,
+    that: Quantity<D>,
+    rate: Quantity<{}>,
+    relation?: Relation
+  ): Outcome<boolean, "out-of-domain">
+} = dual(
+  (args) => isQuantity(args[2]),
+  (
+    self: Quantity,
+    that: Quantity,
+    rate: Quantity,
+    relation: Relation = "approximately"
+  ): Outcome<boolean, "out-of-domain"> => {
+    if (relation !== "approximately" && relation !== "essentially") {
+      throw new QuantityError({ message: `no relation ${String(relation)}` })
+    }
+    const difference = abs(add(self as QuantityImpl, that as QuantityImpl, true)) as QuantityImpl
+    const a = abs(self)
+    const b = abs(that)
+    const reference = relation === "approximately" ? (max as any)(a, b) : (min as any)(a, b)
+    const within = compareSame(difference, multiply(reference, rate) as Quantity) <= 0
+    return sign(rate) < 0 ? "out-of-domain" : within
+  }
+)
 
 // `self` written in `unit` of its dimension, without trailing zeros; the conversion is known to be exact
 const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
@@ -5709,11 +5845,9 @@ const compactUnit = (lexicon: Lexicon, self: QuantityImpl): Unit | undefined => 
   if (signDigits(self.digits) === 0) return undefined
   const unit = self.unit as UnitImpl
   // A unit with no family in the vocabulary (`kWh/km`) is written in its base unit and read back in it: the compact
-  // unit is chosen in the base unit's family (`N`, `kN`), as it will be once read back
-  return compactIn(lexicon, self, unit.numerator, unit.denominator) ??
-    (unit.numerator === BigInt(1) && unit.denominator === BigInt(1)
-      ? undefined
-      : compactIn(lexicon, self, BigInt(1), BigInt(1)))
+  // unit is chosen in the base unit's family (`N`, `kN`), as it will be once read back. The base unit's own family
+  // always holds the base unit, so a base unit never reaches the second call: no case is lost to it
+  return compactIn(lexicon, self, unit.numerator, unit.denominator) ?? compactIn(lexicon, self, BigInt(1), BigInt(1))
 }
 
 // The compact unit of `self` among the vocabulary's units of factor `numerator / denominator × 10^k`

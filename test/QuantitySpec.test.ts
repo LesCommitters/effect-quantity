@@ -3,7 +3,7 @@
 // is the one the suite expects, or one a level the profile declares accepts. Disagreements are triaged in
 // fixtures/quantity-spec/disagreements.txt, and the run must find exactly those.
 import { it } from "@effect/vitest"
-import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
+import { assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, Option, Result } from "effect"
 import { execFileSync } from "node:child_process"
@@ -163,7 +163,18 @@ const modes = new Set([
   "half-odd"
 ])
 const modeOf = (c: any): BigDecimal.RoundingMode => {
-  if (!modes.has(c.mode)) throw new Early("malformed")
+  if (!modes.has(c.mode)) {
+    // a mode that is none is refused by the library even where the result is exact: a defect of the caller's type,
+    // which the specification names malformed
+    const one = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)
+    try {
+      Quantity.round(one, { quantum: one, mode: c.mode })
+    } catch (e) {
+      if (Quantity.isQuantityError(e) && /rounding mode/.test(e.message)) throw new Early("malformed")
+      throw e
+    }
+    throw new Error(`the library held the rounding mode ${String(c.mode)}`)
+  }
   return c.mode
 }
 
@@ -300,7 +311,8 @@ const dimensionOps = new Set([
   "hasDimension",
   "refine",
   "refineUnit",
-  "view"
+  "view",
+  "dimensionProduct"
 ])
 // The dimension a text reads, by the outcome reader and by the throwing one, which must agree; a text it refuses is
 // refused, past the exponents it holds out-of-range, and one with a fractional exponent unsupported (integer exponents)
@@ -406,6 +418,18 @@ const operateOnDimensions = (c: any): unknown => {
       const r = Quantity.refineUnit(unitExpr(c.args[0]), readDimension(c.dimension))
       return Result.isSuccess(r) ? unitJson(r.success) : "refused"
     }
+    case "dimensionProduct": {
+      // the product of any number of dimensions folds, from any iterable or one by one from its identity: the identity
+      // is the empty product
+      const ds = (c.args as Array<string>).map(readDimension)
+      const R = Dimension.ReducerMultiply
+      const folded = ds.reduce((p, d) => R.combine(p, d), R.initialValue)
+      return sameOutcome([
+        { dimension: dimensionText(R.combineAll(ds)) },
+        { dimension: dimensionText(R.combineAll(iterable(ds))) },
+        { dimension: dimensionText(folded) }
+      ])
+    }
     case "view": {
       // the operation viewed runs as usual; its outcome, as the library returned it, is then seen as an option or a result
       lastRaw = undefined
@@ -422,11 +446,34 @@ const operateOnDimensions = (c: any): unknown => {
   throw new Error(`${c.op}: unknown operation`)
 }
 
+// A scalar of a case: a JSON number, an integer text (a bigint), a decimal text, or `NaN`, `Infinity`, `-Infinity`
+const scalarOf = (j: unknown): number | bigint | BigDecimal.BigDecimal =>
+  typeof j === "number" ? j : /^-?\d+$/.test(String(j)) ? BigInt(String(j)) : /^-?\d+\.\d+$/.test(String(j)) ?
+    BigDecimal.fromStringUnsafe(String(j)) :
+    Number(j)
+// The outcomes seen as the specification writes them
+const valuesOf = (l: ReadonlyArray<Quantity.Quantity>) => l.map(valueOf)
+// Any iterable that is no array: a generator, as a caller's own collection would be
+const iterable = <A>(xs: ReadonlyArray<A>): Iterable<A> => ({ [Symbol.iterator]: () => xs[Symbol.iterator]() })
+const sameOutcome = (xs: ReadonlyArray<unknown>): unknown =>
+  xs.every((x) => JSON.stringify(x) === JSON.stringify(xs[0])) ? xs[0] : "ways-disagree"
+
 // A case's outcome
 const operate = (c: any): unknown => {
   if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
-  if (c.op === "pow" && c.n !== undefined && !Number.isInteger(c.n)) return "unsupported"
+  // a power that is not an integer: this module holds integer exponents only, and says so (a QuantityError)
+  if (c.op === "pow" && c.n !== undefined && !Number.isInteger(c.n)) {
+    try {
+      const x = argOf(c.args[0])
+      const [p, q] = String(c.n).split("/")
+      ;(Quantity.pow as any)(x, q === undefined ? Number(p) : Number(p) / Number(q))
+    } catch (e) {
+      if (Quantity.isQuantityError(e) && /integer power/.test(e.message)) return "unsupported"
+      throw e
+    }
+    throw new Error("a power that is not an integer was held")
+  }
   const viaPoints = operatePoints(c)
   if (viaPoints !== undefined) return viaPoints
   const xs = c.args.map(argOf) as Array<Quantity.Quantity>
@@ -440,6 +487,16 @@ const operate = (c: any): unknown => {
     const u = unitOf(symbol)
     if (!Dimension.equals(u.dimension, dimension)) return "refused"
     if (!Quantity.isDefined(r)) return r
+    // fractions: the codec writes the value in the unit asked, as a reduced fraction when no decimal holds it
+    if (c.write === "fractions") {
+      const codec = Quantity.makeCodec(vocabulary, {
+        ...plainOptions,
+        fractions: true,
+        unit: { [Dimension.format(r.unit.dimension)]: symbol }
+      })
+      const t = Result.isSuccess(codec) ? Quantity.encode(r as any, codec.success as any) : (codec as any)
+      return Result.isSuccess(t) ? { text: t.success } : "refused"
+    }
     const y = Quantity.convert(r, u as any)
     lastRaw = y
     if (!Quantity.isDefined(y)) return y
@@ -491,10 +548,15 @@ const operate = (c: any): unknown => {
       if (Quantity.Order(a, b) !== sign) throw new Error("Order and the checked comparisons differ")
       return sign
     }
-    case "min":
-      return valueOf(Quantity.min(a, b as any))
-    case "max":
-      return valueOf(Quantity.max(a, b as any))
+    case "min": {
+      // the combiner is the same function on a collection: equal values, either (they are one value)
+      const k = Quantity.makeCombinerMin().combine(a, b)
+      return sameOutcome([valueOf(Quantity.min(a, b as any)), valueOf(k)])
+    }
+    case "max": {
+      const k = Quantity.makeCombinerMax().combine(a, b)
+      return sameOutcome([valueOf(Quantity.max(a, b as any)), valueOf(k)])
+    }
     case "ratio":
       return outcome(Quantity.ratio(a, b as any), valueOf)
     case "round": {
@@ -523,10 +585,143 @@ const operate = (c: any): unknown => {
           : valueOf(Quantity.make(BigDecimal.fromBigInt(0n), unitOf(c.unit)))
       }
       // in the unit asked, when the case gives one
-      const sum = (o: Array<Quantity.Quantity>) =>
-        c.unit === undefined ? Quantity.sumAll(o as any) : Quantity.makeReducerSum(unitOf(c.unit) as any).combineAll(o)
+      // the sum reducer: all at once from an array or from any iterable, and one by one from its identity; sumAll
+      // is the reducer in the unit of the first term
+      const sum = (o: Array<Quantity.Quantity>) => {
+        if (c.unit === undefined) return Quantity.sumAll(o as any)
+        const R = Quantity.makeReducerSum(unitOf(c.unit) as any)
+        const folded = o.reduce((p, x) => R.combine(p, x as any), R.initialValue)
+        const all = R.combineAll(o)
+        if (JSON.stringify(valueOf(R.combineAll(iterable(o)))) !== JSON.stringify(valueOf(all))) {
+          throw new Error("combineAll of an iterable differs from that of an array")
+        }
+        if (JSON.stringify(valueOf(folded)) !== JSON.stringify(valueOf(all))) {
+          throw new Error("combine one by one differs from combineAll")
+        }
+        return all
+      }
       const totals = orders(xs).map((o) => JSON.stringify(valueOf(sum(o))))
       return totals.every((t) => t === totals[0]) ? JSON.parse(totals[0]) : "order-dependent"
+    }
+    case "sign":
+      return Quantity.sign(a)
+    case "isZero":
+      return Quantity.isZero(a)
+    case "isPositive":
+      return Quantity.isPositive(a)
+    case "isNegative":
+      return Quantity.isNegative(a)
+    case "abs": {
+      // |x| = max(x, -x), whatever the unit: the value is the specification's, and the unit is kept
+      const r = Quantity.abs(a)
+      return sameOutcome([valueOf(r), valueOf((Quantity.max as any)(a, Quantity.negate(a)))])
+    }
+    case "isLessThan":
+      return Quantity.isLessThan(a, b as any)
+    case "isLessThanOrEqualTo":
+      return Quantity.isLessThanOrEqualTo(a, b as any)
+    case "isGreaterThan":
+      return Quantity.isGreaterThan(a, b as any)
+    case "isGreaterThanOrEqualTo":
+      return Quantity.isGreaterThanOrEqualTo(a, b as any)
+    case "times": {
+      // each kind of factor has its function: an integer literal, a bigint, a decimal, a number known at runtime
+      const f = c.factor
+      const ways: Array<unknown> = []
+      if (typeof f === "number") {
+        if (Number.isSafeInteger(f)) ways.push(valueOf((Quantity.times as any)(a, f)))
+        else {
+          // the integer function takes safe integers only: any other number is a defect of its caller
+          try {
+            ;(Quantity.times as any)(a, f)
+            throw new Error(`times took ${f}`)
+          } catch (e) {
+            if (!Quantity.isQuantityError(e)) throw e
+          }
+        }
+        ways.push(outcome(Quantity.timesNumber(a, f), valueOf))
+      } else if (/^-?\d+$/.test(f)) {
+        ways.push(valueOf(Quantity.timesBigInt(a, BigInt(f))))
+        if (Number.isSafeInteger(Number(f))) ways.push(valueOf((Quantity.times as any)(a, Number(f))))
+      } else if (/^-?\d+\.\d+$/.test(f)) {
+        ways.push(valueOf(Quantity.timesBigDecimal(a, BigDecimal.fromStringUnsafe(f))))
+      } else {
+        ways.push(outcome(Quantity.timesNumber(a, Number(f)), valueOf))
+      }
+      return sameOutcome(ways)
+    }
+    case "ratioRounded": {
+      if (!Dimension.equals(a.unit.dimension, b.unit.dimension)) return "refused"
+      return outcome(
+        Quantity.ratioRounded(a, b as any, { scale: c.scale, mode: modeOf(c) }),
+        (d) => ({ dimension: "1", value: exact(Quantity.make(d, Quantity.one)) })
+      )
+    }
+    case "remainder": {
+      // a convention that is none is a defect of the caller's type, never a reason
+      if (c.convention === "euclidean") {
+        throws(() => (Quantity.remainder as any)(a, b, { convention: "banker" }), (e) => {
+          assertTrue(Quantity.isQuantityError(e))
+        })
+      }
+      const options = c.convention === undefined ? undefined : { convention: c.convention }
+      return outcome((Quantity.remainder as any)(a, b, options), valueOf)
+    }
+    case "divideAndRemainder": {
+      const options = c.convention === undefined ? undefined : { convention: c.convention }
+      return outcome(
+        (Quantity.divideAndRemainder as any)(a, b, options),
+        ([q, r]: readonly [bigint, Quantity.Quantity]) => ({ quotient: q.toString(), remainder: valueOf(r) })
+      )
+    }
+    case "decompose":
+      return outcome(Quantity.decompose(a as any, (c.units as Array<string>).map(unitOf) as any), valuesOf)
+    case "partition":
+      return outcome((Quantity.partition as any)(a, { breakpoints: xs.slice(1) }), valuesOf)
+    case "prorate":
+      return outcome(
+        Quantity.prorate(a, { part: scalarOf(c.part), whole: scalarOf(c.whole), quantum: b as any, mode: modeOf(c) }),
+        valueOf
+      )
+    case "clamp":
+      return outcome((Quantity.clamp as any)(a, { minimum: b, maximum: xs[2] }), valueOf)
+    case "between":
+      return Quantity.between(a, { minimum: b as any, maximum: xs[2] as any })
+    case "equalsWithin":
+      return outcome((Quantity.equalsWithin as any)(a, b, xs[2]), (r: boolean) => r)
+    case "equalsWithinRelative":
+      // a relation that is none is a defect of the caller's type, never a reason
+      if (c.relation === "essentially") {
+        throws(() => (Quantity.equalsWithinRelative as any)(a, b, xs[2], "mean"), (e) => {
+          assertTrue(Quantity.isQuantityError(e))
+        })
+      }
+      return outcome((Quantity.equalsWithinRelative as any)(a, b, xs[2], c.relation), (r: boolean) => r)
+    case "sumByDimension":
+      return valuesOf(Quantity.sumByDimension(xs))
+    case "product": {
+      // the reducer: all at once, from any iterable, and one by one from its identity: one monoid
+      const R = Quantity.ReducerMultiply
+      const folded = xs.reduce((p, x) => R.combine(p, x), R.initialValue)
+      return sameOutcome([valueOf(R.combineAll(xs)), valueOf(R.combineAll(iterable(xs))), valueOf(folded)])
+    }
+    case "canonical": {
+      // the canonical form: the same value, one writing for equal values, and itself again when normalised
+      const n = Quantity.normalize(a)
+      const again = Quantity.normalize(n)
+      if (
+        !Quantity.equals(n, a) || !Equal.equals(n, again) || JSON.stringify(valueOf(n)) !== JSON.stringify(valueOf(a))
+      ) {
+        throw new Error(`normalize changed or did not settle ${String(a)}`)
+      }
+      return valueOf(n)
+    }
+    case "compact": {
+      // the compact unit of the vocabulary, observed by the writing in it; the compact codec writes alike
+      const t = Quantity.encode(Quantity.toCompact(a, vocabulary) as any, codecs.get("plain")! as any)
+      const k = Quantity.encode(a as any, codecs.get("compact")! as any)
+      if (!Result.isSuccess(t) || !Result.isSuccess(k)) return "refused"
+      return sameOutcome([{ text: t.success }, { text: k.success }])
     }
     case "roundTrip": {
       // written by the codec, then read by it: the same value, or refused

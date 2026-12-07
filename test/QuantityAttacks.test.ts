@@ -240,12 +240,20 @@ describe("Quantity under attack, round 4", () => {
   })
 
   it("convertRounded refuses a rounding scale past the digits it can align, whatever its sign", () => {
-    for (const scale of [1_000_001, -1_000_001, 9e15, 1.5]) {
+    for (const scale of [1_000_001, -1_000_001, 9e15]) {
       const r = Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
         scale,
         mode: "floor"
       })
       strictEqual<unknown>(r, "out-of-range", `${scale}`)
+    }
+    // a scale that is no whole number is outside the domain, not beyond the range (quantity-spec I20)
+    for (const scale of [1.5, Number.NaN]) {
+      const r = Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
+        scale,
+        mode: "floor"
+      })
+      strictEqual<unknown>(r, "out-of-domain", `${scale}`)
     }
   })
 
