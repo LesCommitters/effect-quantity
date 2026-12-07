@@ -187,7 +187,7 @@ const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.m
  * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
  * const time = QuantitySI.fromDuration(Duration.millis(1500))
- * Quantity.isDefined(time) && Quantity.format(time) // => "1500000000 s×10^-9"
+ * Quantity.isDefined(time) && Quantity.format(time) // => "1.5 s"
  * QuantitySI.fromDuration(Duration.infinity) // => "out-of-range"
  * ```
  *

@@ -878,7 +878,7 @@ export const formatUnit = (self: Unit): string => {
   if (impl.decimal) return impl.text = self.scale === 0 ? dimension : `${dimension}×10^${self.scale}`
   // A factor that is a decimal is written as one: `m×1609.344`; else as a reduced fraction: `m·s^-1×5/18`
   if (impl.denominator === bigOne) {
-    return impl.text = `${dimension}×${BigDecimal.format(BigDecimal.make(impl.numerator, -self.scale || 0))}`
+    return impl.text = `${dimension}×${canonicalNumber(impl.numerator, bigOne, self.scale)}`
   }
   let p = impl.numerator
   let q = impl.denominator
@@ -3807,7 +3807,8 @@ export const refine: {
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("1250"), Billing.units["€"])
  *
  * const converted = Quantity.convert(price, thousands)
- * Quantity.isDefined(converted) && Quantity.format(converted) // => "1.25 EUR×10^3"
+ * Quantity.isDefined(converted) && BigDecimal.format(converted.amount) // => "1.25"
+ * Quantity.isDefined(converted) && Quantity.format(converted) // => "1250 EUR"
  * ```
  *
  * @see {@link refine} for quantities
@@ -3985,7 +3986,8 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  * const a = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(EUR, 3))
  * const b = Quantity.make(BigDecimal.fromBigInt(250n), Quantity.makeUnit(EUR))
  *
- * Quantity.format(Quantity.sum(a, b)) // => "1.25 EUR×10^3"
+ * Quantity.formatUnit(Quantity.sum(a, b).unit) // => "EUR×10^3"
+ * Quantity.format(Quantity.sum(a, b)) // => "1250 EUR"
  * ```
  *
  * @stability unstable
@@ -4136,7 +4138,7 @@ export const divide: {
  * const area = Quantity.pow(Quantity.make(BigDecimal.fromBigInt(3n), m), 2)
  * Quantity.isDefined(area) && Quantity.format(area) // => "9 m^2"
  * const frequency = Quantity.pow(Quantity.make(BigDecimal.fromBigInt(4n), ms), -1)
- * Quantity.isDefined(frequency) && Quantity.format(frequency) // => "0.25 s^-1×10^3"
+ * Quantity.isDefined(frequency) && Quantity.format(frequency) // => "250 s^-1"
  * Quantity.pow(Quantity.make(BigDecimal.fromBigInt(0n), ms), -1) // => "division-by-zero"
  * ```
  *
@@ -5475,7 +5477,7 @@ const ofDimension =
  * ] as const
  * const longest = Quantity.makeCombinerMax<{ readonly m: 1 }>().combine
  *
- * Quantity.format(legs.reduce(longest)) // => "8 m×1609.344"
+ * Quantity.format(legs.reduce(longest)) // => "12874.752 m"
  * ```
  *
  * @see {@link max} for comparing two quantities directly
@@ -5782,8 +5784,9 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
  *   Quantity.make(BigDecimal.fromBigInt(5n), percent)
  * )
  *
- * Quantity.format(fee) // => "5000 EUR×10^-2"
- * Quantity.format(Quantity.normalize(fee)) // => "50 EUR"
+ * BigDecimal.format(fee.amount) // => "5000"
+ * BigDecimal.format(Quantity.normalize(fee).amount) // => "50"
+ * Quantity.format(fee) // => "50 EUR"
  * ```
  *
  * @stability unstable
@@ -5983,29 +5986,67 @@ const writeAmount = (digits: Digits, exponent: number, notation: Notation): stri
   return out
 }
 
+// Past this power of ten in its normal form, a value has no canonical text: its plain digits would be too many to write
+const textExponentBound = 1_000_000
+
+// The canonical text of the number `n/d · 10^e`: its decimal in plain digits when it has one, else `p/q` in lowest
+// terms (ℚ's normal form); never a computer notation such as `1e+20`
+const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
+  if (n === bigZero) return "0"
+  const sign = n < bigZero ? "-" : ""
+  if (n < bigZero) n = -n
+  const g = gcd(n, d)
+  n /= g
+  d /= g
+  // the normal form q·10^e needs only the numerator's zeros moved: `d` divides a unit's denominator, which is coprime
+  // to 10 (factoredUnit makes every unit with a factor; the base units have 1)
+  let digits = n.toString()
+  const zeros = digits.length - digits.replace(/0+$/, "").length
+  digits = digits.slice(0, digits.length - zeros)
+  e += zeros
+  if (Math.abs(e) > textExponentBound) {
+    return invalid(`a canonical text with an exponent past ${textExponentBound}: too many digits to write`)
+  }
+  if (d !== bigOne) {
+    // no finite decimal: p/q, the power of ten folded into p or q and the fraction reduced
+    let p = BigInt(digits)
+    let q = d
+    if (e >= 0) p *= bigTen ** BigInt(e)
+    else q *= bigTen ** BigInt(-e)
+    const h = gcd(p, q)
+    return `${sign}${p / h}/${q / h}`
+  }
+  if (e >= 0) return sign + digits + "0".repeat(e)
+  const k = -e
+  return sign + (digits.length > k
+    ? `${digits.slice(0, digits.length - k)}.${digits.slice(digits.length - k)}`
+    : `0.${"0".repeat(k - digits.length)}${digits}`)
+}
+
 /**
- * Formats a quantity for display as its amount and its unit separated by a
- * space; a dimensionless quantity as its plain value, so `12.5 %` is
- * `0.125`.
+ * Formats a quantity as the canonical text of its value, which depends on the
+ * value only: its amount in the base unit of its dimension, in plain decimal
+ * digits, or `p/q` in lowest terms when it has no finite decimal, then the
+ * dimension; a dimensionless quantity as its number alone. So `1 km` is
+ * `1000 m`, `1 km/h` is `5/18 m·s^-1` and `12.5 %` is `0.125`.
  *
- * @see {@link encode} for text that `decode` reads back
+ * **Details**
+ *
+ * A value whose normal form `q·10^e` has `|e|` past 1,000,000 has no text: it
+ * throws `QuantityError`.
+ *
+ * @see {@link encode} for text in a vocabulary's units, that `decode` reads back
  * @stability unstable
  * @category converting
  * @since 0.1.0
  */
 export const format = (self: Quantity): string => {
-  // Digits as they are, with no BigDecimal built on the way
-  const impl = self as QuantityImpl
-  // A plain number has no unit to write: its value is written in the base unit, when it has a finite decimal
-  const inOne = Dimension.isDimensionless(self.unit.dimension)
-    ? convertDigits(impl.digits, impl.exponent, impl.unit as UnitImpl, one as UnitImpl)
-    : undefined
-  const dimensionless = inOne !== undefined
-  const exponent = dimensionless ? strip(convertedDigits, inOne) : strip(impl.digits, impl.exponent)
-  const amount = exponent > -16 && exponent < 16
-    ? writeAmount(strippedDigits, exponent, plain)
-    : BigDecimal.format(BigDecimal.make(toBigInt(strippedDigits), -exponent))
-  return dimensionless ? amount : `${amount} ${formatUnit(self.unit)}`
+  const amount = canonicalNumber(
+    self.amount.value * self.unit.numerator,
+    self.unit.denominator,
+    self.unit.scale - self.amount.scale
+  )
+  return Dimension.isDimensionless(self.unit.dimension) ? amount : `${amount} ${Dimension.format(self.unit.dimension)}`
 }
 
 const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, QuantityError> => {

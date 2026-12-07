@@ -579,7 +579,8 @@ describe("Quantity operations", () => {
         runs
       )
       const fivePercent = Quantity.multiply(q("1000 €"), q("5 %"))
-      strictEqual(Quantity.format(fivePercent), "5000 EUR×10^-2")
+      strictEqual(Quantity.formatUnit(fivePercent.unit), "EUR×10^-2")
+      strictEqual(Quantity.format(fivePercent), "50 EUR")
       assertTrue(Equal.equals(Quantity.encode(Quantity.normalize(fivePercent), finance), Result.succeed("50 €")))
     })
 
@@ -698,7 +699,7 @@ describe("Quantity names of the numeric modules", () => {
     strictEqual(Quantity.format(Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one)), "3")
     strictEqual(
       Quantity.format(Quantity.make(BigDecimal.fromBigInt(-7n), Quantity.makeUnit(Dimension.dimensionless, 30))),
-      "-7e+30"
+      "-7000000000000000000000000000000"
     )
   })
 })

@@ -348,6 +348,8 @@ const dimensionOps = new Set([
   "unitMultiply",
   "unitDivide",
   "unitEquals",
+  "unitText",
+  "canonicalText",
   "hasDimension",
   "refine",
   "refineUnit",
@@ -427,6 +429,12 @@ const operateOnDimensions = (c: any): unknown => {
     case "unitMultiply":
     case "unitDivide":
       return unitJson(unitExpr(c))
+    case "unitText":
+      // the canonical text of a unit: its dimension and exact factor
+      return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
+    case "canonicalText":
+      // the text of a quantity, which depends on its value only
+      return { text: Quantity.format(argOf(c.args[0])) }
     case "unitEquals": {
       const [u, v] = c.args as Array<any>
       const x = unitExpr(u)

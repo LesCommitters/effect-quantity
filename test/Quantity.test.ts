@@ -150,7 +150,9 @@ describe("Quantity", () => {
     strictEqual(Hash.hash(a), Hash.hash(b))
     assertFalse(Equal.equals(q("1 m"), q("1 l")))
     assertFalse(Quantity.equals(euros("1"), euros("2")))
-    strictEqual(Quantity.format(a), "1.5 EUR×10^3")
+    // the text depends on the value only: equal values, one text
+    strictEqual(Quantity.format(a), "1500 EUR")
+    strictEqual(Quantity.format(b), "1500 EUR")
   })
 
   it("refines quantities known only at runtime", () => {
@@ -177,8 +179,12 @@ describe("Quantity", () => {
   })
 
   it("adds and subtracts in the first operand's unit", () => {
-    strictEqual(Quantity.format(Quantity.sum(euros("1", 3), euros("250"))), "1.25 EUR×10^3")
-    strictEqual(Quantity.format(Quantity.subtract(euros("1", 3), euros("250"))), "0.75 EUR×10^3")
+    const total = Quantity.sum(euros("1", 3), euros("250"))
+    strictEqual(Quantity.formatUnit(total.unit), "EUR×10^3")
+    strictEqual(Quantity.format(total), "1250 EUR")
+    const rest = Quantity.subtract(euros("1", 3), euros("250"))
+    strictEqual(Quantity.formatUnit(rest.unit), "EUR×10^3")
+    strictEqual(Quantity.format(rest), "750 EUR")
     throws(() => Quantity.sum(q("1 €") as any, q("1 m") as any), (error) => {
       assertTrue(Quantity.isQuantityError(error))
       strictEqual(error.message, "dimension mismatch: EUR and m")
@@ -196,7 +202,11 @@ describe("Quantity", () => {
 
   it("orders quantities by dimension, then by value", () => {
     const sorted = Array.sort([q("1 k€"), q("2 m"), q("999 €"), q("1 m"), q("1000 €")], Quantity.Order)
-    strictEqual(sorted.map(Quantity.format).join(", "), "999 EUR, 1 EUR×10^3, 1000 EUR, 1 m, 2 m")
+    // as held: the sort is stable, `1 k€` before `1000 €`
+    strictEqual(
+      sorted.map((x) => `${BigDecimal.format(x.amount)} ${Quantity.formatUnit(x.unit)}`).join(", "),
+      "999 EUR, 1 EUR×10^3, 1000 EUR, 1 m, 2 m"
+    )
     strictEqual(Quantity.Order(euros("1", 3), euros("1000")), 0)
     fc.assert(fc.property(fc.integer(), fc.integer(), (x, y) => {
       const a = euros(String(x), 1)
@@ -274,7 +284,8 @@ describe("Quantity", () => {
     assertTrue(Equal.equals(product, q("240 €")))
     assertTrue(Equal.equals(Quantity.ReducerMultiply.combineAll([]), q("1")))
     const total = Quantity.makeReducerSum(Quantity.makeUnit(EUR, 3)).combineAll([euros("250"), euros("1", 3)])
-    strictEqual(Quantity.format(total), "1.25 EUR×10^3")
+    strictEqual(Quantity.formatUnit(total.unit), "EUR×10^3")
+    strictEqual(Quantity.format(total), "1250 EUR")
     strictEqual(Quantity.format(Quantity.makeReducerSum(Quantity.makeUnit(EUR)).combineAll([])), "0 EUR")
   })
 })

@@ -162,10 +162,12 @@ describe("Quantity codecs", () => {
       }))
     })
 
-    it("format writes what BigDecimal writes, from the digits directly", () => {
+    it("format writes the value alone, in plain digits: equal values, one text", () => {
       fc.assert(fc.property(quantity, fc.integer({ min: -20, max: 20 }), (x, shift) => {
         const y = Quantity.make(BigDecimal.make(x.amount.value, x.amount.scale + shift), x.unit)
-        strictEqual(Quantity.format(y), `${BigDecimal.format(y.amount)} ${Quantity.formatUnit(y.unit)}`)
+        const text = Quantity.format(y)
+        strictEqual(text, Quantity.format(Quantity.normalize(y)))
+        assertTrue(!/e[+-]/.test(text), text)
       }))
     })
 
