@@ -57,6 +57,7 @@
     "dimensionProduct",
     "canonical",
     "canonicalText",
+    "pointText",
     "unitText",
     "compact"
   ],

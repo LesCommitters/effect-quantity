@@ -124,8 +124,9 @@ export const units = /* @__PURE__ */ unitsOf(vocabulary)
 // Units made apart from the vocabulary, so that the scales and durations do not keep it in a bundle
 const K = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("K"))
 
-// The temperature scales have no lowest point: the SI defines none, and a point's arithmetic is affine all the way
-// down; a program that needs one makes its scale with `lowest` (QuantityPoint.makeScale)
+// Thermodynamic temperature is never negative: each temperature scale's lowest point is absolute zero, and a point
+// below it is "out-of-domain" (quantity-spec D52, D61)
+const absoluteZero = /* @__PURE__ */ Quantity.make(BigDecimal.fromBigInt(BigInt(0)), K)
 
 /**
  * The Kelvin scale: points of absolute temperature.
@@ -137,7 +138,8 @@ const K = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("K"))
 export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   K,
   Quantity.make(BigDecimal.fromBigInt(BigInt(0)), K),
-  "K"
+  "K",
+  { lowest: absoluteZero }
 )
 
 /**
@@ -150,7 +152,8 @@ export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ Qu
 export const celsius: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   K,
   Quantity.make(BigDecimal.fromStringUnsafe("273.15"), K),
-  "°C"
+  "°C",
+  { lowest: absoluteZero }
 )
 
 // The degree Fahrenheit: 5/9 of a kelvin
@@ -171,7 +174,8 @@ const degreeFahrenheit = /* @__PURE__ */ Quantity.divideUnit(
 export const fahrenheit: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
   degreeFahrenheit,
   Quantity.make(BigDecimal.fromStringUnsafe("459.67"), degreeFahrenheit),
-  "°F"
+  "°F",
+  { lowest: absoluteZero }
 )
 
 const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("s"), -9)

@@ -11,6 +11,7 @@ import { createHash } from "node:crypto"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 // vitest's own describe, for its options (concurrent, timeout)
@@ -272,7 +273,8 @@ const argOf = (a: any): Quantity.Quantity => {
 const rankine = QuantityPoint.makeScale(
   QuantitySI.fahrenheit.unit,
   Quantity.make(BigDecimal.fromBigInt(0n), QuantitySI.fahrenheit.unit),
-  "°R"
+  "°R",
+  { lowest: QuantitySI.kelvin.lowest }
 )
 const scales = new Map<string, QuantityPoint.Scale<any>>([
   ["°C", QuantitySI.celsius],
@@ -287,6 +289,16 @@ const termOf = (a: any): Term => {
   if (scale !== undefined) {
     const amount = (a as string).split(" ").slice(0, -1).join(" ")
     const p = QuantityPoint.make(read(`${amount} K`).amount, scale)
+    // the throwing twin agrees: it throws exactly where make gives a reason, and otherwise makes the same point
+    let unsafe: QuantityPoint.Point | undefined
+    try {
+      unsafe = QuantityPoint.makeUnsafe(read(`${amount} K`).amount, scale)
+    } catch (e) {
+      if (!Quantity.isQuantityError(e)) throw e
+    }
+    if (Quantity.isDefined(p) !== (unsafe !== undefined) || (unsafe !== undefined && !Equal.equals(unsafe, p))) {
+      throw new Error(`makeUnsafe and make differ on ${a}`)
+    }
     if (!Quantity.isDefined(p)) throw new Early(p)
     return { point: p }
   }
@@ -294,6 +306,24 @@ const termOf = (a: any): Term => {
 }
 const operatePoints = (c: any): unknown => {
   const target = c.unit === undefined ? undefined : scales.get(c.unit)
+  if (c.op === "pointText") {
+    // the canonical text of a point on a scale, its own or the one asked; a quantity or a date is no point of a scale
+    const t = termOf(c.args[0])
+    const on = c.unit === undefined ? ("point" in t ? t.point.scale : undefined) : target
+    if (!("point" in t) || on === undefined) return "refused"
+    // written on a scale without being held there: its text depends on the value only, at every level
+    const text = QuantityPoint.format(t.point, on)
+    // a point prints, inspects and serialises as its text on its own scale
+    const own = t.point.pipe(QuantityPoint.format)
+    const written = { _id: "Point", point: own }
+    if (
+      String(t.point) !== `Point(${own})` || JSON.stringify(t.point) !== JSON.stringify(written) ||
+      inspect(t.point) !== inspect(written)
+    ) {
+      throw new Error(`a point prints otherwise than its text ${own}`)
+    }
+    return { text }
+  }
   if (!c.args.some((a: unknown) => pointSymbol(a) !== undefined) && target === undefined) return undefined
   const ts = c.args.map(termOf) as Array<Term>
   const K = (x: Quantity.Quantity) => Dimension.equals(x.unit.dimension, QuantitySI.kelvin.unit.dimension)
@@ -316,6 +346,14 @@ const operatePoints = (c: any): unknown => {
       return "refused"
     case "compare":
       return isP(a) && isP(b) ? QuantityPoint.Order(a.point, b.point) : "refused"
+    case "isLessThan":
+      return isP(a) && isP(b) ? QuantityPoint.isLessThan(a.point, b.point) : "refused"
+    case "isGreaterThan":
+      return isP(a) && isP(b) ? QuantityPoint.isGreaterThan(a.point, b.point) : "refused"
+    case "isLessThanOrEqualTo":
+      return isP(a) && isP(b) ? !QuantityPoint.isGreaterThan(a.point, b.point) : "refused"
+    case "isGreaterThanOrEqualTo":
+      return isP(a) && isP(b) ? !QuantityPoint.isLessThan(a.point, b.point) : "refused"
     case "min":
       return isP(a) && isP(b) ? pointJson(QuantityPoint.Order(b.point, a.point) < 0 ? b.point : a.point) : "refused"
     case "max":
@@ -846,6 +884,22 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       }
       deepStrictEqual(exact(Quantity.make(BigDecimal.fromBigInt(1n), scale!.unit)), ratio(e.factor))
       deepStrictEqual(exact(scale!.origin), ratio(e.origin))
+      // the lowest point, absolute zero for temperatures (D52, D61)
+      deepStrictEqual(
+        scale!.lowest === undefined ? undefined : exact(scale!.lowest),
+        e.lowest === undefined ? undefined : ratio(e.lowest)
+      )
+      // a scale is known as one, and prints, inspects and serialises as its symbol
+      assertTrue(QuantityPoint.isScale(scale) && !QuantityPoint.isScale(scale!.origin))
+      strictEqual(scale!.pipe(String), `Scale(${u})`)
+      const written = {
+        _id: "Scale",
+        symbol: u,
+        unit: Quantity.formatUnit(scale!.unit),
+        origin: Quantity.format(scale!.origin)
+      }
+      deepStrictEqual(JSON.parse(JSON.stringify(scale)), written)
+      strictEqual(inspect(scale), inspect(written))
     }
   })
 
@@ -979,12 +1033,40 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     const broken: Array<string> = []
     const dimensions = new Map<string, Dimension.Dimension>()
     let pairs = 0
+    let points = 0
     for (const line of gunzipSync(readFileSync(join(root, "quantity-ts.jsonl.gz"))).toString("utf8").split("\n")) {
       if (line === "" || !line.includes("\"op\":\"compare\"")) continue
       const c = JSON.parse(line)
       // the outcome the library is held to: at a level it declares, that level's (kinds are one at dimensions-only)
       const want = declared.reduce((w: unknown, l) => c.levels?.[l] ?? w, c.expect)
       if (c.op !== "compare" || !(typeof want === "number" || want === "refused")) continue
+      if (pointSymbol(c.args[0]) !== undefined && pointSymbol(c.args[1]) !== undefined) {
+        // points: equal exactly when the same point, whatever the scale; never equal to a quantity
+        let p: Term
+        let q: Term
+        try {
+          p = termOf(c.args[0])
+          q = termOf(c.args[1])
+        } catch {
+          continue
+        }
+        if (!("point" in p) || !("point" in q)) continue
+        points++
+        const equal = want === 0
+        if (Equal.equals(p.point, q.point) !== equal || QuantityPoint.Equivalence(p.point, q.point) !== equal) {
+          broken.push(`${c.about}: point equality`)
+        }
+        if (equal && Hash.hash(p.point) !== Hash.hash(q.point)) broken.push(`${c.about}: equal points hash differently`)
+        const o = QuantityPoint.Order(p.point, q.point)
+        if (o !== -QuantityPoint.Order(q.point, p.point) || (o === 0) !== equal) {
+          broken.push(`${c.about}: point order not antisymmetric`)
+        }
+        const absolute = QuantityPoint.absolute(p.point)
+        if (!QuantityPoint.isPoint(p.point) || QuantityPoint.isPoint(absolute) || Equal.equals(p.point, absolute)) {
+          broken.push(`${c.about}: a point taken for a quantity`)
+        }
+        continue
+      }
       let a: Quantity.Quantity
       let b: Quantity.Quantity
       try {
@@ -1022,6 +1104,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       }
     }
     deepStrictEqual(broken.slice(0, 10), [])
-    assertTrue(pairs > 1000 && ds.length > 5, `${pairs} comparisons, ${ds.length} dimensions`)
+    assertTrue(
+      pairs > 1000 && ds.length > 5 && points > 5,
+      `${pairs} comparisons, ${points} of points, ${ds.length} dimensions`
+    )
   })
 })

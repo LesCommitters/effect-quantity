@@ -1,20 +1,23 @@
 {
-  "about": "Point units (capability affine-points): a point's value is its coordinate in the base unit, factor × amount + origin. Celsius temperature t = T - T0 with T0 = 273.15 K; the degree Celsius equal in size to the kelvin (NIST SP 811, 4.2.1.1). The degree Fahrenheit T/K = (t/°F + 459.67)/1.8 and the degree Rankine T/K = (T/°R)/1.8 (NIST SP 811 B.8).",
+  "about": "Point units (capability affine-points): a point's value is its coordinate in the base unit, factor × amount + origin. Celsius temperature t = T - T0 with T0 = 273.15 K; the degree Celsius equal in size to the kelvin (NIST SP 811, 4.2.1.1). The degree Fahrenheit T/K = (t/°F + 459.67)/1.8 and the degree Rankine T/K = (T/°R)/1.8 (NIST SP 811 B.8). Each declares its lowest point, absolute zero, in its base unit (`lowest`, D52): a point below it is out-of-domain.",
   "points": {
     "°C": {
       "dimension": "K",
       "factor": "1",
-      "origin": "273.15"
+      "origin": "273.15",
+      "lowest": "0"
     },
     "°F": {
       "dimension": "K",
       "factor": "5/9",
-      "origin": "45967/180"
+      "origin": "45967/180",
+      "lowest": "0"
     },
     "°R": {
       "dimension": "K",
       "factor": "5/9",
-      "origin": "0"
+      "origin": "0",
+      "lowest": "0"
     }
   }
 }

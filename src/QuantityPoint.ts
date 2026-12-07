@@ -240,8 +240,8 @@ const fromOrigin = (self: Point, scale: Scale): Quantity.Quantity => unchecked.s
 
 /**
  * Creates a point from an amount of a scale's degrees: `"out-of-domain"`
- * below the lowest point of a scale that has one (the SI
- * temperature scales have none).
+ * below the lowest point of a scale that has one (the SI temperature
+ * scales have absolute zero: `-300 °C` is no temperature).
  *
  * @stability unstable
  * @category constructors
@@ -350,7 +350,8 @@ export const translate: {
 /**
  * Expresses a point on another scale of its dimension, exactly:
  * `"non-terminating"` when its amount has no finite decimal there (`100 °F`
- * in Celsius), `"out-of-domain"` below that scale's lowest point.
+ * in Celsius; `format` still writes it there, `340/9 °C`), `"out-of-domain"`
+ * below that scale's lowest point.
  *
  * @stability unstable
  * @category converting
@@ -451,17 +452,17 @@ export const isGreaterThan: {
 } = dual(2, (self: Point, that: Point): boolean => Order(self, that) > 0)
 
 /**
- * Formats a point as its amount and its scale's symbol (`20 °C`); a point
- * whose amount has no finite decimal on its scale is written as the scale's
- * zero plus its offset, in the offset's unit, so nothing is rounded.
+ * Formats a point as the canonical text of its coordinate on its scale, or on
+ * another scale of its dimension, then that scale's symbol (`20 °C`): the
+ * coordinate exact, in plain digits, or `p/q` in lowest terms when it has no
+ * finite decimal (`0 °C` moved by `1` degree Fahrenheit is `5/9 °C`; `100 °F`
+ * on Celsius is `340/9 °C`), so nothing is rounded.
  *
  * @stability unstable
  * @category converting
  * @since 0.1.0
  */
-export const format = (self: Point): string => {
-  const value = amount(self)
-  return typeof value !== "string"
-    ? `${BigDecimal.format(value)} ${self.scale.symbol}`
-    : `0 ${self.scale.symbol} + ${Quantity.format(self.offset)}`
-}
+export const format = (self: Point, scale?: Scale | undefined): string =>
+  scale === undefined || scale === self.scale
+    ? `${Quantity.canonicalAmount(self.offset, self.scale.unit)} ${self.scale.symbol}`
+    : `${Quantity.canonicalAmount(fromOrigin(self, scale), scale.unit)} ${scale.symbol}`

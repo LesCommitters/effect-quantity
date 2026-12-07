@@ -3,7 +3,7 @@ import { assertTrue, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash } from "effect"
 import * as fc from "fast-check"
-import { assertUndefined, defined } from "./utils/outcome.ts"
+import { defined } from "./utils/outcome.ts"
 
 type Rational = readonly [bigint, bigint]
 const gcd = (a: bigint, b: bigint): bigint => {
@@ -48,7 +48,10 @@ const scales = [kelvin, celsius, fahrenheit, rankine, odd]
 
 const decimal = fc.tuple(fc.bigInt({ min: -(10n ** 9n), max: 10n ** 9n }), fc.integer({ min: 0, max: 3 }))
   .map(([digits, scale]) => BigDecimal.make(digits, scale))
-const point = fc.tuple(decimal, fc.constantFrom(...scales)).map(([a, s]) => QuantityPoint.makeUnsafe(a, s))
+// points on their scale: the SI scales have absolute zero as their lowest point
+const point = fc.tuple(decimal, fc.constantFrom(...scales)).map(([a, s]) => QuantityPoint.make(a, s)).filter(
+  Quantity.isDefined
+)
 const difference = fc.tuple(decimal, fc.constantFrom(K, degreeF, third)).map(([a, u]) => Quantity.make(a, u))
 
 describe("QuantityPoint", () => {
@@ -59,7 +62,9 @@ describe("QuantityPoint", () => {
     assertTrue(Equal.equals(c("-40"), f("-40")))
     assertTrue(Equal.equals(c("-273.15"), QuantityPoint.makeUnsafe(n("0"), kelvin)))
     strictEqual(Hash.hash(c("0")), Hash.hash(f("32")))
-    assertUndefined(QuantityPoint.convert(f("100"), celsius))
+    // 100 °F is 340/9 °C: not held on Celsius, whose amounts are decimals, but written there exactly
+    strictEqual(QuantityPoint.convert(f("100"), celsius) as unknown, "non-terminating")
+    strictEqual(QuantityPoint.format(f("100"), celsius), "340/9 °C")
     strictEqual(
       QuantityPoint.format(defined(QuantityPoint.convertRounded(f("100"), celsius, { scale: 2, mode: "half-even" }))),
       "37.78 °C"
@@ -95,6 +100,8 @@ describe("QuantityPoint", () => {
       if (Quantity.isDefined(converted)) {
         assertTrue(Equal.equals(converted, p))
         assertTrue(converted.scale === scale)
+        // written on a scale, a point is written as converted there
+        strictEqual(QuantityPoint.format(p, scale), QuantityPoint.format(converted))
       }
       const rounded = defined(QuantityPoint.convertRounded(p, scale, { scale: 2, mode: "floor" }))
       const error = add(absolute(p), neg(absolute(rounded)))
@@ -113,7 +120,11 @@ describe("QuantityPoint", () => {
     const absoluteZero = defined(QuantityPoint.make(n("0"), kelvin0))
     strictEqual(QuantityPoint.translate(absoluteZero, Quantity.make(n("-5"), K)) as unknown, "out-of-domain")
     // Into a scale with a lowest point, from one without: the point is checked there
-    strictEqual(QuantityPoint.convert(QuantityPoint.makeUnsafe(n("-1"), kelvin), kelvin0) as unknown, "out-of-domain")
+    const unbounded = QuantityPoint.makeScale(K, Quantity.make(n("0"), K), "K")
+    strictEqual(
+      QuantityPoint.convert(QuantityPoint.makeUnsafe(n("-1"), unbounded), kelvin0) as unknown,
+      "out-of-domain"
+    )
     // Rounded down below absolute zero: -459.67 °F floored to whole degrees is -460 °F
     strictEqual(
       QuantityPoint.convertRounded(absoluteZero, fahrenheit0, { scale: 0, mode: "floor" }) as unknown,

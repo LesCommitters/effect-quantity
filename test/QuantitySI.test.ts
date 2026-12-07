@@ -113,14 +113,22 @@ describe("QuantitySI", () => {
     )
   })
 
-  it("bounds no temperature scale below: the SI defines no lowest point", () => {
-    // a point below 0 K is a value (the scale's arithmetic is affine, and negative absolute temperatures are physics)
-    const below = QuantityPoint.make(BigDecimal.fromStringUnsafe("-300"), QuantitySI.celsius)
-    assertTrue(QuantityPoint.isPoint(below))
-    const k = QuantityPoint.convert(below as QuantityPoint.Point<{ readonly K: 1 }>, QuantitySI.kelvin)
-    assertTrue(QuantityPoint.isPoint(k) && Quantity.equals(QuantityPoint.absolute(k), read("-26.85 K") as any))
-    assertTrue(QuantityPoint.isPoint(QuantityPoint.make(BigDecimal.fromStringUnsafe("-1"), QuantitySI.kelvin)))
-    assertTrue(QuantityPoint.isPoint(QuantityPoint.make(BigDecimal.fromStringUnsafe("-500"), QuantitySI.fahrenheit)))
+  it("bounds every temperature scale below by absolute zero (quantity-spec D52, D61)", () => {
+    // thermodynamic temperature is never negative: a point below 0 K is none of these scales
+    const below = (amount: string, scale: QuantityPoint.Scale<{ readonly K: 1 }>) =>
+      QuantityPoint.make(BigDecimal.fromStringUnsafe(amount), scale) as unknown
+    strictEqual(below("-300", QuantitySI.celsius), "out-of-domain")
+    strictEqual(below("-1", QuantitySI.kelvin), "out-of-domain")
+    strictEqual(below("-500", QuantitySI.fahrenheit), "out-of-domain")
+    // absolute zero itself is a point of each
+    for (
+      const [amount, scale] of [["-273.15", QuantitySI.celsius], ["0", QuantitySI.kelvin], [
+        "-459.67",
+        QuantitySI.fahrenheit
+      ]] as const
+    ) {
+      assertTrue(QuantityPoint.isPoint(below(amount, scale)))
+    }
   })
 })
 

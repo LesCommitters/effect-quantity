@@ -531,6 +531,8 @@ Object.defineProperty(UnitImpl.prototype, UnitTypeId, { value: variance })
 const bigZero = BigInt(0)
 const bigOne = BigInt(1)
 const bigTen = BigInt(10)
+const bigTwo = BigInt(2)
+const bigFive = BigInt(5)
 
 // `b` is positive at every call: a denominator or a factor's part
 const gcd = (a: bigint, b: bigint): bigint => {
@@ -5998,8 +6000,18 @@ const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
   const g = gcd(n, d)
   n /= g
   d /= g
-  // the normal form q·10^e needs only the numerator's zeros moved: `d` divides a unit's denominator, which is coprime
-  // to 10 (factoredUnit makes every unit with a factor; the base units have 1)
+  // the normal form q·10^e: the denominator's 2s and 5s become powers of ten (a quantity's unit has a denominator
+  // coprime to 10, but a point's coordinate is counted in its scale's degrees, 5/9 K for Fahrenheit's)
+  while (d % bigTwo === bigZero) {
+    d /= bigTwo
+    n *= bigFive
+    e--
+  }
+  while (d % bigFive === bigZero) {
+    d /= bigFive
+    n *= bigTwo
+    e--
+  }
   let digits = n.toString()
   const zeros = digits.length - digits.replace(/0+$/, "").length
   digits = digits.slice(0, digits.length - zeros)
@@ -6022,6 +6034,19 @@ const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
     ? `${digits.slice(0, digits.length - k)}.${digits.slice(digits.length - k)}`
     : `0.${"0".repeat(k - digits.length)}${digits}`)
 }
+
+/**
+ * The canonical number of a quantity counted in a unit of its dimension: exact, in plain digits or `p/q` in lowest
+ * terms (a point's coordinate on its scale).
+ *
+ * @internal
+ */
+export const canonicalAmount = (self: Quantity, unit: Unit): string =>
+  canonicalNumber(
+    self.amount.value * self.unit.numerator * unit.denominator,
+    self.unit.denominator * unit.numerator,
+    self.unit.scale - self.amount.scale - unit.scale
+  )
 
 /**
  * Formats a quantity as the canonical text of its value, which depends on the
