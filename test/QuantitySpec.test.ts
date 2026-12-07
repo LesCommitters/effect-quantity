@@ -63,7 +63,14 @@ for (const f of readdirSync(join(root, "spec", "vocabulary"))) {
 const readingOf = (read: unknown) =>
   read === "strict" ? Quantity.readings.strict : read === "lenient" || read === undefined ? undefined : read
 const codecs = new Map<string, Quantity.Codec>()
-for (const [name, entry] of Object.entries<any>(json("spec/codecs.json"))) {
+// the codecs vendored from units-golden and the specification's own, one rule each: a name is in one file only
+const codecEntries = [
+  ...Object.entries<any>(json("spec/codecs.json")),
+  ...Object.entries<any>(json("spec/codec-rules.json"))
+]
+  .filter(([name]) => name !== "about")
+if (new Set(codecEntries.map(([name]) => name)).size !== codecEntries.length) throw new Error("a codec named twice")
+for (const [name, entry] of codecEntries) {
   const made = Quantity.makeCodec(vocabulary, { ...entry.options, read: readingOf(entry.options.read) })
   // a codec the specification declares invalid is refused, every other one is made: no codec is skipped silently
   if (Result.isSuccess(made) !== (entry.valid !== false)) {
@@ -604,8 +611,86 @@ const iterable = <A>(xs: ReadonlyArray<A>): Iterable<A> => ({ [Symbol.iterator]:
 const sameOutcome = (xs: ReadonlyArray<unknown>): unknown =>
   xs.every((x) => JSON.stringify(x) === JSON.stringify(xs[0])) ? xs[0] : "ways-disagree"
 
+// A case of op write: values written under a policy, through the codecs: as given (each in the symbol it is written
+// with), compact (the compact codec), one unit (all in the case's unit, points on its scale, NIST SP 811 7.9)
+const writeOf = (c: any): unknown => {
+  const inUnit = (q: Quantity.Quantity, symbol: string): unknown => {
+    const y = Quantity.convert(q, unitOf(symbol) as any)
+    if (!Quantity.isDefined(y)) return y
+    const codec = Quantity.makeCodec(vocabulary, {
+      ...plainOptions,
+      unit: { [Dimension.format(y.unit.dimension)]: symbol }
+    })
+    if (Result.isFailure(codec)) throw new Error(`no codec writing in ${symbol}`)
+    const t = Quantity.encode(y as any, codec.success as any)
+    return Result.isSuccess(t) ? { text: t.success } : "refused"
+  }
+  const one = (arg: any, symbol: string | undefined): unknown => {
+    const t = termOf(arg)
+    if ("point" in t) {
+      const scale = symbol === undefined ? t.point.scale : scales.get(symbol)
+      if (scale === undefined) return "refused"
+      const y = QuantityPoint.convert(t.point, scale as any)
+      return Quantity.isDefined(y) ? { text: QuantityPoint.format(y as QuantityPoint.Point) } : y
+    }
+    if (!("quantity" in t)) return "refused"
+    if (c.policy === "compact") {
+      const k = Quantity.encode(t.quantity as any, codecs.get("compact")! as any)
+      return Result.isSuccess(k) ? { text: k.success } : "refused"
+    }
+    if (symbol !== undefined && scales.has(symbol)) return "refused"
+    return inUnit(t.quantity, symbol ?? String(arg).split(" ").at(-1)!)
+  }
+  if (c.policy === "one-unit") {
+    if (c.unit === undefined) return "malformed"
+    const texts: Array<unknown> = []
+    for (const arg of c.args) {
+      const r = one(arg, c.unit)
+      if (typeof r === "string") return r
+      texts.push((r as { text: string }).text)
+    }
+    return { texts }
+  }
+  if (!["as-given", "compact"].includes(c.policy)) return "malformed"
+  return one(c.args[0], undefined)
+}
+
+// texts-reread: every text the library writes of a value, it reads back to that value (quantity-spec TW21): a
+// quantity through a codec of the vocabulary that reads fractions, a point through QuantityPoint.parse
+const textOps = new Set(["write", "compact", "canonicalText", "pointText"])
+const rereads = { support: 0, violations: [] as Array<string> }
+const readBack = Result.getOrThrow(Quantity.makeCodec(vocabulary, { ...plainOptions, read: { fractions: true } }))
+const reread = (c: any, got: unknown): void => {
+  if (!textOps.has(c.op) || got === null || typeof got !== "object") return
+  const g = got as { readonly text?: string; readonly texts?: ReadonlyArray<string> }
+  const pairs: ReadonlyArray<readonly [unknown, string]> = g.texts !== undefined
+    ? g.texts.map((t, i) => [c.args[i], t] as const)
+    : g.text !== undefined
+    ? [[c.args[0], g.text] as const]
+    : []
+  for (const [arg, text] of pairs) {
+    let want: Term
+    try {
+      want = termOf(arg)
+    } catch {
+      continue
+    }
+    rereads.support++
+    if ("point" in want) {
+      const r = QuantityPoint.parse(text, scales.values())
+      if (Result.isFailure(r) || !Equal.equals(r.success, want.point)) rereads.violations.push(`${c.about}: ${text}`)
+    } else if ("quantity" in want) {
+      const r = Quantity.decode(text, readBack as any)
+      if (Result.isFailure(r) || !Quantity.equals(r.success as any, want.quantity as any)) {
+        rereads.violations.push(`${c.about}: ${text}`)
+      }
+    }
+  }
+}
+
 // A case's outcome
 const operate = (c: any): unknown => {
+  if (c.op === "write") return writeOf(c)
   if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
   // a power that is not an integer: this module holds integer exponents only, and says so (a QuantityError)
@@ -1007,6 +1092,7 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       held = undefined
       const got = outcomeOf(c)
       answers.set(c.about, { group: c.group, got })
+      reread(c, got)
       const accepted = [c.expect, ...declared.flatMap((l) => c.levels?.[l] === undefined ? [] : [c.levels[l]])]
       const same = (x: unknown) => JSON.stringify(x) === JSON.stringify(got)
       const refusable = c.refusable === true && got === "refused"
@@ -1071,11 +1157,15 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       holdable: "a property of the suite's outcomes, which the library's answers equal exactly",
       "merges-commute":
         "a property of the suite's outcomes (each merge in both orders), which the library's answers equal exactly",
+      "texts-reread": "below: each text the library writes, read back by a codec or QuantityPoint.parse, to its value",
       "level-direction": "a property of the suite's outcomes, which the library's answers equal exactly",
       "profile-levels": "a property of the profile, quantity-ts, checked by the specification's generator",
       "unsupported-first": "a property of the suite's outcomes, which the library's answers equal exactly"
     }
     deepStrictEqual(Object.keys(json("spec/properties.json").properties).sort(), Object.keys(held).sort())
+    // texts-reread: what the library writes, it reads back to the same value
+    deepStrictEqual(rereads.violations, [])
+    assertTrue(rereads.support > 500, `${rereads.support} texts read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason
     assertTrue(answers.size > 0)
     const differ: Array<string> = []

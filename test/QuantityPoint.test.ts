@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash } from "effect"
+import { BigDecimal, Equal, Hash, Result } from "effect"
 import * as fc from "fast-check"
 import { defined } from "./utils/outcome.ts"
 
@@ -77,6 +77,21 @@ describe("QuantityPoint", () => {
     )
   })
 
+  it("reads back every text it writes, on every scale", () => {
+    // a writer writes only what its reader reads back (quantity-spec TW21): `p/q` coordinates included
+    fc.assert(fc.property(point, fc.constantFrom(...scales), (p, scale) => {
+      const read = QuantityPoint.parse(QuantityPoint.format(p, scale), scales)
+      assertTrue(Result.isSuccess(read) && Equal.equals(read.success, p))
+      if (Result.isSuccess(read)) strictEqual(read.success.scale, scale)
+    }))
+    const f = (s: string) => QuantityPoint.makeUnsafe(n(s), fahrenheit)
+    assertTrue(Equal.equals(Result.getOrThrow(QuantityPoint.parse("340/9 °C", scales)), f("100")))
+    // a text names one of the scales given, once, after its amount and one space; a point is above its lowest
+    for (const text of ["20 °Q", "20°C", "20  °C", "°C", "20", "x °C", "1/0 °C", " 20 °C", "20 °C "]) {
+      assertTrue(Result.isFailure(QuantityPoint.parse(text, scales)), text)
+    }
+  })
+
   it("differences, translations and order follow the exact points", () => {
     fc.assert(fc.property(point, point, difference, (p, q, d) => {
       strictEqual(cmp(value(QuantityPoint.difference(p, q)), add(absolute(p), neg(absolute(q)))), 0)
@@ -125,6 +140,9 @@ describe("QuantityPoint", () => {
       QuantityPoint.convert(QuantityPoint.makeUnsafe(n("-1"), unbounded), kelvin0) as unknown,
       "out-of-domain"
     )
+    // Read, as made: no text names a point below the lowest
+    assertTrue(Result.isFailure(QuantityPoint.parse("-273.16 °C", [celsius0])))
+    assertTrue(Equal.equals(Result.getOrThrow(QuantityPoint.parse("-459.67 °F", [fahrenheit0])), absoluteZero))
     // Rounded down below absolute zero: -459.67 °F floored to whole degrees is -460 °F
     strictEqual(
       QuantityPoint.convertRounded(absoluteZero, fahrenheit0, { scale: 0, mode: "floor" }) as unknown,

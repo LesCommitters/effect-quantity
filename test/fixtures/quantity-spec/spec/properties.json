@@ -56,6 +56,9 @@
     },
     "merges-commute": {
       "statement": "∀ c = merge(a, b): ∃ c' = merge(b, a) ∧ expect(c) = expect(c'). Two vocabularies merge alike in either order, or the merge is refused either way (text.md TV3); an implementation's merge is also idempotent, merge(a, a) = a, with the empty vocabulary its identity, which cases state."
+    },
+    "texts-reread": {
+      "statement": "∀ c whose op writes a value (write, compact, canonicalText, pointText), ∀ (a, t) a text it expects with the argument it writes: read(t) = value(a), reading through the vocabulary's declared symbols only. A writer writes only what its reader reads back (text.md TW21): no undeclared symbol, no text of another value."
     }
   }
 }

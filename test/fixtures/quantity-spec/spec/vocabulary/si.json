@@ -24,7 +24,7 @@
     { "dimension": "kg·m^2·s^-2", "units": [["J", 0], ["N·m", 0], ["kJ", 3], ["MJ", 6], ["Wh", "3600"], ["kWh", "3600000"]] },
     { "dimension": "kg·m^2·s^-3", "units": [["W", 0], ["kW", 3], ["MW", 6]] },
     { "dimension": "A·s", "units": [["C", 0]] },
-    { "dimension": "A^-1·kg·m^2·s^-3", "units": [["V", 0], ["mV", -3], ["kV", 3]] },
+    { "dimension": "A^-1·kg·m^2·s^-3", "units": [["V", 0], ["mV", -3], ["kV", 3], ["MV", 6]] },
     { "dimension": "A^-2·kg·m^2·s^-3", "units": [["Ω", 0], ["kΩ", 3]] },
     { "dimension": "m·s^-2", "units": [["Gal", -2]] }
   ]

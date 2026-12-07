@@ -61,7 +61,8 @@
     "merge",
     "pointText",
     "unitText",
-    "compact"
+    "compact",
+    "write"
   ],
   "representations": [
     "amount-unit-factor"

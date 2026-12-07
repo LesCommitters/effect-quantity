@@ -133,7 +133,7 @@ describe("QuantitySI", () => {
 })
 
 describe("QuantitySI compacting", () => {
-  it("only changes the prefix, never the system of units, and never the value", () => {
+  it("chooses by the value only, a power of ten of the base unit, and never changes the value", () => {
     const symbols = Object.keys(u)
     const decimal = fc.tuple(fc.bigInt({ min: 1n, max: 10n ** 12n }), fc.integer({ min: 0, max: 6 }))
       .map(([digits, scale]) => BigDecimal.make(digits, scale))
@@ -141,9 +141,11 @@ describe("QuantitySI compacting", () => {
       const q = read(`${BigDecimal.format(amount)} ${symbol}`)
       const compact = Quantity.toCompact(q, QuantitySI.vocabulary)
       assertTrue(Equal.equals(compact, q))
-      // the factors differ by a power of ten: same numerator and denominator
-      strictEqual(compact.unit.numerator, q.unit.numerator)
-      strictEqual(compact.unit.denominator, q.unit.denominator)
+      // the value only (quantity-spec D65): the same unit from the value held in its base unit
+      strictEqual(
+        Quantity.formatUnit(Quantity.toCompact(Quantity.normalize(q), QuantitySI.vocabulary).unit),
+        Quantity.formatUnit(compact.unit)
+      )
       assertTrue(Result.isSuccess(Quantity.encode(compact, QuantitySI.vocabulary)))
     }))
     strictEqual(
@@ -156,7 +158,7 @@ describe("QuantitySI compacting", () => {
       Result.getOrThrow(
         Quantity.encode(Quantity.toCompact(read("5280 ft"), QuantitySI.vocabulary), QuantitySI.vocabulary)
       ),
-      "5280 ft"
+      "1.609344 km"
     )
   })
 })
@@ -234,14 +236,14 @@ describe("Quantity.decompose", () => {
       ["7 N/mm^2", { plain: "7 MPa", base: "7000000 Pa" }],
       ["9.81 kg·m/s^2", { plain: "9.81 N" }],
       ["4 J/N", { plain: "4 m" }],
-      // symbols of one dimension each, else the base unit: no `Wh/m`, `kV^3/J`, `mm^-2`
-      ["12 kWh/km", { plain: "43200 N", base: "43200 N" }],
+      // any symbol over symbols of one base dimension (quantity-spec TW23, D65): `Wh/m`, never `kV^3/J` nor `mm^-2`
+      ["12 kWh/km", { plain: "12 Wh/m", base: "43200 N" }],
       // a coherent unit keeps its normal form
       ["1 m/s^2", { plain: "1 m·s^-2" }],
       ["2 W/m^2", { plain: "2 kg·s^-3" }],
       ["25 m·s^-1", { plain: "25 m·s^-1", kmh: "90 km/h" }],
       ["5 km/L", { plain: "5000000 m^-2" }],
-      ["5 hPa/kg", { plain: "500 m^-1·s^-2" }],
+      ["5 hPa/kg", { plain: "5 hPa/kg" }],
       ["5 kV/µF", { plain: "5000000000 A^-3·kg^2·m^4·s^-7" }],
       ["5 g/cm^3", { plain: "5 kg/L" }],
       // no finite decimal and two symbols of one dimension: an exact fraction, after the unit too

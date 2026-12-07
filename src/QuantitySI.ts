@@ -101,7 +101,7 @@ export const vocabulary = /* @__PURE__ */ Quantity.vocabulary({
   "kg·m^2·s^-2": { J: 0, kJ: 3, MJ: 6, Wh: "3600", kWh: "3600000" },
   "kg·m^2·s^-3": { W: 0, kW: 3, MW: 6 },
   "A·s": { C: 0 },
-  "A^-1·kg·m^2·s^-3": { V: 0, mV: -3, kV: 3 },
+  "A^-1·kg·m^2·s^-3": { V: 0, mV: -3, kV: 3, MV: 6 },
   "A^-2·kg·m^2·s^-3": { "Ω": 0, "kΩ": 3 },
   "m·s^-2": { Gal: -2 }
   // end of the generated vocabulary

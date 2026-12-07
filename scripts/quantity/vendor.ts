@@ -62,6 +62,7 @@ for (const f of readdirSync(join(work, "spec", "vocabulary"))) {
   if (f.endsWith(".json")) cpSync(join(work, "spec", "vocabulary", f), join(fixtures, "spec", "vocabulary", f))
 }
 cpSync(join(work, "spec", "codecs.json"), join(fixtures, "spec", "codecs.json"))
+cpSync(join(work, "spec", "codec-rules.json"), join(fixtures, "spec", "codec-rules.json"))
 cpSync(join(work, "spec", "properties.json"), join(fixtures, "spec", "properties.json"))
 cpSync(join(work, "spec", "probes.json"), join(fixtures, "spec", "probes.json"))
 cpSync(join(work, "profiles", `${profile}.json`), join(fixtures, "profile.json"))

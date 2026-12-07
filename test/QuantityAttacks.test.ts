@@ -343,11 +343,13 @@ describe("Quantity under attack, round 6", () => {
     deepStrictEqualText(again, first)
   }
 
-  it("a compact zero is written in the base unit, whatever the factor of the unit chosen", () => {
+  it("a compact zero is written in the base unit, whatever the unit the value is held in", () => {
     const whole = Result.getOrThrow(
       Quantity.makeCodec(V, { unit: "compact", precision: { scale: 0, mode: "half-even" } })
     )
-    fixedPoint(whole, "0.1 third", "0 m")
+    // compact depends on the value only (quantity-spec D65): 1/30 m is 33 mm, whatever unit held it
+    fixedPoint(whole, "0.1 third", "33 mm")
+    fixedPoint(whole, "0.0001 third", "0 m")
   })
 
   it("fractions are written as the fixed point of writing what is read", () => {

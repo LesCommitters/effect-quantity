@@ -5808,11 +5808,11 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
 
 /**
  * Writes a quantity with the prefix that reads best: among the vocabulary's
- * units that differ from its unit by a power of ten (`mm`, `m`, `km` for
- * metres; `€`, `k€` for euros), the largest in which the amount is at least
- * one, else the smallest. It never changes the system of units (`5280 ft`
- * stays in feet, `1609.344 m` becomes `1.609344 km`, not `1 mi`), so it is
- * always exact.
+ * units that are a power of ten of its dimension's base unit (`mm`, `m`, `km`
+ * for metres; `€`, `k€` for euros), the largest in which the amount is at
+ * least one, else the base unit. The choice depends on the value only, never
+ * on the unit it is held in: `5280 ft` and `1609.344 m` both become
+ * `1.609344 km`, never `1 mi`.
  *
  * **Details**
  *
@@ -5843,41 +5843,47 @@ export const toCompact: {
   return unit === undefined ? normalize(self) : inUnit(self, unit)
 })
 
-// The largest unit of the vocabulary in which the amount is at least one, else the smallest
-// The largest of the quantity's prefixes in the vocabulary in which its amount is at least one, else the smallest
+// The largest of the vocabulary's units of factor 10^k in which the amount is at least one; none for zero, or when
+// no such unit keeps it at least one: the base unit then (TW22). Each unit is the one its first symbol writes, so a
+// factor named twice (`L`, `l`) is chosen once
 const compactUnit = (lexicon: Lexicon, self: QuantityImpl): Unit | undefined => {
   // Zero has no magnitude to fit: written in its base unit (`0 m`, not `0 nm`)
   if (signDigits(self.digits) === 0) return undefined
-  const unit = self.unit as UnitImpl
-  // A unit with no family in the vocabulary (`kWh/km`) is written in its base unit and read back in it: the compact
-  // unit is chosen in the base unit's family (`N`, `kN`), as it will be once read back. The base unit's own family
-  // always holds the base unit, so a base unit never reaches the second call: no case is lost to it
-  return compactIn(lexicon, self, unit.numerator, unit.denominator) ?? compactIn(lexicon, self, BigInt(1), BigInt(1))
-}
-
-// The compact unit of `self` among the vocabulary's units of factor `numerator / denominator × 10^k`
-const compactIn = (lexicon: Lexicon, self: QuantityImpl, numerator: bigint, denominator: bigint): Unit | undefined => {
   const magnitude = unchecked(self.unit, absDigits(self.digits), self.exponent) as QuantityImpl
   let best: QuantityImpl | undefined
-  let smallest: QuantityImpl | undefined
+  let named = false
   for (const [, unit] of lexicon.names) {
     if (!Dimension.Equivalence(unit.dimension, self.unit.dimension)) continue
     const impl = unit as UnitImpl
-    // Only one family's prefixes: units that differ by a power of ten, so compacting never changes the system of
-    // units (metres stay metric, feet imperial) and is always exact
-    if (impl.numerator !== numerator || impl.denominator !== denominator) continue
+    if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
+    named = true
     // One of the unit, compared by value
     const one = unchecked(unit, 1, 0) as QuantityImpl
-    if (smallest === undefined || compareValues(one, smallest) < 0) smallest = one
     if ((best === undefined || compareValues(one, best) > 0) && compareValues(magnitude, one) >= 0) best = one
   }
-  // The base unit is of its own family, written in its dimension's normal form when no symbol names it (`m^3`)
-  if (numerator === BigInt(1) && denominator === BigInt(1)) {
-    const one = unchecked(uncheckedUnit(self.unit.dimension, 0), 1, 0) as QuantityImpl
-    if (smallest === undefined || compareValues(one, smallest) < 0) smallest = one
-    if ((best === undefined || compareValues(one, best) > 0) && compareValues(magnitude, one) >= 0) best = one
+  // No symbol of the dimension: the plainest composition of its base unit takes one prefix, in its numerator (NIST SP
+  // 811 6.2.5: `10 MV/m`, not `10 kV/mm`), among the symbols of the numerator's units; the writer composes the unit
+  if (!named && !Dimension.isDimensionless(self.unit.dimension)) {
+    const pair = plainestPair(lexicon, uncheckedUnit(self.unit.dimension, 0))
+    if (pair !== undefined) {
+      for (const [, unit] of lexicon.names) {
+        if (!Dimension.Equivalence(unit.dimension, pair.a.dimension) || unit.scale === pair.a.scale) continue
+        const impl = unit as UnitImpl
+        if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
+        const one = unchecked(
+          uncheckedUnit(self.unit.dimension, (unit.scale - pair.a.scale) * pair.i),
+          1,
+          0
+        ) as QuantityImpl
+        if ((best === undefined || compareValues(one, best) > 0) && compareValues(magnitude, one) >= 0) best = one
+      }
+    }
   }
-  return (best ?? smallest)?.unit
+  // The base unit is a candidate whether or not a symbol names it (`5 m^3`, not `5000 L`); a symbol naming it comes
+  // first, so that it writes it
+  const base = unchecked(uncheckedUnit(self.unit.dimension, 0), 1, 0) as QuantityImpl
+  if ((best === undefined || compareValues(base, best) > 0) && compareValues(magnitude, base) >= 0) best = base
+  return best?.unit
 }
 
 /**
@@ -6174,25 +6180,49 @@ const composedToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
   for (const [symbol, j] of index.get(unitKey(unit)) ?? []) {
     if (j !== 1 && (j > 0 || !decimal)) return power(symbol, j)
   }
-  // Of the pairs, the plainest: smallest exponents, then coherent symbols (`mol/L`, not `mmol/cm^3`); the
-  // vocabulary's order last
-  let best: string | undefined = undefined
+  const pair = plainestPair(lexicon, unit)
+  return pair === undefined ? undefined : pair.text
+}
+
+// A symbol that is coherent (factor one), and one that names a base unit (`m`, `kg`, `s`)
+const coherent = (unit: Unit): boolean => unit.scale === 0 && (unit as UnitImpl).decimal
+const baseSymbol = (symbol: string, unit: Unit): boolean =>
+  coherent(unit) && pureName(unit) === symbol &&
+  unit.dimension.exponents.length === 1 && unit.dimension.exponents[0][1] === 1
+
+// The plainest pair `a^i/b^k` or `a^i·b^j` writing `unit` (quantity-spec TW23): `a` a symbol of a dimension, at the
+// first power when of several base dimensions, `b` of one base dimension at a positive power, another than `a`'s
+// (`V/m`, `J/kg`, `mol/L`, `kW·m^3`; never `N/J`, `m/mL`, `kN^3/L`). The fewest symbols that are not coherent first
+// (`kW·m^3`, not `MW·L`), then the smallest `i + |j|`, then no prefix in the denominator (NIST SP 811 6.2.5: `MV/m`,
+// not `V/µm`; `km/s`, not `m/ms`), then the most that name base units, then the vocabulary's order
+const plainestPair = (
+  lexicon: Lexicon,
+  unit: Unit
+): { readonly first: string; readonly a: Unit; readonly i: number; readonly text: string } | undefined => {
+  const index = powerIndex(lexicon)
+  let best: { readonly first: string; readonly a: Unit; readonly i: number; readonly text: string } | undefined
   let bestScore = Infinity
   for (const [first, a] of lexicon.names) {
-    const name = pureName(a)
-    if (name === undefined || !names.has(name)) continue
-    for (let i = 1; i <= 3; i++) {
+    // the first symbol of any dimension (`V`, `Wh`), the second, from the index, of one base dimension (`m`, `h`)
+    if (Dimension.isDimensionless(a.dimension)) continue
+    // a symbol of several base dimensions at the first power only (`MV/m`, never `kN^3/L`)
+    for (let i = 1; i <= (pureName(a) === undefined ? 1 : 3); i++) {
       const rest = index.get(unitKey(divideUnit(unit, raiseUnit(a, i))))
       if (rest === undefined) continue
       for (const [second, j] of rest) {
         const b = lexicon.tokens.get(second)!
-        // the other dimension: two symbols of one say nothing one alone could not (`k€^2/€`, `J/N`)
-        if (pureName(b) === name) continue
-        const score = (i + Math.abs(j)) * 100 + (a.scale === 0 && (a as UnitImpl).decimal ? 0 : 1) +
-          (b.scale === 0 && (b as UnitImpl).decimal ? 0 : 1)
+        // the other dimension: two symbols of one say nothing one alone could not (`k€^2/€`, `m/mL`)
+        if (Dimension.Equivalence(a.dimension, b.dimension) || pureName(a) === pureName(b)) continue
+        const score = ((coherent(a) ? 0 : 1) + (coherent(b) ? 0 : 1)) * 1000 + (i + Math.abs(j)) * 100 +
+          (j < 0 && !coherent(b) ? 10 : 0) + 2 - (baseSymbol(first, a) ? 1 : 0) - (baseSymbol(second, b) ? 1 : 0)
         if (score < bestScore) {
           bestScore = score
-          best = j < 0 ? `${power(first, i)}/${power(second, -j)}` : `${power(first, i)}·${power(second, j)}`
+          best = {
+            first,
+            a,
+            i,
+            text: j < 0 ? `${power(first, i)}/${power(second, -j)}` : `${power(first, i)}·${power(second, j)}`
+          }
         }
       }
     }

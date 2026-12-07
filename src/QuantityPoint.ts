@@ -35,6 +35,7 @@ import * as order from "effect/Order"
 import type { Pipeable } from "effect/Pipeable"
 import { pipeArguments } from "effect/Pipeable"
 import { hasProperty } from "effect/Predicate"
+import * as Result from "effect/Result"
 import * as Dimension from "./Dimension.ts"
 import * as unchecked from "./internal/quantity.ts"
 import * as Quantity from "./Quantity.ts"
@@ -466,3 +467,50 @@ export const format = (self: Point, scale?: Scale | undefined): string =>
   scale === undefined || scale === self.scale
     ? `${Quantity.canonicalAmount(self.offset, self.scale.unit)} ${self.scale.symbol}`
     : `${Quantity.canonicalAmount(fromOrigin(self, scale), scale.unit)} ${scale.symbol}`
+
+// A coordinate as `format` writes it: plain digits, or a fraction of integers
+const coordinate = /^(-?\d+(?:\.\d+)?)(?:\/(\d+))?$/
+
+/**
+ * Reads a point written on one of the given scales (`20 °C`, `340/9 °C`): its
+ * coordinate in plain digits or as a fraction of integers, one space, then the
+ * scale's symbol. It reads back every text {@link format} writes, to the same
+ * point; a text naming no scale given, written otherwise, or below the
+ * scale's lowest point is a `QuantityError`.
+ *
+ * **Example** (Reading a temperature back)
+ *
+ * ```ts import.meta.vitest
+ * import { Result } from "effect"
+ * import { QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+ *
+ * const scales = [QuantitySI.celsius, QuantitySI.fahrenheit]
+ * const point = Result.getOrThrow(QuantityPoint.parse("212 °F", scales))
+ * QuantityPoint.format(point, QuantitySI.celsius) // => "100 °C"
+ * ```
+ *
+ * @stability unstable
+ * @category converting
+ * @since 0.1.0
+ */
+export const parse = (text: string, scales: Iterable<Scale>): Result.Result<Point, Quantity.QuantityError> => {
+  const fail = (message: string) => Result.fail(new Quantity.QuantityError({ message, input: text }))
+  const space = text.indexOf(" ")
+  const symbol = text.slice(space + 1)
+  let scale: Scale | undefined
+  for (const s of scales) {
+    if (s.symbol === symbol) scale = s
+  }
+  if (space < 0 || scale === undefined) return fail(`no scale written ${JSON.stringify(symbol)}`)
+  const match = coordinate.exec(text.slice(0, space))
+  if (match === null) return fail(`a coordinate is plain digits or p/q: ${JSON.stringify(text.slice(0, space))}`)
+  const numerator = BigDecimal.fromStringUnsafe(match[1])
+  let unit = scale.unit
+  if (match[2] !== undefined) {
+    const denominator = Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe(match[2]), Quantity.one))
+    if (!Quantity.isDefined(denominator)) return fail("a fraction's denominator is not zero")
+    unit = Quantity.divideUnit(unit, denominator)
+  }
+  const point = pointIn(scale, Quantity.make(numerator, unit))
+  return Quantity.isDefined(point) ? Result.succeed(point) : fail(`below the lowest point of ${scale.symbol}`)
+}
