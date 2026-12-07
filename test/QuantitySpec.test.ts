@@ -12,6 +12,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
+import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 // vitest's own describe, for its options (concurrent, timeout)
 import { describe } from "vitest"
 
@@ -105,7 +106,46 @@ const exact = (x: Quantity.Quantity): string => {
   else d *= 10n ** BigInt(-s)
   return fraction(n, d)
 }
-const valueOf = (x: Quantity.Quantity) => ({ dimension: Dimension.format(x.unit.dimension) || "1", value: exact(x) })
+// The library's last value in its own form (amount, power of ten, unit factor), for a limit case's value (D58)
+let held: Held | undefined
+const valueOf = (x: Quantity.Quantity) => {
+  const a = x.amount.value
+  held = {
+    sign: a < 0n ? -1 : 1,
+    digits: a < 0n ? -a : a,
+    e: BigInt(x.unit.scale - x.amount.scale),
+    f: x.unit.numerator,
+    h: x.unit.denominator
+  }
+  return { dimension: Dimension.format(x.unit.dimension) || "1", value: exact(x) }
+}
+// A rounding's scale: a JSON number, or a whole number past 2^53 − 1 as its decimal text; the library takes a host
+// number, so such a text reaches it as its nearest one (past the safe integers, which the library answers out-of-range)
+const scaleOf = (c: any): number => typeof c.scale === "string" ? Number(c.scale) : c.scale
+// JSON with its keys sorted, as the specification writes it
+const canonical = (x: unknown): string =>
+  JSON.stringify(x, (_, v) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+      : v)
+// A limit case passes with out-of-range, or with the value it states: an integer as its text, a dimension or unit
+// exactly, a value by equality of its normal form or by every probe (test/utils/probes.ts)
+const limitHolds = (c: any, got: unknown): boolean => {
+  if (got === "out-of-range") return true
+  const l = c.limit
+  if (l === undefined) throw new Error(`${c.about}: a limit case states its limit`)
+  if (typeof l === "string") return (typeof got === "number" || typeof got === "string") && String(got) === l
+  if (l.far !== undefined || l.probes !== undefined) {
+    const ok = typeof got === "object" && got !== null && "value" in got && (got as any).dimension === l.dimension &&
+      held !== undefined && holds(l, held)
+    // the check discriminates on this very case: the value with its last digit changed fails it
+    if (ok && holds(l, { ...held!, digits: held!.digits + 1n })) {
+      throw new Error(`${c.about}: the limit check accepts a value one unit in the last digit away`)
+    }
+    return ok
+  }
+  return canonical(got) === canonical(l)
+}
 // The last outcome the library returned, as it returned it: what a view of an outcome is taken of
 let lastRaw: unknown
 // The optional and result views of an outcome keep it: a reason is none and a failure with that reason, a value is
@@ -289,7 +329,7 @@ const operatePoints = (c: any): unknown => {
     case "convertRounded":
       if (isP(a) && target !== undefined) {
         return outcome(
-          QuantityPoint.convertRounded(a.point, target as any, { scale: c.scale, mode: modeOf(c) }),
+          QuantityPoint.convertRounded(a.point, target as any, { scale: scaleOf(c), mode: modeOf(c) }),
           pointJson
         )
       }
@@ -529,17 +569,17 @@ const operate = (c: any): unknown => {
     case "convertRounded": {
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, a.unit.dimension)) return "refused"
-      return outcome(Quantity.convertRounded(a as any, u as any, { scale: c.scale, mode: modeOf(c) }), valueOf)
+      return outcome(Quantity.convertRounded(a as any, u as any, { scale: scaleOf(c), mode: modeOf(c) }), valueOf)
     }
     case "divideRounded": {
       // to decimals of the unit given, the dimensionless one when empty, the base unit when none (D55); another
       // dimension refuses first
       if (c.unit === undefined) {
-        return outcome(Quantity.divideRounded(a, b, { scale: c.scale, mode: modeOf(c) }), valueOf)
+        return outcome(Quantity.divideRounded(a, b, { scale: scaleOf(c), mode: modeOf(c) }), valueOf)
       }
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, Dimension.divide(a.unit.dimension, b.unit.dimension))) return "refused"
-      return outcome(Quantity.divideRounded(a, b, { scale: c.scale, mode: modeOf(c), unit: u as any }), valueOf)
+      return outcome(Quantity.divideRounded(a, b, { scale: scaleOf(c), mode: modeOf(c), unit: u as any }), valueOf)
     }
     case "compare": {
       // the checked comparisons refuse two dimensions; `Quantity.Order` is a total order over every dimension (to sort
@@ -653,7 +693,7 @@ const operate = (c: any): unknown => {
     case "ratioRounded": {
       if (!Dimension.equals(a.unit.dimension, b.unit.dimension)) return "refused"
       return outcome(
-        Quantity.ratioRounded(a, b as any, { scale: c.scale, mode: modeOf(c) }),
+        Quantity.ratioRounded(a, b as any, { scale: scaleOf(c), mode: modeOf(c) }),
         (d) => ({ dimension: "1", value: exact(Quantity.make(d, Quantity.one)) })
       )
     }
@@ -801,6 +841,39 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     }
   })
 
+  it("computes the catalogue's probes: exactly its names, its vectors, and each planted error moves its probe", () => {
+    const catalogue = JSON.parse(readFileSync(join(root, "spec", "probes.json"), "utf8"))
+    deepStrictEqual([...implemented].sort(), catalogue.probes.map((p: { name: string }) => p.name).sort())
+    const rat = (t: string): Held => {
+      const [n, d = "1"] = t.split("/")
+      const a = BigInt(n)
+      return { sign: a < 0n ? -1 : 1, digits: a < 0n ? -a : a, e: 0n, f: 1n, h: BigInt(d) }
+    }
+    const primes = catalogue.vectors.primes.map(BigInt)
+    for (const v of catalogue.vectors.values) {
+      deepStrictEqual(canonical(probesOf(rat(v.value), primes)), canonical(v.probes))
+    }
+    for (const p of catalogue.probes) {
+      for (const t of catalogue.references) {
+        const v = rat(t)
+        const before = probesOf(v, primes)
+        const n = BigInt(v.sign) * v.digits
+        let changed: Held
+        if (p.planted.negate) changed = { ...v, sign: v.sign === 1 ? -1 : 1 }
+        else if (p.planted.times !== undefined) {
+          const r = rat(p.planted.times)
+          changed = { ...v, digits: v.digits * r.digits, h: v.h * r.h }
+        } else {
+          // plus 10^(order + k)
+          const k = BigInt(before.order as string) + BigInt(p.planted.plusAtOrder)
+          const [num, den] = k >= 0n ? [n + 10n ** k * v.h, v.h] : [n * 10n ** -k + v.h, v.h * 10n ** -k]
+          changed = { sign: num < 0n ? -1 : 1, digits: num < 0n ? -num : num, e: 0n, f: 1n, h: den }
+        }
+        assertTrue(canonical(probesOf(changed, primes)[p.name]) !== canonical(before[p.name]), `${p.name} on ${t}`)
+      }
+    }
+  })
+
   it("agrees with every case but the triaged disagreements", () => {
     const lines = gunzipSync(readFileSync(join(root, "quantity-ts.jsonl.gz"))).toString("utf8").split("\n")
       .filter((l) => l !== "")
@@ -809,14 +882,13 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     const detail: Array<string> = []
     for (const line of lines) {
       const c = JSON.parse(line)
+      held = undefined
       const got = outcomeOf(c)
       answers.set(c.about, { group: c.group, got })
       const accepted = [c.expect, ...declared.flatMap((l) => c.levels?.[l] === undefined ? [] : [c.levels[l]])]
       const same = (x: unknown) => JSON.stringify(x) === JSON.stringify(got)
       const refusable = c.refusable === true && got === "refused"
-      const limit = c.expect === "value-or-out-of-range" &&
-        (got === "out-of-range" || typeof got === "number" ||
-          (typeof got === "object" && got !== null && ("value" in got || "dimension" in got)))
+      const limit = c.expect === "value-or-out-of-range" && limitHolds(c, got)
       if (process.env.QUANTITY_SPEC_AUDIT) {
         const how = same(c.expect)
           ? "expect"
@@ -825,7 +897,15 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
           : refusable
           ? "refusable"
           : limit
-          ? "limit"
+          ? `limit:${
+            got === "out-of-range"
+              ? "out-of-range"
+              : c.limit?.far !== undefined
+              ? "far"
+              : c.limit?.probes !== undefined
+              ? "probes"
+              : "exact"
+          }`
           : "disagree"
         audit.set(`${how} ${origin}`, (audit.get(`${how} ${origin}`) ?? 0) + 1)
         if (how === "level") {
