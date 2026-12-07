@@ -951,6 +951,8 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     // How the library is held to each property the release states; a property it adds fails here until decided
     const held: Record<string, string> = {
       groups: "below, on the library's own answers; and QuantityLaws, equal operands give equal results",
+      observers:
+        "below: Equal, Hash, Equivalence and Order of quantities and of dimensions, on the suite's comparisons",
       affine: "QuantityPoint: points do not add, scale, or mix with quantities",
       holdable: "a property of the suite's outcomes, which the library's answers equal exactly",
       "level-direction": "a property of the suite's outcomes, which the library's answers equal exactly",
@@ -971,5 +973,55 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     deepStrictEqual(differ, [])
     // a check that examines nothing is drift
     assertTrue(compared > 10000, `${compared} writings compared`)
+    // observers: on the quantities of the suite's comparisons, equality, hash, equivalence and order agree with the
+    // values; across dimensions nothing is equal and the order is still antisymmetric; on their dimensions, the order of
+    // dimensions is a total order whose ties are equality
+    const broken: Array<string> = []
+    const dimensions = new Map<string, Dimension.Dimension>()
+    let pairs = 0
+    for (const line of gunzipSync(readFileSync(join(root, "quantity-ts.jsonl.gz"))).toString("utf8").split("\n")) {
+      if (line === "" || !line.includes("\"op\":\"compare\"")) continue
+      const c = JSON.parse(line)
+      // the outcome the library is held to: at a level it declares, that level's (kinds are one at dimensions-only)
+      const want = declared.reduce((w: unknown, l) => c.levels?.[l] ?? w, c.expect)
+      if (c.op !== "compare" || !(typeof want === "number" || want === "refused")) continue
+      let a: Quantity.Quantity
+      let b: Quantity.Quantity
+      try {
+        a = argOf(c.args[0])
+        b = argOf(c.args[1])
+      } catch {
+        continue
+      }
+      pairs++
+      for (const x of [a, b]) dimensions.set(Dimension.format(x.unit.dimension), x.unit.dimension)
+      const equal = want === 0
+      if (Equal.equals(a, b) !== equal || Quantity.Equivalence(a, b) !== equal) broken.push(`${c.about}: equality`)
+      if (equal && Hash.hash(a) !== Hash.hash(b)) broken.push(`${c.about}: equal values hash differently`)
+      const o = Quantity.Order(a, b)
+      if (o !== -Quantity.Order(b, a) || (o === 0) !== equal) broken.push(`${c.about}: order not antisymmetric`)
+      if (typeof want === "number" && o !== want) broken.push(`${c.about}: order ${o}, compare ${want}`)
+    }
+    const ds = [...dimensions.values()]
+    for (const x of ds) {
+      for (const y of ds) {
+        const o = Dimension.Order(x, y)
+        if (o !== -Dimension.Order(y, x)) {
+          broken.push(`dimensions ${Dimension.format(x)}, ${Dimension.format(y)}: antisymmetry`)
+        }
+        if ((o === 0) !== Equal.equals(x, y) || (o === 0) !== Dimension.Equivalence(x, y)) {
+          broken.push(`dimensions ${Dimension.format(x)}, ${Dimension.format(y)}: ties are not equality`)
+        }
+        for (const z of ds) {
+          if (o <= 0 && Dimension.Order(y, z) <= 0 && Dimension.Order(x, z) > 0) {
+            broken.push(
+              `dimensions ${Dimension.format(x)}, ${Dimension.format(y)}, ${Dimension.format(z)}: transitivity`
+            )
+          }
+        }
+      }
+    }
+    deepStrictEqual(broken.slice(0, 10), [])
+    assertTrue(pairs > 1000 && ds.length > 5, `${pairs} comparisons, ${ds.length} dimensions`)
   })
 })

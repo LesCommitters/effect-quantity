@@ -50,6 +50,9 @@
     },
     "affine": {
       "statement": "∀ c = a ± b: (a, b points ∧ op = sum) ∨ (a a displacement, b a point ∧ op = subtract) ⇒ expect(c) = refused (points of an affine space: a point plus a displacement is a point, a point minus a point a displacement; nothing else combines a point). Points are temperatures on a scale, levels, and dates."
+    },
+    "observers": {
+      "statement": "∀ c = compare(a, b) of one dimension: expect(c) = sign(v(a) − v(b)). An implementation's observers agree with the values: eq(a, b) ⇔ v(a) = v(b) within a dimension and never across two; eq(a, b) ⇒ hash(a) = hash(b); every order it offers, on quantities or on dimensions, is total, antisymmetric (order(a, b) = 0 ⇔ eq(a, b)) and transitive, and on quantities of one dimension it is compare. These are the axioms of an equivalence and of a total order, which a sort, a set or a map of quantities relies on."
     }
   }
 }
