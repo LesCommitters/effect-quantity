@@ -415,7 +415,7 @@ describe("Quantity: no undesirable state", () => {
     expect(Quantity.makeUnit(Dimension.make("EUR"), 3)).type.toBe<Quantity.Unit<{ readonly EUR: 1 }>>()
     expect(Quantity.makeUnit).type.not.toBeCallableWith(Dimension.make("EUR"), 0.5)
     expect(Quantity.makeUnit).type.not.toBeCallableWith(Dimension.make("EUR"), runtime)
-    expect(Quantity.toScale(runtime)).type.toBe<Quantity.Outcome<Quantity.Scale, "out-of-domain">>()
+    expect(Quantity.toScale(runtime)).type.toBe<Quantity.Outcome<Quantity.Scale, "out-of-domain" | "out-of-range">>()
     expect(Quantity.makeUnit).type.toBeCallableWith(Dimension.make("EUR"), 3 as Quantity.Scale)
     expect(EUR.scale).type.toBe<Quantity.Scale>()
     expect(Quantity.powUnit).type.not.toBeCallableWith(EUR, runtime)

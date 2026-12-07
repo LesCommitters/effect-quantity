@@ -44,6 +44,8 @@ describe("Quantity outcomes", () => {
     isReason(Quantity.allocate(metres("10"), { ratios: [0, 0], quantum: metres("1") }), "out-of-domain")
     isReason(Quantity.allocate(metres("10"), { ratios: [], quantum: metres("1") }), "out-of-domain")
     isReason(Quantity.toScale(1.5), "out-of-domain")
+    // an integer a number cannot hold exactly is past the range, not outside the domain
+    isReason(Quantity.toScale(2 ** 53), "out-of-range")
     isReason(Quantity.round(metres("1"), { quantum: zero, mode: "half-even" }), "out-of-domain")
     isReason(Quantity.floor(metres("1"), metres("-1")), "out-of-domain")
     isReason(Quantity.timesNumber(metres("1"), Number.NaN), "out-of-domain")

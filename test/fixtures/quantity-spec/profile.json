@@ -19,7 +19,19 @@
     "allocate",
     "split",
     "sumAll",
-    "roundTrip"
+    "roundTrip",
+    "dimension",
+    "exponent",
+    "scale",
+    "unitOf",
+    "unitPow",
+    "unitMultiply",
+    "unitDivide",
+    "unitEquals",
+    "hasDimension",
+    "refine",
+    "refineUnit",
+    "view"
   ],
   "representations": [
     "amount-unit-factor"

@@ -15,8 +15,8 @@ export default defineConfig({
       include: ["src/**/*.ts"],
       reporter: ["text-summary", "json-summary", "json"],
       reportsDirectory: "reports/coverage-spec",
-      // against quantity-spec 0.8.0 in progress: the operations cases of existing components (2026-12-06)
-      thresholds: { statements: 72, branches: 66, functions: 54, lines: 74 }
+      // against quantity-spec 0.8.0 in progress: operations, dimensions, units, dimension checks, views (2026-12-06)
+      thresholds: { statements: 74, branches: 69, functions: 60, lines: 76 }
     }
   }
 })

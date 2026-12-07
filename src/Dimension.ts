@@ -679,8 +679,14 @@ const writeDimension = (self: Dimension): string =>
     ? "1"
     : self.exponents.map(([name, e]) => e === 1 ? name : `${name}^${e}`).join("·")
 
+// An integer's writing past the safe integers is not malformed: it is an exponent this module cannot hold
 const parseExponent = (input: string): number =>
-  internal.readExponent(input) ?? invalid(`invalid exponent ${JSON.stringify(input)}`)
+  internal.readExponent(input) ??
+    invalid(
+      /^-?\d+$/.test(input)
+        ? `exponent must be a safe integer, received ${input}`
+        : `invalid exponent ${JSON.stringify(input)}`
+    )
 
 const parseEntry = (input: string): readonly [string, number] => {
   const parts = input.split("^")

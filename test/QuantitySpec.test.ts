@@ -5,7 +5,7 @@
 import { it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, Equal, Hash, Option, Result } from "effect"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -106,9 +106,24 @@ const exact = (x: Quantity.Quantity): string => {
   return fraction(n, d)
 }
 const valueOf = (x: Quantity.Quantity) => ({ dimension: Dimension.format(x.unit.dimension) || "1", value: exact(x) })
-const outcome = <A>(r: Quantity.Outcome<A>, f: (a: A) => unknown): unknown => Quantity.isDefined(r) ? f(r) : r
-const sameDimension = (a: Quantity.Quantity, b: Quantity.Quantity) =>
-  Dimension.equals(a.unit.dimension, b.unit.dimension)
+// The last outcome the library returned, as it returned it: what a view of an outcome is taken of
+let lastRaw: unknown
+// The optional and result views of an outcome keep it: a reason is none and a failure with that reason, a value is
+// some and a success of that value, unchanged. Applied to every outcome the run computes.
+const checkViews = (r: Quantity.Outcome<unknown>) => {
+  const defined = Quantity.isDefined(r)
+  const o = Quantity.toOption(r)
+  const t = Quantity.toResult(r)
+  const keeps = defined
+    ? Option.isSome(o) && o.value === r && Result.isSuccess(t) && t.success === r
+    : Option.isNone(o) && Result.isFailure(t) && t.failure === r
+  if (!keeps) throw new Error(`the views of an outcome do not keep it: ${String(r)}`)
+}
+const outcome = <A>(r: Quantity.Outcome<A>, f: (a: A) => unknown): unknown => {
+  lastRaw = r
+  checkViews(r)
+  return Quantity.isDefined(r) ? f(r) : r
+}
 const orders = <A>(xs: ReadonlyArray<A>): Array<Array<A>> =>
   xs.length === 0 ?
     [[]] :
@@ -170,17 +185,15 @@ const argOf = (a: any): Quantity.Quantity => {
         return Quantity.multiply(x, y)
       case "divide":
         return value(Quantity.divide(x, y))
+      // a mismatch of dimensions is the library's to refuse (it throws a QuantityError, mapped to refused below)
       case "sum":
-        if (!sameDimension(x, y)) throw new Error("sum: dimensions differ")
         return Quantity.sum(x, y as any)
       case "subtract":
-        if (!sameDimension(x, y)) throw new Error("subtract: dimensions differ")
         return Quantity.subtract(x, y as any)
       case "pow":
         if (!Number.isInteger(a.n)) throw new Early("unsupported")
         return value((Quantity.pow as any)(x, a.n))
       case "round":
-        if (!sameDimension(x, y)) throw new Error("round: dimensions differ")
         return value(Quantity.round(x, { quantum: y as any, mode: modeOf(a) }))
     }
     throw new Error(`${a.op}: not an expression`)
@@ -274,26 +287,161 @@ const operatePoints = (c: any): unknown => {
   return "refused"
 }
 
+// Dimensions, units, dimension checks and the views of an outcome (spec/seeds/dimensions.jsonl)
+const dimensionOps = new Set([
+  "dimension",
+  "exponent",
+  "scale",
+  "unitOf",
+  "unitPow",
+  "unitMultiply",
+  "unitDivide",
+  "unitEquals",
+  "hasDimension",
+  "refine",
+  "refineUnit",
+  "view"
+])
+// The dimension a text reads, by the outcome reader and by the throwing one, which must agree; a text it refuses is
+// refused, past the exponents it holds out-of-range, and one with a fractional exponent unsupported (integer exponents)
+const readDimension = (t: string): Dimension.Dimension => {
+  const r = Dimension.parse(t)
+  let thrown: unknown
+  let u: Dimension.Dimension | undefined
+  try {
+    u = Dimension.parseUnsafe(t)
+  } catch (e) {
+    thrown = e
+  }
+  if (Result.isSuccess(r)) {
+    if (u === undefined || !Dimension.equals(u, r.success)) throw new Error(`parse and parseUnsafe differ on ${t}`)
+    return r.success
+  }
+  if (u !== undefined || !Dimension.isDimensionError(thrown)) throw new Error(`parse and parseUnsafe differ on ${t}`)
+  const message = String(r.failure.message)
+  throw new Early(
+    /\^-?\d+\/\d/.test(t) ? "unsupported" : /safe integer/.test(message) ? "out-of-range" : "refused"
+  )
+}
+const dimensionText = (d: Dimension.Dimension) => Dimension.format(d) || "1"
+// A unit operand: a unit's writing, or `unitOf` (the unit a quantity defines), `unitPow`, `unitMultiply`, `unitDivide`
+const unitExpr = (a: any): Quantity.Unit => {
+  if (typeof a === "string") return unitOf(a)
+  const [x, y] = a.args as Array<any>
+  switch (a.op) {
+    case "unitOf": {
+      const d = Quantity.defineUnit(argOf(x))
+      if (!Quantity.isDefined(d)) throw new Early(d)
+      return d
+    }
+    case "unitPow": {
+      const [p, q] = String(a.n).split("/")
+      const n = q === undefined ? Number(p) : Number(p) / Number(q)
+      try {
+        return Quantity.powUnit(unitExpr(x), n as any)
+      } catch (e) {
+        // a power that is not an integer: this module holds integer exponents only
+        if (Quantity.isQuantityError(e) && /integer power/.test(e.message)) throw new Early("unsupported")
+        throw e
+      }
+    }
+    case "unitMultiply":
+      return Quantity.multiplyUnit(unitExpr(x), unitExpr(y))
+    case "unitDivide":
+      return Quantity.divideUnit(unitExpr(x), unitExpr(y))
+  }
+  throw new Error(`${a.op}: not a unit expression`)
+}
+const unitJson = (u: Quantity.Unit) => ({
+  dimension: dimensionText(u.dimension),
+  factor: exact(Quantity.make(BigDecimal.fromBigInt(1n), u))
+})
+const operateOnDimensions = (c: any): unknown => {
+  switch (c.op) {
+    case "dimension":
+      return {
+        dimension: dimensionText(
+          c.text !== undefined ? readDimension(c.text) : Dimension.fromExponents(c.exponents as any)
+        )
+      }
+    case "exponent":
+      return Dimension.exponent(readDimension(c.text), c.base)
+    case "scale": {
+      const r = Quantity.toScale(Number(c.text))
+      return r
+    }
+    case "unitOf":
+    case "unitPow":
+    case "unitMultiply":
+    case "unitDivide":
+      return unitJson(unitExpr(c))
+    case "unitEquals": {
+      const [u, v] = c.args as Array<any>
+      const x = unitExpr(u)
+      if (v.foreign !== undefined) {
+        const other = v.foreign === "text"
+          ? Quantity.formatUnit(x)
+          : v.foreign === "number"
+          ? 5
+          : Quantity.make(BigDecimal.fromBigInt(1n), x)
+        return Equal.equals(x, other)
+      }
+      const y = unitExpr(v)
+      const same = Equal.equals(x, y)
+      // equal units hash, write and print alike; distinct units never share a written form
+      const alike = Hash.hash(x) === Hash.hash(y) && JSON.stringify(x) === JSON.stringify(y) && String(x) === String(y)
+      if (same && !alike) throw new Error("equal units hash or write differently")
+      if (!same && (JSON.stringify(x) === JSON.stringify(y) || String(x) === String(y))) {
+        throw new Error("distinct units share a written form")
+      }
+      return same
+    }
+    case "hasDimension":
+      return Quantity.hasDimension(readDimension(c.dimension))(argOf(c.args[0]))
+    case "refine": {
+      const r = Quantity.refine(argOf(c.args[0]), readDimension(c.dimension))
+      return Result.isSuccess(r) ? valueOf(r.success) : "refused"
+    }
+    case "refineUnit": {
+      const r = Quantity.refineUnit(unitExpr(c.args[0]), readDimension(c.dimension))
+      return Result.isSuccess(r) ? unitJson(r.success) : "refused"
+    }
+    case "view": {
+      // the operation viewed runs as usual; its outcome, as the library returned it, is then seen as an option or a result
+      lastRaw = undefined
+      operate(c.args[0])
+      const raw = lastRaw as Quantity.Outcome<Quantity.Quantity>
+      if (c.view === "option") {
+        const o = Quantity.toOption(raw)
+        return { option: Option.isSome(o) ? valueOf(o.value) : null }
+      }
+      const t = Quantity.toResult(raw)
+      return Result.isSuccess(t) ? { success: valueOf(t.success) } : { failure: t.failure }
+    }
+  }
+  throw new Error(`${c.op}: unknown operation`)
+}
+
 // A case's outcome
 const operate = (c: any): unknown => {
+  if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
   if (c.op === "pow" && c.n !== undefined && !Number.isInteger(c.n)) return "unsupported"
   const viaPoints = operatePoints(c)
   if (viaPoints !== undefined) return viaPoints
   const xs = c.args.map(argOf) as Array<Quantity.Quantity>
   const [a, b] = xs
-  if (["sum", "subtract", "compare", "min", "max", "ratio", "round", "allocate", "split", "sumAll"].includes(c.op)) {
-    if (!xs.every((x) => sameDimension(x, a))) return "refused"
-  }
   const leftUnit = typeof c.args[0] === "string" ? c.args[0].split(" ").at(-1) : undefined
   // a result, then converted into the unit asked when the case gives one; refused first, before any other reason
   const thenIn = (r: Quantity.Outcome<Quantity.Quantity>, dimension: Dimension.Dimension): unknown => {
     const symbol = c.write === "left-operand" ? leftUnit : c.unit
+    lastRaw = r
     if (symbol === undefined) return outcome(r, valueOf)
     const u = unitOf(symbol)
     if (!Dimension.equals(u.dimension, dimension)) return "refused"
     if (!Quantity.isDefined(r)) return r
     const y = Quantity.convert(r, u as any)
+    lastRaw = y
     if (!Quantity.isDefined(y)) return y
     if (c.write === undefined) return valueOf(y)
     const codec = c.write === "as-given" ?
@@ -336,8 +484,13 @@ const operate = (c: any): unknown => {
       if (!Dimension.equals(u.dimension, Dimension.divide(a.unit.dimension, b.unit.dimension))) return "refused"
       return outcome(Quantity.divideRounded(a, b, { scale: c.scale, mode: modeOf(c), unit: u as any }), valueOf)
     }
-    case "compare":
-      return Quantity.Order(a, b as any)
+    case "compare": {
+      // the checked comparisons refuse two dimensions; `Quantity.Order` is a total order over every dimension (to sort
+      // a mixed collection), which orders them instead (I17), so it is held to agree with them within one
+      const sign = Quantity.isLessThan(a, b as any) ? -1 : Quantity.isGreaterThan(a, b as any) ? 1 : 0
+      if (Quantity.Order(a, b) !== sign) throw new Error("Order and the checked comparisons differ")
+      return sign
+    }
     case "min":
       return valueOf(Quantity.min(a, b as any))
     case "max":
@@ -400,7 +553,12 @@ const outcomeOf = (c: any): unknown => {
     }
     // a total operation (sum, subtract, …) past this module's bounds throws QuantityError naming the bound: its
     // out-of-range; any other error is a disagreement
-    if (Quantity.isQuantityError(e) && /past \d+ digits|exponent past/.test(e.message)) {
+    // quantities of two dimensions: the library refuses them by throwing, the specification's refused
+    if (Quantity.isQuantityError(e) && e.message.startsWith("dimension mismatch")) {
+      origin = "library:mismatch"
+      return "refused"
+    }
+    if (Quantity.isQuantityError(e) && /past \d+ digits|exponent past|safe integer/.test(e.message)) {
       origin = "runner:thrown-bound"
       return "out-of-range"
     }
@@ -463,7 +621,7 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       const refusable = c.refusable === true && got === "refused"
       const limit = c.expect === "value-or-out-of-range" &&
         (got === "out-of-range" || typeof got === "number" ||
-          (typeof got === "object" && got !== null && "value" in got))
+          (typeof got === "object" && got !== null && ("value" in got || "dimension" in got)))
       if (process.env.QUANTITY_SPEC_AUDIT) {
         const how = same(c.expect)
           ? "expect"

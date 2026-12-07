@@ -80,6 +80,13 @@ describe("Dimension", () => {
     assertTrue(Dimension.isDimensionError(result.failure))
     strictEqual(result.failure.input, "m^x")
     strictEqual(result.failure.message, `Invalid Dimension "m^x": invalid exponent "x"`)
+    // an integer past the safe integers is well written: its message names the range, not the writing
+    const past = Dimension.parse("m^9007199254740992")
+    assertTrue(Result.isFailure(past))
+    strictEqual(
+      past.failure.message,
+      `Invalid Dimension "m^9007199254740992": exponent must be a safe integer, received 9007199254740992`
+    )
     // names known only at runtime are checked once, by isValidName; literals at compile time
     for (const name of ["", "1", "a·b", "a b", "m²", "(m)"]) {
       assertFalse(Dimension.isValidName(name))

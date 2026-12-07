@@ -324,7 +324,8 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
 
 /**
  * Checks a number known only at runtime as a scale: `"out-of-domain"` unless
- * it is a safe integer.
+ * it is an integer, and `"out-of-range"` for an integer past the safe integers,
+ * which a number cannot hold exactly.
  *
  * **Example** (A scale read from configuration)
  *
@@ -336,6 +337,7 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
  * const checked = Quantity.toScale(scale)
  * Quantity.isDefined(checked) && Quantity.formatUnit(Quantity.makeUnit(Dimension.make("EUR"), checked)) // => "EUR×10^3"
  * Quantity.toScale(0.5) // => "out-of-domain"
+ * Quantity.toScale(2 ** 53) // => "out-of-range"
  * ```
  *
  * @see {@link makeUnit} for making a unit of it
@@ -343,8 +345,8 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
  * @category constructors
  * @since 0.1.0
  */
-export const toScale = (n: number): Outcome<Scale, "out-of-domain"> =>
-  Number.isSafeInteger(n) ? (n + 0) as Scale : "out-of-domain"
+export const toScale = (n: number): Outcome<Scale, "out-of-domain" | "out-of-range"> =>
+  Number.isSafeInteger(n) ? (n + 0) as Scale : Number.isInteger(n) ? "out-of-range" : "out-of-domain"
 
 // A scale argument: a checked Scale, or an integer literal
 type ScaleArgument<S> = S extends Brand.Brand<"effect/Quantity/Scale"> ? unknown
