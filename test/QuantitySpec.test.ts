@@ -80,6 +80,49 @@ const argCodec = Result.getOrThrow(
   })
 ) as Quantity.Codec
 
+// Declarations: a definition in order (pairs: a record keeps the order of its keys), given to the library as the
+// record it takes; another shape is passed as it is, as untyped code would
+const definitionOf = (pairs: unknown): any => {
+  if (!Array.isArray(pairs)) return pairs
+  const definition: any = {}
+  for (const [dimension, symbols] of pairs) {
+    definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
+  }
+  return definition
+}
+// The symbols definitions declare: a base name read as its base unit, each micro sign spelled either way
+const symbolsOf = (definitions: ReadonlyArray<unknown>): Set<string> => {
+  const symbols = new Set<string>()
+  for (const pairs of definitions) {
+    for (const [dimension, entries] of pairs as Array<[string, Array<[string, unknown]>]>) {
+      if (dimension !== "1" && !dimension.includes("·") && !dimension.includes("^")) symbols.add(dimension)
+      for (const [symbol] of entries) symbols.add(symbol)
+    }
+  }
+  for (const symbol of Array.from(symbols)) {
+    symbols.add(symbol.includes("µ") ? symbol.replaceAll("µ", "μ") : symbol.replaceAll("μ", "µ"))
+  }
+  return symbols
+}
+// A vocabulary observed: each symbol read, as its unit's canonical text, and the symbol each unit is written with (a
+// quantity of one of it, written as held), keys sorted as the specification writes them
+const vocabularyOf = (vocabulary: Quantity.Codec<any, any>, symbols: Set<string>) => {
+  const units: Record<string, string> = {}
+  const writes: Record<string, string> = {}
+  const codec = Result.getOrThrow(Quantity.makeCodec(vocabulary as any, plainOptions))
+  for (const symbol of symbols) {
+    const unit = Result.getOrThrow(Quantity.parseUnit(symbol, vocabulary as any))
+    units[symbol] = Quantity.formatUnit(unit)
+    const written = Result.getOrThrow(
+      Quantity.encode(Quantity.make(BigDecimal.fromBigInt(1n), unit) as any, codec as any)
+    )
+    writes[Quantity.formatUnit(unit)] = written.slice(written.indexOf(" ") + 1)
+  }
+  const sorted = (r: Record<string, string>) =>
+    Object.fromEntries(Object.entries(r).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0))
+  return { units: sorted(units), writes: sorted(writes) }
+}
+
 const gcd = (a: bigint, b: bigint): bigint => {
   a = a < 0n ? -a : a
   b = b < 0n ? -b : b
@@ -393,6 +436,7 @@ const dimensionOps = new Set([
   "unitText",
   "canonicalText",
   "declare",
+  "merge",
   "hasDimension",
   "refine",
   "refineUnit",
@@ -476,42 +520,15 @@ const operateOnDimensions = (c: any): unknown => {
       // the canonical text of a unit: its dimension and exact factor
       return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
     case "declare": {
-      // a vocabulary from its definition, declared in order (pairs: a record keeps the order of its keys)
-      // another shape is passed as it is, as untyped code would
-      const pairs = c.args[0] as Array<[string, Array<[string, number | string]>]>
-      const definition: any = Array.isArray(pairs) ? {} : pairs
-      if (Array.isArray(pairs)) {
-        for (const [dimension, symbols] of pairs) {
-          definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
-        }
-      }
-      const made = Quantity.makeVocabulary(definition)
-      if (Result.isFailure(made)) return "malformed"
-      // every symbol read, a base name read as its base unit, each micro sign spelled either way
-      const symbols = new Set<string>()
-      for (const [dimension, entries] of pairs) {
-        if (dimension !== "1" && !dimension.includes("·") && !dimension.includes("^")) symbols.add(dimension)
-        for (const [symbol] of entries) symbols.add(symbol)
-      }
-      for (const symbol of Array.from(symbols)) {
-        symbols.add(symbol.includes("µ") ? symbol.replaceAll("µ", "μ") : symbol.replaceAll("μ", "µ"))
-      }
-      const units: Record<string, string> = {}
-      const writes: Record<string, string> = {}
-      const codec = Result.getOrThrow(Quantity.makeCodec(made.success, plainOptions))
-      for (const symbol of symbols) {
-        const unit = Result.getOrThrow(Quantity.parseUnit(symbol, made.success))
-        units[symbol] = Quantity.formatUnit(unit)
-        // the symbol a unit is written with: a quantity of one of it, written as held
-        const written = Result.getOrThrow(
-          Quantity.encode(Quantity.make(BigDecimal.fromBigInt(1n), unit) as any, codec as any)
-        )
-        writes[Quantity.formatUnit(unit)] = written.slice(written.indexOf(" ") + 1)
-      }
-      // the keys in the specification's order: sorted
-      const sorted = (r: Record<string, string>) =>
-        Object.fromEntries(Object.entries(r).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0))
-      return { units: sorted(units), writes: sorted(writes) }
+      const made = Quantity.makeVocabulary(definitionOf(c.args[0]))
+      return Result.isFailure(made) ? "malformed" : vocabularyOf(made.success, symbolsOf(c.args))
+    }
+    case "merge": {
+      // two vocabularies united, or the merge refused; a side that is malformed makes the merge so
+      const [a, b] = c.args.map((d: unknown) => Quantity.makeVocabulary(definitionOf(d)))
+      if (Result.isFailure(a) || Result.isFailure(b)) return "malformed"
+      const merged = Quantity.merge(a.success, b.success)
+      return Result.isFailure(merged) ? "malformed" : vocabularyOf(merged.success, symbolsOf(c.args))
     }
     case "canonicalText":
       // the text of a quantity, which depends on its value only
@@ -1052,6 +1069,8 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
         "below: Equal, Hash, Equivalence and Order of quantities and of dimensions, on the suite's comparisons",
       affine: "QuantityPoint: points do not add, scale, or mix with quantities",
       holdable: "a property of the suite's outcomes, which the library's answers equal exactly",
+      "merges-commute":
+        "a property of the suite's outcomes (each merge in both orders), which the library's answers equal exactly",
       "level-direction": "a property of the suite's outcomes, which the library's answers equal exactly",
       "profile-levels": "a property of the profile, quantity-ts, checked by the specification's generator",
       "unsupported-first": "a property of the suite's outcomes, which the library's answers equal exactly"

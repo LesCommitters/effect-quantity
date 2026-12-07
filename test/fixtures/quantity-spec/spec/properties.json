@@ -53,6 +53,9 @@
     },
     "observers": {
       "statement": "∀ c = compare(a, b) of one dimension: expect(c) = sign(v(a) − v(b)). An implementation's observers agree with the values: eq(a, b) ⇔ v(a) = v(b) within a dimension and never across two; eq(a, b) ⇒ hash(a) = hash(b); every order it offers, on quantities, points or dimensions, is total, antisymmetric (order(a, b) = 0 ⇔ eq(a, b)) and transitive, and on quantities of one dimension it is compare. These are the axioms of an equivalence and of a total order, which a sort, a set or a map of quantities relies on."
+    },
+    "merges-commute": {
+      "statement": "∀ c = merge(a, b): ∃ c' = merge(b, a) ∧ expect(c) = expect(c'). Two vocabularies merge alike in either order, or the merge is refused either way (text.md TV3); an implementation's merge is also idempotent, merge(a, a) = a, with the empty vocabulary its identity, which cases state."
     }
   }
 }
