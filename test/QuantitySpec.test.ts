@@ -65,6 +65,10 @@ const readingOf = (read: unknown) =>
 const codecs = new Map<string, Quantity.Codec>()
 for (const [name, entry] of Object.entries<any>(json("spec/codecs.json"))) {
   const made = Quantity.makeCodec(vocabulary, { ...entry.options, read: readingOf(entry.options.read) })
+  // a codec the specification declares invalid is refused, every other one is made: no codec is skipped silently
+  if (Result.isSuccess(made) !== (entry.valid !== false)) {
+    throw new Error(`codec ${name}: the specification says ${entry.valid === false ? "invalid" : "valid"}`)
+  }
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
 }
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
@@ -388,6 +392,7 @@ const dimensionOps = new Set([
   "unitEquals",
   "unitText",
   "canonicalText",
+  "declare",
   "hasDimension",
   "refine",
   "refineUnit",
@@ -470,6 +475,44 @@ const operateOnDimensions = (c: any): unknown => {
     case "unitText":
       // the canonical text of a unit: its dimension and exact factor
       return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
+    case "declare": {
+      // a vocabulary from its definition, declared in order (pairs: a record keeps the order of its keys)
+      // another shape is passed as it is, as untyped code would
+      const pairs = c.args[0] as Array<[string, Array<[string, number | string]>]>
+      const definition: any = Array.isArray(pairs) ? {} : pairs
+      if (Array.isArray(pairs)) {
+        for (const [dimension, symbols] of pairs) {
+          definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
+        }
+      }
+      const made = Quantity.makeVocabulary(definition)
+      if (Result.isFailure(made)) return "malformed"
+      // every symbol read, a base name read as its base unit, each micro sign spelled either way
+      const symbols = new Set<string>()
+      for (const [dimension, entries] of pairs) {
+        if (dimension !== "1" && !dimension.includes("·") && !dimension.includes("^")) symbols.add(dimension)
+        for (const [symbol] of entries) symbols.add(symbol)
+      }
+      for (const symbol of Array.from(symbols)) {
+        symbols.add(symbol.includes("µ") ? symbol.replaceAll("µ", "μ") : symbol.replaceAll("μ", "µ"))
+      }
+      const units: Record<string, string> = {}
+      const writes: Record<string, string> = {}
+      const codec = Result.getOrThrow(Quantity.makeCodec(made.success, plainOptions))
+      for (const symbol of symbols) {
+        const unit = Result.getOrThrow(Quantity.parseUnit(symbol, made.success))
+        units[symbol] = Quantity.formatUnit(unit)
+        // the symbol a unit is written with: a quantity of one of it, written as held
+        const written = Result.getOrThrow(
+          Quantity.encode(Quantity.make(BigDecimal.fromBigInt(1n), unit) as any, codec as any)
+        )
+        writes[Quantity.formatUnit(unit)] = written.slice(written.indexOf(" ") + 1)
+      }
+      // the keys in the specification's order: sorted
+      const sorted = (r: Record<string, string>) =>
+        Object.fromEntries(Object.entries(r).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0))
+      return { units: sorted(units), writes: sorted(writes) }
+    }
     case "canonicalText":
       // the text of a quantity, which depends on its value only
       return { text: Quantity.format(argOf(c.args[0])) }
