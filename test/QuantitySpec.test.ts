@@ -14,6 +14,16 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
+import {
+  durationValue,
+  schemaArbitraries,
+  schemaChecks,
+  schemaCompare,
+  schemaDimension,
+  schemaRead,
+  schemaValue,
+  schemaWrite
+} from "./utils/schemaAdapter.ts"
 // vitest's own describe, for its options (concurrent, timeout)
 import { afterAll, describe } from "vitest"
 
@@ -135,6 +145,8 @@ for (const [name, entry] of codecEntries) {
   }
 }
 const compilations = { support: 0, violations: [] as Array<string> }
+// The vocabularies the declaration cases make: their codecs' generated quantities are held to them too
+const declaredVocabularies = new Map<string, Quantity.Vocabulary<any>>()
 
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
 const plainOptions = json("spec/codecs.json").plain.options
@@ -222,6 +234,8 @@ const exact = (x: Quantity.Quantity): string => {
 // The library's last value in its own form (amount, power of ten, unit factor), for a limit case's value (D58)
 let held: Held | undefined
 const valueOf = (x: Quantity.Quantity) => {
+  schemaValue(x)
+  durationValue(x)
   const a = x.amount.value
   held = {
     sign: a < 0n ? -1 : 1,
@@ -411,8 +425,20 @@ const termOf = (a: any): Term => {
     if (Quantity.isDefined(p) !== (unsafe !== undefined) || (unsafe !== undefined && !Equal.equals(unsafe, p))) {
       throw new Error(`makeUnsafe and make differ on ${a}`)
     }
+    // its text read by QuantityPoint.parse: the same point, or refused where make refuses it
+    const parsed = QuantityPoint.parse(a, scales.values())
+    if (
+      Result.isSuccess(parsed) !== Quantity.isDefined(p) ||
+      (Result.isSuccess(parsed) && !Equal.equals(parsed.success, p))
+    ) {
+      throw new Error(`QuantityPoint.parse and make differ on ${a}`)
+    }
     if (!Quantity.isDefined(p)) throw new Early(p)
     return { point: p }
+  }
+  // a quantity's text is no point: no scale is written
+  if (typeof a === "string" && Result.isSuccess(QuantityPoint.parse(a, scales.values()))) {
+    throw new Error(`QuantityPoint.parse reads ${a} as a point`)
   }
   return { quantity: argOf(a) }
 }
@@ -511,6 +537,7 @@ const dimensionOps = new Set([
 // The dimension a text reads, by the outcome reader and by the throwing one, which must agree; a text it refuses is
 // refused, past the exponents it holds out-of-range, and one with a fractional exponent unsupported (integer exponents)
 const readDimension = (t: string): Dimension.Dimension => {
+  schemaDimension(t)
   const r = Dimension.parse(t)
   let thrown: unknown
   let u: Dimension.Dimension | undefined
@@ -586,6 +613,7 @@ const operateOnDimensions = (c: any): unknown => {
       return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
     case "declare": {
       const made = Quantity.makeVocabulary(definitionOf(c.args[0]))
+      if (Result.isSuccess(made)) declaredVocabularies.set(c.about, made.success)
       return Result.isFailure(made) ? "malformed" : vocabularyOf(made.success, symbolsOf(c.args))
     }
     case "merge": {
@@ -753,6 +781,7 @@ const readOf = (c: any): unknown => {
   const codec = codecs.get(c.codec)
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   const r = Quantity.decode(c.args[0], codec as any)
+  schemaRead(codec, c.args[0], r as any)
   return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
 }
 
@@ -791,6 +820,7 @@ const encodeOf = (c: any): unknown => {
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   const q = Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
   const r = Quantity.encode(q as any, codec as any)
+  schemaWrite(codec, q as any, r)
   const outcome = (w: Result.Result<string, Quantity.QuantityError>) =>
     Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
   for (const [how, twins] of [["compiled", compiledTwins], ["installed", installedTwins]] as const) {
@@ -906,6 +936,7 @@ const operate = (c: any): unknown => {
       // a mixed collection), which orders them instead (I17), so it is held to agree with them within one
       const sign = Quantity.isLessThan(a, b as any) ? -1 : Quantity.isGreaterThan(a, b as any) ? 1 : 0
       if (Quantity.Order(a, b) !== sign) throw new Error("Order and the checked comparisons differ")
+      schemaCompare(a, b, sign)
       return sign
     }
     case "min": {
@@ -1339,6 +1370,13 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     // encodings-reread: what a codec writes, it reads back and writes again the same
     deepStrictEqual(encodings.violations, [])
     deepStrictEqual(compilations.violations, [])
+    const declaredCodecs = [...declaredVocabularies].flatMap(([about, v]) => {
+      const codec = Quantity.makeCodec(v as any, {})
+      return Result.isSuccess(codec) ? [[`declared: ${about}`, codec.success as Quantity.Codec] as const] : []
+    })
+    schemaArbitraries(new Map([...codecs, ...declaredCodecs]), codecs.get("plain")!)
+    deepStrictEqual(schemaChecks.violations.slice(0, 20), [])
+    assertTrue(schemaChecks.support > 10000, `${schemaChecks.support} schema checks`)
     assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
     assertTrue(encodings.support > 1000, `${encodings.support} encodings read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason

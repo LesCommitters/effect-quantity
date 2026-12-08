@@ -282,7 +282,7 @@ export const Quantity: Quantity = Schema.declare(
           )
         ),
     toCodecJson: () => Schema.link<Quantity_.Quantity>()(QuantityParts, quantityFromParts),
-    toFormatter: () => Quantity_.format
+    toFormatter: () => described
   }
 )
 // A bound's check, failing quantities of another dimension than the bound's: `Quantity.Order` orders dimensions
@@ -294,14 +294,14 @@ const ofBoundDimension = (
   const dimension = bounds[0].unit.dimension
   if (!bounds.every((b) => Dimension_.equals(b.unit.dimension, dimension))) {
     throw new Quantity_.QuantityError({
-      message: `bounds of different dimensions: ${bounds.map((b) => Quantity_.format(b)).join(", ")}`
+      message: `bounds of different dimensions: ${bounds.map(described).join(", ")}`
     })
   }
   return Schema.makeFilter(
     (input: Quantity_.Quantity, ast, options) =>
       Dimension_.equals(input.unit.dimension, dimension)
         ? check.run(input, ast, options) ?? true
-        : `a quantity of ${Dimension_.format(dimension) || "1"}`,
+        : `a quantity of ${Dimension_.format(dimension)}`,
     check.annotations
   )
 }
@@ -323,7 +323,7 @@ export const isGreaterThanQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsGreaterThan({ order: Quantity_.Order, formatter: Quantity_.format })(bound, annotations),
+    Schema.makeIsGreaterThan({ order: Quantity_.Order, formatter: described })(bound, annotations),
     [
       bound
     ]
@@ -345,7 +345,7 @@ export const isGreaterThanOrEqualToQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsGreaterThanOrEqualTo({ order: Quantity_.Order, formatter: Quantity_.format })(bound, annotations),
+    Schema.makeIsGreaterThanOrEqualTo({ order: Quantity_.Order, formatter: described })(bound, annotations),
     [bound]
   )
 /**
@@ -364,7 +364,7 @@ export const isLessThanQuantity: (
   exclusiveMaximum: Quantity_.Quantity,
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
-  ofBoundDimension(Schema.makeIsLessThan({ order: Quantity_.Order, formatter: Quantity_.format })(bound, annotations), [
+  ofBoundDimension(Schema.makeIsLessThan({ order: Quantity_.Order, formatter: described })(bound, annotations), [
     bound
   ])
 /**
@@ -384,7 +384,7 @@ export const isLessThanOrEqualToQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsLessThanOrEqualTo({ order: Quantity_.Order, formatter: Quantity_.format })(bound, annotations),
+    Schema.makeIsLessThanOrEqualTo({ order: Quantity_.Order, formatter: described })(bound, annotations),
     [bound]
   )
 /**
@@ -406,7 +406,7 @@ export const isBetweenQuantity: (options: {
   readonly exclusiveMaximum?: boolean | undefined
 }, annotations?: Schema.Annotations.Filter) => SchemaAST.Filter<Quantity_.Quantity> = (options, annotations) =>
   ofBoundDimension(
-    Schema.makeIsBetween({ order: Quantity_.Order, formatter: Quantity_.format })(options, annotations),
+    Schema.makeIsBetween({ order: Quantity_.Order, formatter: described })(options, annotations),
     [options.minimum, options.maximum]
   )
 /**
@@ -497,7 +497,7 @@ export const QuantityFromAmount = <D extends Dimension_.Exponents>(
           return typeof converted === "string"
             ? Effect.fail(
               new SchemaIssue.InvalidValue(
-                { message: `${Quantity_.format(quantity)} has no finite decimal in ${Quantity_.formatUnit(unit)}` },
+                { message: `${described(quantity)} has no finite decimal in ${Quantity_.formatUnit(unit)}` },
                 quantity,
                 options
               )
@@ -507,6 +507,16 @@ export const QuantityFromAmount = <D extends Dimension_.Exponents>(
       })
     )
   ) as any
+// A quantity in a message: its text, or past what can be written (an exponent past a million), its dimension; a
+// failure is described, never thrown in turn
+const described = (quantity: Quantity_.Quantity): string => {
+  try {
+    return Quantity_.format(quantity)
+  } catch {
+    return `a quantity of ${Dimension_.format(quantity.unit.dimension)} past what can be written`
+  }
+}
+
 // An amount's text, or a failure when the decoder would refuse it (`BigDecimal.fromString` reads exponents in a
 // narrower range than `BigDecimal.format` writes): a writer never writes what its reader refuses
 const encodedAmount = (
@@ -519,7 +529,7 @@ const encodedAmount = (
     ? Effect.succeed(text)
     : Effect.fail(
       new SchemaIssue.InvalidValue(
-        { message: `${Quantity_.format(quantity)}: its amount ${text} would not be read back` },
+        { message: `${described(quantity)}: its amount would not be read back` },
         quantity,
         options
       )
@@ -529,10 +539,17 @@ const encodedAmount = (
 // when the codec writes them (a unit with no finite decimal for the amount, or none the codec can name, is left out)
 const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
   const units = (codec as unknown as { readonly units: Quantity_.UnitTable }).units
+  // A codec reading only short texts writes no longer ones: amounts of half as many digits, few decimals, leave room
+  // for the sign, the separators and a unit (every reading has a bound, 16384 characters by default: only a short one
+  // narrows what is generated)
+  const length = (codec as unknown as { readonly notation: { readonly read: { readonly maximumLength: number } } })
+    .notation.read.maximumLength
+  const short = length < 40
+  const bound = short ? 10 ** Math.max(1, Math.floor(length / 2)) : 1e12
   const symbols = Object.keys(units)
   if (symbols.length === 0) {
     return linkDecoding<Quantity_.Quantity>()(
-      Schema.Int.check(Schema.isBetween({ minimum: -1e12, maximum: 1e12 })),
+      Schema.Int.check(Schema.isBetween({ minimum: -bound, maximum: bound })),
       SchemaGetter.transform((n: number) => Quantity_.make(BigDecimal_.fromBigInt(globalThis.BigInt(n)), Quantity_.one))
     )
   }
@@ -555,8 +572,8 @@ const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
   }
   return linkDecoding<Quantity_.Quantity>()(
     Schema.Struct({
-      digits: Schema.Int.check(Schema.isBetween({ minimum: -1e12, maximum: 1e12 })),
-      scale: Schema.Int.check(Schema.isBetween({ minimum: -3, maximum: 6 })),
+      digits: Schema.Int.check(Schema.isBetween({ minimum: -bound, maximum: bound })),
+      scale: Schema.Int.check(Schema.isBetween({ minimum: short ? 0 : -3, maximum: short ? 2 : 6 })),
       first: Symbol,
       exponent: Exponent,
       second: Schema.optionalKey(Schema.Struct({ symbol: Symbol, exponent: Exponent }))
@@ -610,7 +627,8 @@ const fixedReviver = (id: string, schema: Schema.Top): SchemaRepresentation.Decl
   SchemaRepresentation.makeReviverDeclaration(
     id,
     Schema.Null,
-    ({ annotations }) => annotations === undefined ? schema : schema.annotate(annotations)
+    // A representation written elsewhere may carry none: no annotation then
+    ({ annotations }) => schema.annotate({ ...annotations })
   )
 
 /**
