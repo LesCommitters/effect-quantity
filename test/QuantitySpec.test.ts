@@ -15,7 +15,7 @@ import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 // vitest's own describe, for its options (concurrent, timeout)
-import { describe } from "vitest"
+import { afterAll, describe } from "vitest"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "quantity-spec")
 const json = (path: string): any => JSON.parse(readFileSync(join(root, path), "utf8"))
@@ -1173,6 +1173,42 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     }
   })
 
+  // QUANTITY_SPEC_PROFILE=<file>: each case timed, warm, then written per operation, slowest cases first
+  const profiling = process.env.QUANTITY_SPEC_PROFILE
+  const timings: Array<{ readonly key: string; readonly about: string; readonly ns: number }> = []
+  const profileCase = (c: any) => {
+    for (let i = 0; i < 3; i++) {
+      held = undefined
+      outcomeOf(c)
+    }
+    const runs = 10
+    const t0 = performance.now()
+    for (let i = 0; i < runs; i++) {
+      held = undefined
+      outcomeOf(c)
+    }
+    const key = `${c.op}${c.codec === undefined ? "" : ` ${c.codec}`}`
+    timings.push({ key, about: c.about, ns: (performance.now() - t0) / runs * 1e6 })
+  }
+  afterAll(() => {
+    if (profiling === undefined) return
+    const byKey = new Map<string, Array<(typeof timings)[number]>>()
+    for (const t of timings) byKey.set(t.key, [...(byKey.get(t.key) ?? []), t])
+    const rows = [...byKey].map(([key, ts]) => {
+      const sorted = ts.map((t) => t.ns).sort((x, y) => x - y)
+      const slowest = [...ts].sort((x, y) => y.ns - x.ns).slice(0, 3)
+      return {
+        key,
+        n: ts.length,
+        median: Math.round(sorted[sorted.length >> 1]),
+        max: Math.round(sorted[sorted.length - 1]),
+        total: Math.round(sorted.reduce((x, y) => x + y, 0)),
+        slowest: slowest.map((t) => `${Math.round(t.ns)} ${t.about}`)
+      }
+    }).sort((x, y) => y.total - x.total)
+    writeFileSync(profiling, JSON.stringify(rows, null, 1))
+  })
+
   it("agrees with every case but the triaged disagreements", () => {
     const lines = gunzipSync(readFileSync(join(root, "quantity-ts.jsonl.gz"))).toString("utf8").split("\n")
       .filter((l) => l !== "")
@@ -1183,6 +1219,7 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       const c = JSON.parse(line)
       held = undefined
       const got = outcomeOf(c)
+      if (profiling !== undefined) profileCase(c)
       answers.set(c.about, { group: c.group, got })
       reread(c, got)
       const accepted = [c.expect, ...declared.flatMap((l) => c.levels?.[l] === undefined ? [] : [c.levels[l]])]

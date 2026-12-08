@@ -565,6 +565,10 @@ class UnitImpl extends internal.Value {
   readonly hash: number
   inverse: UnitImpl | undefined = undefined
   products: Map<UnitImpl, UnitImpl> | undefined = undefined
+  // Its powers, each made once (raiseUnit)
+  powers: Map<number, UnitImpl> | undefined = undefined
+  // Its conversions to other units of its dimension, each reduced once (conversionOf)
+  conversions: Map<UnitImpl, Conversion> | undefined = undefined
   // Its text, written once: units are interned
   text: string | undefined = undefined
   constructor(dimension: Dimension.Dimension, scale: number, numerator: bigint, denominator: bigint) {
@@ -596,16 +600,72 @@ Object.defineProperty(UnitImpl.prototype, UnitTypeId, { value: variance })
 
 const bigZero = BigInt(0)
 const bigOne = BigInt(1)
-const bigTen = BigInt(10)
 const bigTwo = BigInt(2)
 const bigFive = BigInt(5)
 
-// `b` is positive at every call: a denominator or a factor's part
+// 10^k for k >= 0: the first powers from a table, the others as 5^k shifted by k bits, a third cheaper than 10^k
+// itself where k is large (V8 computes a power by repeated squaring either way)
+const tenTo = (k: number): bigint => {
+  if (k < tens.length) return tens[k]
+  const K = BigInt(k)
+  return (bigFive ** K) << K
+}
+const tens: ReadonlyArray<bigint> = Array.from({ length: 64 }, (_, k) => BigInt(10) ** BigInt(k))
+
+// `b` is positive at every call: a denominator or a factor's part. Lehmer's gcd (Knuth, TAOCP 4.5.2, Algorithm L)
+// while the operands are long: Euclid on their leading 48 bits, in doubles, as long as those quotients are the
+// operands' own, then the cofactors applied to the operands at once; one remainder of long integers per many
 const gcd = (a: bigint, b: bigint): bigint => {
-  if (a < 0) a = -a
-  while (b !== BigInt(0)) [a, b] = [b, a % b]
+  if (a < bigZero) a = -a
+  if (a < b) {
+    const t = a
+    a = b
+    b = t
+  }
+  while (b >= lehmerFrom) {
+    const k = BigInt(bitLength(a) - lehmerBits)
+    let x = Number(a >> k)
+    let y = Number(b >> k)
+    let p = 1
+    let q = 0
+    let r = 0
+    let s = 1
+    // x and y below 2^48, the cofactors at most 2^48: every sum and product here is exact in a double
+    while (y + r !== 0 && y + s !== 0) {
+      const quotient = Math.floor((x + p) / (y + r))
+      if (quotient !== Math.floor((x + q) / (y + s))) break
+      let t = p - quotient * r
+      p = r
+      r = t
+      t = q - quotient * s
+      q = s
+      s = t
+      t = x - quotient * y
+      x = y
+      y = t
+    }
+    if (q === 0) {
+      // No quotient agreed: one step of Euclid on the operands
+      const t = a % b
+      a = b
+      b = t
+    } else {
+      const t = BigInt(p) * a + BigInt(q) * b
+      b = BigInt(r) * a + BigInt(s) * b
+      a = t
+    }
+  }
+  while (b !== bigZero) {
+    const t = a % b
+    a = b
+    b = t
+  }
   return a
 }
+
+const lehmerBits = 48
+// Below 2^96 a remainder costs little: Euclid alone
+const lehmerFrom = BigInt(1) << BigInt(2 * lehmerBits)
 
 // A unit of a dimension and a factor `numerator / denominator × 10^scale`, positive: reduced, with the powers
 // of ten of both moved into the scale, so equal factors are equal fields
@@ -626,7 +686,8 @@ const uncheckedUnit = <D extends Exponents>(dimension: Dimension.Dimension<D>, s
 // physical scale, and a larger factor (`eV^999·eV^999·…`) would cost seconds to compute before any check
 const maximumFactorBits = 65_536
 
-// For n > 0: every call passes a factor's numerator or denominator, or a power of two of one
+// For n > 0: every call passes a factor's numerator or denominator, a power of two of one, or a gcd's operand. Up to
+// three bits over: the leading bits `gcd` takes are then at most 48
 const bitLength = (n: bigint): number => n.toString(16).length * 4
 
 // A lower bound on `floor(log2 n)` for `n >= 1`: `bitLength` counts whole hexadecimal digits, up to three bits over
@@ -670,6 +731,10 @@ const factoredUnit = <D extends Exponents>(
   numerator: bigint,
   denominator: bigint
 ): Unit<D> => {
+  if (numerator <= maxSafe && denominator <= maxSafe) {
+    const unit = smallFactoredUnit(dimension, scale, Number(numerator), Number(denominator))
+    if (unit !== undefined) return unit
+  }
   checkFactorBits(bitLength(numerator) + bitLength(denominator))
   {
     // One form per factor: reduced, the denominator coprime to 10 (its twos and fives moved to the numerator
@@ -691,7 +756,7 @@ const factoredUnit = <D extends Exponents>(
     let zeros = 0
     while (zeros < text.length - 1 && text.charCodeAt(text.length - 1 - zeros) === 48) zeros++
     if (zeros > 0) {
-      numerator /= bigTen ** BigInt(zeros)
+      numerator /= tenTo(zeros)
       scale += zeros
     }
   }
@@ -709,6 +774,58 @@ const factoredUnit = <D extends Exponents>(
   const cached = units?.get(key)
   if (cached !== undefined) return cached as any
   const self = new UnitImpl(dimension, scale, numerator, denominator)
+  if (units === undefined) units = slot[internal.unitsSlot] = new Map()
+  if (units.size < unitLimit) units.set(key, self)
+  return self as any
+}
+
+// `factoredUnit` for a factor of safe integers, in doubles: the same unit, the same checks, no long integer made
+// unless the unit is new; undefined when its numerator would grow past the safe integers (the long path then)
+const smallFactoredUnit = <D extends Exponents>(
+  dimension: Dimension.Dimension<D>,
+  scale: number,
+  numerator: number,
+  denominator: number
+): Unit<D> | undefined => {
+  let a = numerator
+  let b = denominator
+  while (b !== 0) {
+    const t = a % b
+    a = b
+    b = t
+  }
+  numerator /= a
+  denominator /= a
+  let twos = 0
+  while (denominator % 2 === 0) {
+    denominator /= 2
+    twos++
+  }
+  let fives = 0
+  while (denominator % 5 === 0) {
+    denominator /= 5
+    fives++
+  }
+  const k = Math.max(twos, fives)
+  if (k > 0) {
+    // Exact whenever the product is a safe integer: a larger one is refused here
+    numerator *= 2 ** (k - twos) * 5 ** (k - fives)
+    if (!Number.isSafeInteger(numerator)) return undefined
+    scale -= k
+  }
+  while (numerator % 10 === 0) {
+    numerator /= 10
+    scale++
+  }
+  if (numerator === 1 && denominator === 1) return uncheckedUnit(dimension, scale)
+  // Near the long path's bounds on the scale, it decides: a safe integer's 56 bits at most keep a smaller scale from them
+  if (Math.abs(scale) > maximumFactorBits / 4 - 128) return undefined
+  const key = `${scale}:${numerator}/${denominator}`
+  const slot = dimension as unknown as { [internal.unitsSlot]: Map<number | string, UnitImpl> | undefined }
+  let units = slot[internal.unitsSlot]
+  const cached = units?.get(key)
+  if (cached !== undefined) return cached as any
+  const self = new UnitImpl(dimension, scale, BigInt(numerator), BigInt(denominator))
   if (units === undefined) units = slot[internal.unitsSlot] = new Map()
   if (units.size < unitLimit) units.set(key, self)
   return self as any
@@ -854,8 +971,19 @@ export const powUnit: {
   return raiseUnit(self, n)
 })
 
-// A unit raised to an exponent read at runtime, already checked; `|| 0` turns -0 into 0
+// A unit raised to an exponent read at runtime, already checked: made once for each unit and exponent
 const raiseUnit = (self: Unit, n: number): Unit => {
+  const impl = self as UnitImpl
+  const cached = impl.powers?.get(n)
+  if (cached !== undefined) return cached
+  const raised = raisedUnit(impl, n) as UnitImpl
+  const powers = impl.powers ??= new Map()
+  if (powers.size < unitLimit) powers.set(n, raised)
+  return raised
+}
+
+// `|| 0` turns -0 into 0
+const raisedUnit = (self: Unit, n: number): Unit => {
   const impl = self as UnitImpl
   const k = BigInt(Math.abs(n))
   const [numerator, denominator] = n < 0 ? [impl.denominator, impl.numerator] : [impl.numerator, impl.denominator]
@@ -950,8 +1078,8 @@ export const formatUnit = (self: Unit): string => {
   }
   let p = impl.numerator
   let q = impl.denominator
-  if (self.scale >= 0) p *= bigTen ** BigInt(self.scale)
-  else q *= bigTen ** BigInt(-self.scale)
+  if (self.scale >= 0) p *= tenTo(self.scale)
+  else q *= tenTo(-self.scale)
   const g = gcd(p, q)
   return impl.text = `${dimension}×${p / g}/${q / g}`
 }
@@ -1542,8 +1670,8 @@ const definitionOf = (lexicon: Lexicon): { [dimension: string]: { [symbol: strin
 const factorText = (unit: Unit): string => {
   let p = unit.numerator
   let q = unit.denominator
-  if (unit.scale >= 0) p *= BigInt(10) ** BigInt(unit.scale)
-  else q *= BigInt(10) ** BigInt(-unit.scale)
+  if (unit.scale >= 0) p *= tenTo(unit.scale)
+  else q *= tenTo(-unit.scale)
   let a = p
   let b = q
   while (b !== BigInt(0)) [a, b] = [b, a % b]
@@ -2901,8 +3029,8 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
   const signed = /[-−–]/.test(sign) ? -numerator : numerator
   if (
     q.exponent >= 0
-      ? read * BigInt(10) ** BigInt(q.exponent) !== signed
-      : read !== signed * BigInt(10) ** BigInt(-q.exponent)
+      ? read * tenTo(q.exponent) !== signed
+      : read !== signed * tenTo(-q.exponent)
   ) {
     return invalid(`more digits after a fraction in ${JSON.stringify(input)}`)
   }
@@ -3376,7 +3504,7 @@ const shift = (d: Digits, k: number): Digits => {
     const r = d * powersOfTen[k]
     if (Number.isSafeInteger(r)) return r
   }
-  return demote(toBigInt(d) * BigInt(10) ** BigInt(k))
+  return demote(toBigInt(d) * tenTo(k))
 }
 
 const addDigits = (x: Digits, y: Digits): Digits => {
@@ -3484,10 +3612,7 @@ const gcdDigits = (x: Digits, y: Digits): Digits => {
     while (y !== 0) [x, y] = [y, x % y]
     return x
   }
-  let a = toBigInt(x)
-  let b = toBigInt(y)
-  while (b !== BigInt(0)) [a, b] = [b, a % b]
-  return demote(a)
+  return demote(gcd(toBigInt(x), toBigInt(y)))
 }
 
 let quotientDigits: Digits = 0
@@ -3495,15 +3620,30 @@ let quotientDigits: Digits = 0
 // The quotient `x / y × 10^exponent` in `unit` when it has no finite decimal: the reduced numerator as the amount, the
 // denominator in the unit's factor. Exact, and a value for every pair of amounts: equal values, equal quotients
 const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome<Quantity, "out-of-range"> => {
-  let n = toBigInt(x)
-  let d = toBigInt(y)
-  if (d < bigZero) {
-    n = -n
-    d = -d
+  let n: Digits
+  let d: bigint
+  if (typeof x === "number" && typeof y === "number") {
+    // Safe integers: reduced in doubles
+    let a = Math.abs(x)
+    let b = Math.abs(y)
+    while (b !== 0) {
+      const t = a % b
+      a = b
+      b = t
+    }
+    n = (y < 0 ? -x : x) / a
+    d = BigInt(Math.abs(y) / a)
+  } else {
+    let p = toBigInt(x)
+    let q = toBigInt(y)
+    if (q < bigZero) {
+      p = -p
+      q = -q
+    }
+    const g = gcd(p, q)
+    n = demote(p / g)
+    d = q / g
   }
-  const g = gcd(n, d)
-  n /= g
-  d /= g
   const u = unit as UnitImpl
   let factored: Unit
   try {
@@ -3512,7 +3652,7 @@ const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome
     // A factor past the bound: factoredUnit throws nothing else
     return "out-of-range"
   }
-  return unchecked(factored, demote(n), exponent)
+  return unchecked(factored, n, exponent)
 }
 
 // The exact decimal quotient `x / y`, as `quotientDigits × 10^-k` with `k` returned,
@@ -3743,45 +3883,77 @@ const convertDigits = (d: Digits, e: number, from: UnitImpl, to: UnitImpl): numb
     convertedDigits = d
     return exponent
   }
-  return scaleDigits(d, exponent, from.numerator * to.denominator, from.denominator * to.numerator)
+  return scaleDigits(d, exponent, conversionOf(from, to))
 }
 
-// `d × p / q × 10^e`, exactly: undefined when `q`, once reduced, has a prime factor other than 2 and 5 that
-// does not divide `d`
-const scaleDigits = (d: Digits, e: number, p: bigint, q: bigint): number | undefined => {
+// A conversion between two units, `p / q`, reduced once: `p` times the complement of `q`'s twos and fives to a power
+// of ten 10^k, and the rest of `q`, `r`, prime to 10; an amount converts exactly when `r` divides it times `p`. Doubles
+// beside the integers where they are safe
+interface Conversion {
+  readonly p: bigint
+  readonly r: bigint
+  readonly k: number
+  readonly pNumber: number | undefined
+  readonly rNumber: number | undefined
+}
+
+const conversionOf = (from: UnitImpl, to: UnitImpl): Conversion => {
+  const cached = from.conversions?.get(to)
+  if (cached !== undefined) return cached
+  let p = from.numerator * to.denominator
+  let q = from.denominator * to.numerator
   const g = gcd(p, q)
   p /= g
   q /= g
-  let x = toBigInt(d) * p
   let twos = 0
   let fives = 0
-  while (q % BigInt(2) === BigInt(0)) {
-    q /= BigInt(2)
+  while (q % bigTwo === bigZero) {
+    q /= bigTwo
     twos++
   }
-  while (q % BigInt(5) === BigInt(0)) {
-    q /= BigInt(5)
+  while (q % bigFive === bigZero) {
+    q /= bigFive
     fives++
-  }
-  if (q !== bigOne) {
-    if (x % q !== BigInt(0)) return undefined
-    x /= q
   }
   // Dividing by 2^twos × 5^fives is multiplying by its complement to 10^k, then shifting by k
   const k = Math.max(twos, fives)
-  if (k > 0) x *= BigInt(2) ** BigInt(k - twos) * BigInt(5) ** BigInt(k - fives)
+  if (k > 0) p *= bigTwo ** BigInt(k - twos) * bigFive ** BigInt(k - fives)
+  const conversion: Conversion = {
+    p,
+    r: q,
+    k,
+    pNumber: p <= maxSafe ? Number(p) : undefined,
+    rNumber: q <= maxSafe ? Number(q) : undefined
+  }
+  const conversions = from.conversions ??= new Map()
+  if (conversions.size < unitLimit) conversions.set(to, conversion)
+  return conversion
+}
+
+// `d × 10^e` converted by `c`, exactly: the digits go to `convertedDigits`, the exponent is returned; undefined when
+// `r` does not divide the amount times `p` (a minute in hours is 1/60)
+const scaleDigits = (d: Digits, e: number, c: Conversion): number | undefined => {
+  if (typeof d === "number" && c.pNumber !== undefined && c.rNumber !== undefined) {
+    // Exact while the product is a safe integer: a larger one takes the long path
+    const x = d * c.pNumber
+    if (Number.isSafeInteger(x)) {
+      if (x % c.rNumber !== 0) return undefined
+      convertedDigits = x / c.rNumber
+      return e - c.k
+    }
+  }
+  let x = toBigInt(d) * c.p
+  if (c.r !== bigOne) {
+    if (x % c.r !== bigZero) return undefined
+    x /= c.r
+  }
   convertedDigits = demote(x)
-  return e - k
+  return e - c.k
 }
 
 // Whether every amount in `from` has a finite decimal in `to`
 // Called by commonUnit, for two units not both powers of ten
-const convertsExactly = (from: UnitImpl, to: UnitImpl): boolean => {
-  let q = (from.denominator * to.numerator) / gcd(from.numerator * to.denominator, from.denominator * to.numerator)
-  while (q % BigInt(2) === BigInt(0)) q /= BigInt(2)
-  while (q % BigInt(5) === BigInt(0)) q /= BigInt(5)
-  return q === bigOne
-}
+const convertsExactly = (from: UnitImpl, to: UnitImpl): boolean => conversionOf(from, to).r === bigOne
 
 // The unit two quantities of one dimension are combined in: the first's when the other converts into it
 // exactly, else the other's, else one whose factor divides both factors, so both convert exactly
@@ -3789,8 +3961,8 @@ const commonUnit = (x: UnitImpl, y: UnitImpl): UnitImpl => {
   if (x === y || convertsExactly(y, x)) return x
   if (convertsExactly(x, y)) return y
   const scale = Math.min(x.scale, y.scale)
-  const nx = x.numerator * bigTen ** BigInt(x.scale - scale)
-  const ny = y.numerator * bigTen ** BigInt(y.scale - scale)
+  const nx = x.numerator * tenTo(x.scale - scale)
+  const ny = y.numerator * tenTo(y.scale - scale)
   const lcm = x.denominator / gcd(x.denominator, y.denominator) * y.denominator
   return factoredUnit(x.dimension, scale, gcd(nx, ny), lcm) as UnitImpl
 }
@@ -4123,8 +4295,8 @@ const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
   const e = self.exponent + from.scale - unit.scale
   let n = toBigInt(self.digits) * from.numerator * unit.denominator
   let d = from.denominator * unit.numerator
-  if (e >= 0) n *= bigTen ** BigInt(e)
-  else d *= bigTen ** BigInt(-e)
+  if (e >= 0) n *= tenTo(e)
+  else d *= tenTo(-e)
   const g = gcd(n, d)
   return `${n / g}/${d / g}`
 }
@@ -6234,8 +6406,8 @@ const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
     // no finite decimal: p/q, the power of ten folded into p or q and the fraction reduced
     let p = BigInt(digits)
     let q = d
-    if (e >= 0) p *= bigTen ** BigInt(e)
-    else q *= bigTen ** BigInt(-e)
+    if (e >= 0) p *= tenTo(e)
+    else q *= tenTo(-e)
     const h = gcd(p, q)
     return `${sign}${p / h}/${q / h}`
   }
