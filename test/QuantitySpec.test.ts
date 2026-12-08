@@ -16,13 +16,16 @@ import { gunzipSync } from "node:zlib"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 import {
   durationValue,
+  hostValue,
+  hostVocabulary,
   schemaArbitraries,
   schemaChecks,
   schemaCompare,
   schemaDimension,
   schemaRead,
   schemaValue,
-  schemaWrite
+  schemaWrite,
+  unsafeTwin
 } from "./utils/schemaAdapter.ts"
 // vitest's own describe, for its options (concurrent, timeout)
 import { afterAll, describe } from "vitest"
@@ -236,6 +239,7 @@ let held: Held | undefined
 const valueOf = (x: Quantity.Quantity) => {
   schemaValue(x)
   durationValue(x)
+  hostValue(x)
   const a = x.amount.value
   held = {
     sign: a < 0n ? -1 : 1,
@@ -395,19 +399,69 @@ const argOf = (a: any): Quantity.Quantity => {
   throw new Error(`a malformed argument ${JSON.stringify(a)}`)
 }
 
-// Points: temperatures on this module's scales, checked against the specification's point units
-const rankine = QuantityPoint.makeScale(
-  QuantitySI.fahrenheit.unit,
-  Quantity.make(BigDecimal.fromBigInt(0n), QuantitySI.fahrenheit.unit),
-  "°R",
-  { lowest: QuantitySI.kelvin.lowest }
+// Points: the specification's point units (spec/vocabulary/points.json), made as scales: the unit `factor` of the
+// dimension's base unit, the origin and the lowest point quantities of that base unit, exact (`p/q` held in units of
+// 1/q). This module's own scales place every point where the specification's do.
+const rationalIn = (text: string, base: Quantity.Unit): Quantity.Quantity => {
+  const [p, q = "1"] = text.split("/")
+  const of = Quantity.divideUnit(
+    base,
+    Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe(q), Quantity.one)) as Quantity.Unit
+  ) as Quantity.Unit
+  return Quantity.make(BigDecimal.fromStringUnsafe(p), of)
+}
+const scales = new Map<string, QuantityPoint.Scale<any>>(
+  Object.entries<any>(json("spec/vocabulary/points.json").points).map(([symbol, d]) => {
+    const base = Quantity.makeUnit(Dimension.parseUnsafe(d.dimension))
+    const unit = Quantity.defineUnit(rationalIn(d.factor, base)) as Quantity.Unit
+    return [
+      symbol,
+      QuantityPoint.makeScale(unit, rationalIn(d.origin, base), symbol, { lowest: rationalIn(d.lowest, base) })
+    ]
+  })
 )
-const scales = new Map<string, QuantityPoint.Scale<any>>([
-  ["°C", QuantitySI.celsius],
-  ["°F", QuantitySI.fahrenheit],
-  ["°R", rankine]
-])
-const pointJson = (p: QuantityPoint.Point) => ({ dimension: "K", point: true, value: exact(QuantityPoint.absolute(p)) })
+for (const [own, symbol] of [[QuantitySI.celsius, "°C"], [QuantitySI.fahrenheit, "°F"]] as const) {
+  for (const t of ["-459.67", "-40", "0", "32", "98.6", "212", "1000"]) {
+    const a = QuantityPoint.make(BigDecimal.fromStringUnsafe(t), own as any)
+    const b = QuantityPoint.make(BigDecimal.fromStringUnsafe(t), scales.get(symbol)!)
+    if (Quantity.isDefined(a) !== Quantity.isDefined(b)) throw new Error(`${t} ${symbol}: a point on one scale only`)
+    if (Quantity.isDefined(a) && !Quantity.equals(QuantityPoint.absolute(a), QuantityPoint.absolute(b as any))) {
+      throw new Error(`${t} ${symbol}: this module's scale places it otherwise`)
+    }
+  }
+}
+// A scale whose origin or lowest point is of another dimension than its unit's is no scale
+for (const options of [[Quantity.one, undefined], [undefined, Quantity.one]] as const) {
+  const kelvin = Quantity.makeUnit(Dimension.make("K"))
+  const zero = (u: Quantity.Unit) => Quantity.make(BigDecimal.fromBigInt(0n), u)
+  let refused = false
+  try {
+    QuantityPoint.makeScale(kelvin, zero(options[0] ?? kelvin) as any, "x", {
+      lowest: options[1] === undefined ? undefined : zero(options[1]) as any
+    })
+  } catch (e) {
+    refused = Quantity.isQuantityError(e)
+  }
+  if (!refused) throw new Error("a scale made with an origin or lowest point of another dimension")
+}
+// A point's coordinate on its scale: its amount there, exactly when its offset has a finite decimal in the scale's unit
+const pointAmount = (p: QuantityPoint.Point) => {
+  const a = QuantityPoint.amount(p)
+  const offset = Quantity.convert(
+    Quantity.subtract(QuantityPoint.absolute(p) as any, p.scale.origin as any) as any,
+    p.scale.unit as any
+  )
+  if (Quantity.isDefined(a) !== Quantity.isDefined(offset)) {
+    throw new Error("a point's amount where its offset has none")
+  }
+  if (Quantity.isDefined(a) && !BigDecimal.equals(a, (offset as Quantity.Quantity).amount)) {
+    throw new Error("a point's amount is not its offset's")
+  }
+}
+const pointJson = (p: QuantityPoint.Point) => {
+  pointAmount(p)
+  return { dimension: "K", point: true, value: exact(QuantityPoint.absolute(p)) }
+}
 const pointSymbol = (t: unknown) => typeof t === "string" ? scales.get(t.split(" ").at(-1)!) : undefined
 type Term = { readonly point: QuantityPoint.Point } | { readonly quantity: Quantity.Quantity }
 const termOf = (a: any): Term => {
@@ -434,6 +488,7 @@ const termOf = (a: any): Term => {
       throw new Error(`QuantityPoint.parse and make differ on ${a}`)
     }
     if (!Quantity.isDefined(p)) throw new Early(p)
+    pointAmount(p)
     return { point: p }
   }
   // a quantity's text is no point: no scale is written
@@ -613,7 +668,10 @@ const operateOnDimensions = (c: any): unknown => {
       return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
     case "declare": {
       const made = Quantity.makeVocabulary(definitionOf(c.args[0]))
-      if (Result.isSuccess(made)) declaredVocabularies.set(c.about, made.success)
+      if (Result.isSuccess(made)) {
+        declaredVocabularies.set(c.about, made.success)
+        hostVocabulary(made.success)
+      }
       return Result.isFailure(made) ? "malformed" : vocabularyOf(made.success, symbolsOf(c.args))
     }
     case "merge": {
@@ -782,6 +840,21 @@ const readOf = (c: any): unknown => {
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   const r = Quantity.decode(c.args[0], codec as any)
   schemaRead(codec, c.args[0], r as any)
+  unsafeTwin(
+    r,
+    () => Quantity.decodeUnsafe(c.args[0], codec as any),
+    (x, y) => Quantity.equals(x as any, y as any),
+    `decode ${c.args[0]}`
+  )
+  const unitText = c.args[0].split(" ").slice(1).join(" ")
+  if (unitText !== "") {
+    unsafeTwin(
+      Quantity.parseUnit(unitText, codec as any),
+      () => Quantity.parseUnitUnsafe(unitText, codec as any),
+      Quantity.UnitEquivalence,
+      `unit ${unitText}`
+    )
+  }
   return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
 }
 
