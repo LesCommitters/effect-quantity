@@ -63,6 +63,7 @@ for (const f of readdirSync(join(root, "spec", "vocabulary"))) {
 const readingOf = (read: unknown) =>
   read === "strict" ? Quantity.readings.strict : read === "lenient" || read === undefined ? undefined : read
 const codecs = new Map<string, Quantity.Codec>()
+const codecOptions = new Map<string, any>()
 // the codecs vendored from units-golden and the specification's own, one rule each: a name is in one file only
 const codecEntries = [
   ...Object.entries<any>(json("spec/codecs.json")),
@@ -77,6 +78,7 @@ for (const [name, entry] of codecEntries) {
     throw new Error(`codec ${name}: the specification says ${entry.valid === false ? "invalid" : "valid"}`)
   }
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
+  codecOptions.set(name, entry.options)
 }
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
 const plainOptions = json("spec/codecs.json").plain.options
@@ -697,8 +699,34 @@ const readOf = (c: any): unknown => {
   return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
 }
 
+// A case of op encode: the quantity read by the plain codec, written by the case's codec; refused, the reason the
+// library names (TW20, TW25)
+const encodeOf = (c: any): unknown => {
+  const codec = codecs.get(c.codec)
+  if (codec === undefined) throw new Error(`no codec ${c.codec}`)
+  const q = Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
+  const r = Quantity.encode(q as any, codec as any)
+  if (Result.isFailure(r)) return r.failure.reason ?? "unnamed"
+  // encodings-reread (TW21): read back by the codec, the value itself where no precision rounds, written the same
+  encodings.support++
+  const back = Quantity.decode(r.success, codec as any)
+  const exact = codecOptions.get(c.codec)?.precision === undefined
+  if (Result.isFailure(back)) encodings.violations.push(`${c.about}: ${r.success} not read back`)
+  else if (exact && !Quantity.equals(back.success as any, q as any)) {
+    encodings.violations.push(`${c.about}: ${r.success} reads another value`)
+  } else {
+    const again = Quantity.encode(back.success as any, codec as any)
+    if (!Result.isSuccess(again) || again.success !== r.success) {
+      encodings.violations.push(`${c.about}: ${r.success} written again differs`)
+    }
+  }
+  return { text: r.success }
+}
+const encodings = { support: 0, violations: [] as Array<string> }
+
 const operate = (c: any): unknown => {
   if (c.op === "read") return readOf(c)
+  if (c.op === "encode") return encodeOf(c)
   if (c.op === "write") return writeOf(c)
   if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
@@ -1171,12 +1199,17 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       "profile-levels": "a property of the profile, quantity-ts, checked by the specification's generator",
       "unsupported-first": "a property of the suite's outcomes, which the library's answers equal exactly",
       "readings-named":
-        "each read case's outcome, the library's value or QuantityError.reason, equal to the specification's exactly"
+        "each read case's outcome, the library's value or QuantityError.reason, equal to the specification's exactly",
+      "encodings-reread":
+        "below: each text an encode case writes, read back by its codec to the value and written again the same"
     }
     deepStrictEqual(Object.keys(json("spec/properties.json").properties).sort(), Object.keys(held).sort())
     // texts-reread: what the library writes, it reads back to the same value
     deepStrictEqual(rereads.violations, [])
     assertTrue(rereads.support > 500, `${rereads.support} texts read back`)
+    // encodings-reread: what a codec writes, it reads back and writes again the same
+    deepStrictEqual(encodings.violations, [])
+    assertTrue(encodings.support > 1000, `${encodings.support} encodings read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason
     assertTrue(answers.size > 0)
     const differ: Array<string> = []

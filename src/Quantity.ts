@@ -434,7 +434,7 @@ export interface Quantity<out D extends Exponents = Exponents> extends Pipeable,
 export class QuantityError extends Data.TaggedError("QuantityError")<{
   readonly message: string
   readonly input?: string
-  readonly reason?: ReadingReason
+  readonly reason?: ReadingReason | WritingReason
 }> {
   readonly [QuantityErrorTypeId]: typeof QuantityErrorTypeId = QuantityErrorTypeId
 }
@@ -490,6 +490,19 @@ export type ReadingReason =
   | "excessDecimals"
 
 /**
+ * Why a quantity is not written by a codec (quantity-spec TW20, TW25):
+ * `"non-terminating"` when its amount has no finite decimal in the unit
+ * written and the codec neither rounds nor writes fractions; `"out-of-range"`
+ * when the text would be longer than the codec reads, or holds an exponent
+ * past what it reads.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export type WritingReason = "non-terminating" | "out-of-range"
+
+/**
  * Checks whether a value is a `QuantityError`.
  *
  * @stability unstable
@@ -498,7 +511,7 @@ export type ReadingReason =
  */
 export const isQuantityError = (u: unknown): u is QuantityError => hasProperty(u, QuantityErrorTypeId)
 
-const invalid = (message: string, reason?: ReadingReason): never => {
+const invalid = (message: string, reason?: ReadingReason | WritingReason): never => {
   throw new QuantityError(reason === undefined ? { message } : { message, reason })
 }
 
@@ -3075,7 +3088,7 @@ const readingFlags = [
 ] as const
 
 // Refusals of a text whose form the codec reads: nothing another reading would change
-const textReasons: ReadonlySet<ReadingReason | undefined> = new Set<ReadingReason | undefined>([
+const textReasons: ReadonlySet<string | undefined> = new Set<ReadingReason | undefined>([
   "range",
   "ambiguous",
   "zeroDenominator",
@@ -3103,19 +3116,24 @@ const readsWith = (lexicon: Lexicon, input: string, flags: ReadonlyArray<string>
     readAmount(wider, input)
     return true
   } catch (error) {
-    const reason = (error as QuantityError).reason
-    return textReasons.has(reason) ? true : reason ?? "syntax"
+    // readAmount is a reader: it names reading reasons only (writing reasons come from the writers alone)
+    const reason = (error as QuantityError).reason as ReadingReason | undefined
+    return isTextReason(reason) ? true : reason ?? "syntax"
   }
 }
 
 // Why a text is refused (quantity-spec TR25): the reason of the text itself; else the first reading option, in
 // order, of the smallest set of them that would read its form; else unknownSymbol, noAmount (a unit alone), syntax
-const readingReason = (lexicon: Lexicon, input: string, reason: ReadingReason | undefined): ReadingReason => {
+// A reason of the text itself, not of the codec's readings (a writing reason is never one)
+const isTextReason = (reason: QuantityError["reason"]): reason is ReadingReason =>
+  reason !== undefined && textReasons.has(reason)
+
+const readingReason = (lexicon: Lexicon, input: string, reason: QuantityError["reason"]): ReadingReason => {
   const notation = lexicon.notation
   const read = notation.read
   if (input.length > read.maximumLength) return "range"
   if (otherDigits.test(input)) return "digits"
-  if (reason !== undefined && textReasons.has(reason)) return reason
+  if (isTextReason(reason)) return reason
   // What the codec reads by its notation, whatever its reading: what it writes
   const own = (flag: string) =>
     (read as Record<string, unknown>)[flag] === true ||
@@ -6253,7 +6271,8 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
     return text.length > maximum
       ? Result.fail(
         new QuantityError({
-          message: `the text is ${text.length} characters long, more than the ${maximum} the codec reads`
+          message: `the text is ${text.length} characters long, more than the ${maximum} the codec reads`,
+          reason: "out-of-range"
         })
       )
       : Result.succeed(text)
@@ -6397,6 +6416,11 @@ const plainestPair = (
 // The unit to write `unit` in and its token: its own, else a power, product or quotient of symbols, else the base
 // unit's, else the dimension's normal form
 const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | undefined] => {
+  // The unit one is not written (SI Brochure 5.4.7): a number of dimension one is written alone, never by a special
+  // name for one (`rad`, `sr` say which quantity is meant, which a number does not), where the codec reads it so
+  if (coherent(unit) && Dimension.isDimensionless(unit.dimension) && lexicon.notation.read.unitless) {
+    return [unit, undefined]
+  }
   // Only what the codec's own reader takes: a unit within its power-of-ten bound, an amount alone if it reads one
   const maximum = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
   if (Math.abs(unit.scale) <= maximum) {
@@ -6415,7 +6439,7 @@ const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | und
   // within the reader's bound
   for (const [name, exponent] of base.dimension.exponents) {
     if (Math.abs(exponent) > maximumUnitExponent) {
-      return invalid(`the unit ${formatUnit(unit)} has an exponent past what the codec reads`)
+      return invalid(`the unit ${formatUnit(unit)} has an exponent past what the codec reads`, "out-of-range")
     }
     const named = lexicon.tokens.get(name)
     if (
@@ -6615,7 +6639,8 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
         return invalid(
           `${format(self)} has no finite decimal in ${
             formatUnit(target)
-          }: give a precision to round it, or write fractions`
+          }: give a precision to round it, or write fractions`,
+          "non-terminating"
         )
       }
     }

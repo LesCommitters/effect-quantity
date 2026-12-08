@@ -62,6 +62,9 @@
     },
     "readings-named": {
       "statement": "∀ c whose op is read, with text t and codec k: expect(c) is a value or a reason of TR25, and expect(c) = read_k(t), the oracle's reading of text.md 5.1 with every parse kept. A refused text names the reading it needs (the first flag in TR order of the parses missing the fewest) or a structural reason (D66), never an unnamed refusal."
+    },
+    "encodings-reread": {
+      "statement": "∀ c whose op is encode, with quantity q and codec k: expect(c) is a text t or a writer's reason (non-terminating, out-of-range); read_k(t) is a value, = value(q) where k has no precision, and encode_k(t read by k) = t. What a codec writes it reads back, and writes again the same: a fixed point (text.md TW21)."
     }
   }
 }

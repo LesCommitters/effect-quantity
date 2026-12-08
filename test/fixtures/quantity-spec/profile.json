@@ -21,6 +21,7 @@
     "sumAll",
     "roundTrip",
     "read",
+    "encode",
     "dimension",
     "exponent",
     "scale",
