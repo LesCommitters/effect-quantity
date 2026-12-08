@@ -4,7 +4,7 @@
 // quantities are the comparisons; `DimensionFromString` reads what `Dimension.parse` reads; generated values keep
 // what their annotations promise.
 import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
-import { Arbitrary, BigDecimal, Duration, Effect, Equal, Result, Schema, SchemaRepresentation } from "effect"
+import { Arbitrary, BigDecimal, Duration, Effect, Equal, Hash, Result, Schema, SchemaRepresentation } from "effect"
 import { inspect } from "node:util"
 
 export const schemaChecks = { support: 0, violations: [] as Array<string> }
@@ -152,6 +152,97 @@ export const hostValue = (q: Quantity.Quantity): void => {
     () => `${text}: its unit or dimension equal to another kind of value`
   )
   check(q.pipe((x) => x) === q && d.pipe((x) => x) === d, () => `${text}: piped otherwise`)
+  // equal only to its own kind, called as the host calls it (Equal.equals compares hashes first); ordered as itself
+  check(
+    !(d as any)[Equal.symbol](u) && !(u as any)[Equal.symbol](d) && !(q as any)[Equal.symbol](u) &&
+      (d as any)[Equal.symbol](Dimension.parseUnsafe(Dimension.format(d))) &&
+      Dimension.Order(d, Dimension.parseUnsafe(Dimension.format(d))) === 0,
+    () => `${text}: equal to another kind, or not ordered as itself`
+  )
+  // a schema's formatter writes its value's text
+  check(
+    quantityFormatter(q) === text && dimensionFormatter(d) === Dimension.format(d),
+    () => `${text}: formatted otherwise by its schema`
+  )
+}
+const quantityFormatter = Schema.toFormatter(QuantitySchema.Quantity)
+const dimensionFormatter = Schema.toFormatter(QuantitySchema.Dimension)
+
+/**
+ * Reading and writing do not depend on how much was read before: past what any cache keeps (a thousand texts and
+ * more), each of 1200 distinct units reads as its dimension, each dimension's text as itself, and each value written
+ * in the most compact unit reads back as itself
+ */
+const volume = (plain: Quantity.Codec): void => {
+  const compact = Result.getOrThrow(Quantity.makeCodec(plain as any, { unit: "compact" } as any)) as any
+  const compactRounded = Result.getOrThrow(
+    Quantity.makeCodec(plain as any, { unit: "compact", precision: { scale: 2, mode: "half-even" } } as any)
+  ) as any
+  for (let m = 1; m <= 40; m++) {
+    for (let s = -15; s <= 15; s++) {
+      if (s === 0) continue
+      const power = (name: string, n: number) => n === 1 ? name : `${name}^${n}`
+      const text = `${power("m", m)}·${power("s", s)}`
+      const d = Dimension.parse(text)
+      check(Result.isSuccess(d) && Dimension.format(d.success) === text, () => `${text} not read as itself`)
+      const q = Quantity.decode(`${m % 2 === 0 ? "0.5" : "1"} ${text}`, plain as any)
+      check(
+        Result.isSuccess(q) && Result.isSuccess(d) && Dimension.equals((q.success as any).unit.dimension, d.success),
+        () => `${text} not read`
+      )
+      if (!Result.isSuccess(q)) continue
+      for (const codec of [compact, compactRounded]) {
+        const w = Quantity.encode(q.success as any, codec)
+        const back = Result.isSuccess(w) ? Quantity.decode(w.success, plain as any) : undefined
+        check(
+          back !== undefined && Result.isSuccess(back) && Quantity.equals(back.success as any, q.success as any),
+          () => `1 ${text} not written compactly`
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Dimensions whose hashes collide stay distinct, each read as itself every time: `qdgldg` and `a·qcge^2` hash alike
+ * (found by search; the check fails first if the hash changes and they no longer collide)
+ */
+const collidingDimensions = (): void => {
+  const [x, y] = ["qdgldg", "a·qcge^2"].map((t) => Dimension.parseUnsafe(t))
+  check(Hash.hash(x) === Hash.hash(y), () => "qdgldg and a·qcge^2 no longer collide: search for another pair")
+  check(
+    !Dimension.equals(x, y) && !Equal.equals(x, y) && Dimension.format(x) === "qdgldg" &&
+      Dimension.format(y) === "a·qcge^2" && Dimension.parseUnsafe("a·qcge^2") === y &&
+      Dimension.parseUnsafe("qdgldg") === x,
+    () => "two dimensions whose hashes collide taken for one another"
+  )
+}
+
+/**
+ * Untyped callers: a plain object passed as a vocabulary is refused with a QuantityError; a host's own error in a
+ * definition (a getter that throws) is the host's, and propagates as it is
+ */
+export const hostMisuse = (q: Quantity.Quantity): void => {
+  let refused = false
+  try {
+    Quantity.encode(q as any, {} as any)
+  } catch (e) {
+    refused = Quantity.isQuantityError(e)
+  }
+  check(refused, () => "a plain object written with as a vocabulary")
+  const host = new Error("the host's own")
+  let propagated: unknown
+  try {
+    Quantity.makeVocabulary(Object.defineProperty({}, "m", {
+      enumerable: true,
+      get() {
+        throw host
+      }
+    }) as any)
+  } catch (e) {
+    propagated = e
+  }
+  check(propagated === host, () => `a host's error in a definition: ${String(propagated)}`)
 }
 
 /**
@@ -321,6 +412,9 @@ const sample = <A>(schema: Schema.Top, count: number): ReadonlyArray<A> =>
  * representations
  */
 export const schemaArbitraries = (codecs: ReadonlyMap<string, Quantity.Codec>, plain: Quantity.Codec): void => {
+  hostMisuse(Quantity.decodeUnsafe("1 m", plain as any) as any)
+  collidingDimensions()
+  volume(plain)
   for (const [name, codec] of codecs) {
     let drawn: ReadonlyArray<Quantity.Quantity> = []
     try {

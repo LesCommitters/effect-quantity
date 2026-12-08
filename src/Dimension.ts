@@ -614,7 +614,8 @@ export const Order: order.Order<Dimension> = order.make((self, that) => {
     if (name !== thatName) return name < thatName ? -1 : 1
     if (e !== thatE) return e < thatE ? -1 : 1
   }
-  return xs.length === ys.length ? 0 : xs.length < ys.length ? -1 : 1
+  // equal up to the shorter: the shorter first
+  return Math.sign(xs.length - ys.length) as -1 | 0 | 1
 })
 
 /**
@@ -744,10 +745,8 @@ const parseAndCache = (input: string): Result.Result<Dimension, DimensionError> 
   const result = Result.mapError(
     Result.try({
       try: () => parseOrThrow(input),
-      catch: (error) => {
-        if (!isDimensionError(error)) throw error
-        return error
-      }
+      // parseOrThrow throws only what `invalid` throws: a DimensionError
+      catch: (error) => error as DimensionError
     }),
     (error) => new DimensionError({ message: `Invalid Dimension ${JSON.stringify(input)}: ${error.message}`, input })
   )

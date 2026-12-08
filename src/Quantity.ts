@@ -3283,12 +3283,9 @@ const readingReason = (lexicon: Lexicon, input: string, reason: QuantityError["r
   const missing = readingFlags.filter((flag) => !own(flag))
   const all = readsWith(lexicon, input, missing)
   if (all !== true) {
-    if (all === "unknownSymbol" || all === "syntax") {
-      const trimmed = input.trim()
-      const alone = attempt(() => readUnit(lexicon, trimmed))
-      if (Result.isSuccess(alone)) return "noAmount"
-    }
-    return all
+    // A unit alone fails to read as a quantity for its syntax, or its symbol, whatever the options: no amount
+    const alone = attempt(() => readUnit(lexicon, input.trim()))
+    return Result.isSuccess(alone) ? "noAmount" : all
   }
   // Sets of options by size, each in order: the first that reads names the option
   const search = (from: number, size: number, chosen: Array<string>): string | undefined => {
@@ -6784,8 +6781,9 @@ const chosenToken = (
   if (!Object.hasOwn(choice, key)) return undefined
   const token = choice[key]
   if (typeof token !== "string") return undefined
-  const named = namedUnit(lexicon, token)
-  return named !== undefined && (named === unit || UnitEquivalence(named, unit)) ? token : undefined
+  // the unit written is the one chosen, and a symbol chosen is the very unit `namedUnit` gives (preferredUnit): the
+  // same object, or the symbol is not the one written
+  return namedUnit(lexicon, token) === unit ? token : undefined
 }
 
 // A writer assembled once per codec from the pieces its options need

@@ -94,8 +94,13 @@ const optionsOfEntry = (entry: any): any => {
   return read === undefined ? writing : { ...writing, read }
 }
 // A codec made from its options; a pair made as the library pairs them: an encoder and a decoder of one vocabulary
-const makeOf = (v: any, entry: any): Result.Result<unknown, Quantity.QuantityError> => {
-  const options = optionsOfEntry(entry)
+const makeOf = (
+  v: any,
+  entry: any,
+  how: (options: any) => any = (o) => o,
+  decoding: any = v
+): Result.Result<unknown, Quantity.QuantityError> => {
+  const options = how(optionsOfEntry(entry))
   if (entry.pair === undefined) return Quantity.makeCodec(v, { ...options, read: readingOf(options.read) })
   try {
     const { read, ...writing } = options
@@ -103,7 +108,7 @@ const makeOf = (v: any, entry: any): Result.Result<unknown, Quantity.QuantityErr
     return Result.succeed(
       Quantity.codec(
         Quantity.encoder(v, writing) as any,
-        Quantity.decoder(v, { ...marks, read: readingOf(read) } as any) as any
+        Quantity.decoder(decoding, { ...marks, read: readingOf(read) } as any) as any
       )
     )
   } catch (e) {
@@ -124,12 +129,120 @@ for (const [name, entry] of codecEntries) {
 // written by all three, to the same text or reason
 const compiledTwins = new Map<string, Quantity.Codec>()
 const installedTwins = new Map<string, Quantity.Codec>()
+// Three more twins write every encode case alike: a codec derived from the plain one with the same options; a pair
+// whose decoder is of the same vocabulary declared again (its units equal, not the same objects); and a codec choosing
+// each unit it names per dimension by a chooser that names that symbol
+const derivedTwins = new Map<string, Quantity.Codec>()
+const redeclaredTwins = new Map<string, Quantity.Codec>()
+const chosenTwins = new Map<string, Quantity.Codec>()
+const vocabularyAgain = Result.getOrThrow(Quantity.makeVocabulary(definition as Quantity.VocabularyDefinition)) as any
+const plainBase = Result.getOrThrow(Quantity.makeCodec(vocabulary, {})) as Quantity.Codec
+const choosing = (options: any) =>
+  typeof options.unit === "object"
+    ? { ...options, unit: Object.fromEntries(Object.entries(options.unit).map(([k, s]) => [k, () => s])) }
+    : options
 for (const [name, entry] of codecEntries) {
   if (entry.valid === false) continue
   const twin = Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
   QuantityCompiler.compile(twin)
   compiledTwins.set(name, twin)
   installedTwins.set(name, Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)
+  const options = optionsOfEntry(entry)
+  derivedTwins.set(
+    name,
+    entry.pair === undefined
+      ? Quantity.codec(plainBase as any, { ...options, read: readingOf(options.read) } as any) as any
+      : Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
+  )
+  redeclaredTwins.set(name, Result.getOrThrow(makeOf(vocabulary, entry, undefined, vocabularyAgain)) as Quantity.Codec)
+  // compiled or not: a codec choosing by functions is written by the interpreter
+  const chosen = Result.getOrThrow(makeOf(vocabulary, entry, choosing)) as Quantity.Codec
+  QuantityCompiler.compile(chosen)
+  chosenTwins.set(name, chosen)
+}
+// A pair writes only a symbol its decoder reads as the very unit: one the decoder reads as another unit, or lacks, is
+// not written, even where the encoder prefers it; what it writes reads back as the value
+{
+  const lengths = definition.m!
+  const without = Object.fromEntries(Object.entries(lengths).filter(([s]) => s !== "km"))
+  for (
+    const [what, m, q] of [
+      ["reads km as another unit", { ...lengths, km: "1001" }, Quantity.decodeUnsafe("1 km", plainBase as any)],
+      ["lacks km", without, Quantity.decodeUnsafe("1 km", plainBase as any)],
+      ["lacks km, the value in metres", without, Quantity.decodeUnsafe("1000 m", plainBase as any)]
+    ] as const
+  ) {
+    const other = Result.getOrThrow(Quantity.makeVocabulary({ ...definition, m } as any)) as any
+    const pair = Quantity.codec(
+      Quantity.encoder(vocabulary, { unit: { m: "km" } } as any) as any,
+      Quantity.decoder(other, {}) as any
+    )
+    const w = Result.getOrThrow(Quantity.encode(q as any, pair as any)) as string
+    const back = Quantity.decode(w, pair as any)
+    if (w.endsWith(" km") || !Result.isSuccess(back) || !Quantity.equals(back.success as any, q as any)) {
+      throw new Error(`a pair whose decoder ${what} writes ${w}`)
+    }
+  }
+}
+// A codec writes only what it reads: a vocabulary of metres alone writes no time
+{
+  const metres = Result.getOrThrow(Quantity.makeCodec(Result.getOrThrow(Quantity.makeVocabulary({ m: {} })) as any, {}))
+  const w = Quantity.encode(Quantity.decodeUnsafe("1 s", plainBase as any) as any, metres as any)
+  if (Result.isSuccess(w)) throw new Error(`a vocabulary of metres alone writes ${w.success}`)
+}
+// A chooser may name any symbol of the unit, an alias too: each written as named, in turn on one codec
+{
+  const aliases = Object.entries(definition).flatMap(([dimension, units]) => {
+    const byFactor = new Map<string, Array<string>>()
+    for (const [s, f] of Object.entries(units)) byFactor.set(String(f), [...(byFactor.get(String(f)) ?? []), s])
+    return [...byFactor.values()].filter((ss) => ss.length > 1).map((ss) => [dimension, ss] as const)
+  })
+  if (aliases.length === 0) throw new Error("no symbol of the vocabulary has an alias")
+  const [dimension, [first, second]] = aliases[0]!
+  const key = Dimension.format(Dimension.parseUnsafe(dimension))
+  let turn = 0
+  const alternating = Result.getOrThrow(
+    Quantity.makeCodec(vocabulary, { unit: { [key]: () => (turn++ % 2 === 0 ? first : second) } } as any)
+  ) as any
+  const q = Quantity.decodeUnsafe(`1 ${first}`, plainBase as any)
+  const texts = [0, 1, 2].map(() => Result.getOrThrow(Quantity.encode(q as any, alternating)))
+  if (texts.join("|") !== `1 ${first}|1 ${second}|1 ${first}`) {
+    throw new Error(`a chooser naming ${first} and ${second} in turn wrote ${texts.join(", ")}`)
+  }
+}
+// A chooser that misbehaves is refused when it chooses, with a QuantityError, never written with: one that throws,
+// names no string, names no symbol of the vocabulary, or names a unit of another dimension
+const misChosen = new Set<string>()
+const misbehaving = (q: Quantity.Quantity, about: string) => {
+  const key = Dimension.format(q.unit.dimension)
+  if (misChosen.has(key)) return
+  misChosen.add(key)
+  const other = key === "s" ? "m" : "s"
+  for (
+    const [what, chooser] of [
+      ["throws", () => {
+        throw new Error("a chooser's own")
+      }],
+      ["throws a string", () => {
+        throw "a chooser's own"
+      }],
+      ["names a number", () => 42],
+      ["names no symbol", () => "no-such-unit"],
+      ["names another dimension", () => other]
+    ] as const
+  ) {
+    let refused = false
+    try {
+      const w = Quantity.encode(
+        q as any,
+        Result.getOrThrow(Quantity.makeCodec(vocabulary, { unit: { [key]: chooser } } as any)) as any
+      )
+      refused = Result.isFailure(w)
+    } catch (e) {
+      refused = Quantity.isQuantityError(e)
+    }
+    if (!refused) compilations.violations.push(`${about}: a chooser that ${what} written with`)
+  }
 }
 {
   const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
@@ -486,6 +599,13 @@ const termOf = (a: any): Term => {
       (Result.isSuccess(parsed) && !Equal.equals(parsed.success, p))
     ) {
       throw new Error(`QuantityPoint.parse and make differ on ${a}`)
+    }
+    // a coordinate is digits or p/q with q not zero: any other refused, whatever the scale
+    const symbol = (a as string).split(" ").at(-1)
+    for (const coordinate of ["x", "1/0", "1/0.0"]) {
+      if (Result.isSuccess(QuantityPoint.parse(`${coordinate} ${symbol}`, scales.values()))) {
+        throw new Error(`QuantityPoint.parse reads the coordinate ${coordinate}`)
+      }
     }
     if (!Quantity.isDefined(p)) throw new Early(p)
     pointAmount(p)
@@ -891,12 +1011,25 @@ const mergeCodecsOf = (c: any, a: Quantity.Vocabulary<any>, b: Quantity.Vocabula
 const encodeOf = (c: any): unknown => {
   const codec = codecs.get(c.codec)
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
-  const q = Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
+  // a quantity's text read by the plain codec, or an operation's outcome held in its base unit (quantity-spec D72)
+  const q = typeof c.args[0] === "string"
+    ? Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
+    : Quantity.convert(argOf(c.args[0]) as any, Quantity.makeUnit(argOf(c.args[0]).unit.dimension) as any)
+  if (!Quantity.isDefined(q)) throw new Error(`${c.about}: no value to write`)
   const r = Quantity.encode(q as any, codec as any)
   schemaWrite(codec, q as any, r)
   const outcome = (w: Result.Result<string, Quantity.QuantityError>) =>
     Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
-  for (const [how, twins] of [["compiled", compiledTwins], ["installed", installedTwins]] as const) {
+  misbehaving(q as any, c.about)
+  for (
+    const [how, twins] of [
+      ["compiled", compiledTwins],
+      ["installed", installedTwins],
+      ["derived", derivedTwins],
+      ["redeclared", redeclaredTwins],
+      ["chosen", chosenTwins]
+    ] as const
+  ) {
     compilations.support++
     const twin = outcome(Quantity.encode(q as any, twins.get(c.codec)! as any))
     if (twin !== outcome(r)) compilations.violations.push(`${c.about} ${how}: ${twin}, interpreted ${outcome(r)}`)

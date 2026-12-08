@@ -17,7 +17,7 @@ export default defineConfig({
       reportsDirectory: "reports/coverage-spec",
       // against quantity-spec 0.8.0 in progress: operations (sign to sumByDimension), dimensions, units, dimension checks, views,
       // limit values (D58), canonical text (D59), compiled writers, the Schema adapter, durations, points and host protocols held to every case (2026-12-08)
-      thresholds: { statements: 98, branches: 98, functions: 99, lines: 98 }
+      thresholds: { statements: 99, branches: 99, functions: 100, lines: 99 }
     }
   }
 })
