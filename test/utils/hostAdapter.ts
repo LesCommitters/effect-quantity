@@ -2,14 +2,13 @@
 import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Result, Schema } from "effect"
 import { inspect } from "node:util"
-import { adapting, check } from "./checks.ts"
+import { check } from "./checks.ts"
 
 /**
  * A value as the host shows it: printed, serialised and inspected as its text; its unit and dimension too, each equal
  * only to its own kind; piped through a function, that function's result
  */
 export const hostValue = (q: Quantity.Quantity): void => {
-  if (!adapting) return
   // Long values print as the short ones do: their texts, a thousand digits and more, are not written again here
   const a = BigDecimal.normalize(q.amount)
   if (Math.abs(a.scale - q.unit.scale) > 1000 || a.value.toString(16).length > 800) return
@@ -63,7 +62,6 @@ const dimensionFormatter = Schema.toFormatter(QuantitySchema.Dimension)
  * as the unit serialised with it, and every unit it reads named (a symbol read in two spellings is named once)
  */
 export const hostVocabulary = (v: Quantity.Vocabulary<any>): void => {
-  if (!adapting) return
   const reads = v.units as Record<string, Quantity.Unit>
   const shown = (JSON.parse(JSON.stringify(v)) as { units: Record<string, string> }).units
   const named = Object.keys(shown)
@@ -82,7 +80,6 @@ export const unsafeTwin = <A>(
   same: (x: A, y: A) => boolean,
   what: string
 ) => {
-  if (!adapting) return
   let got: A | undefined
   let thrown = false
   try {

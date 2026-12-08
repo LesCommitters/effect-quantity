@@ -31,7 +31,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
-import { adapting, runnerChecks } from "./utils/checks.ts"
+import { runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
@@ -171,7 +171,7 @@ const compiled = (codec: Quantity.Codec) => {
   return codec
 }
 type Entry = (typeof codecEntries)[number][1]
-const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.Codec]> = !adapting ? [] : [
+const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.Codec]> = [
   // compiled at runtime (QuantityCompiler.compile)
   ["compiled", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)],
   // installed from a generated module (compileModule, below)
@@ -194,21 +194,19 @@ for (const [name, entry] of codecEntries) {
   for (const [how, build] of twinBuilders) twins.get(how)!.set(name, build(entry))
 }
 const installedTwins = twins.get("installed") ?? new Map<string, Quantity.Codec>()
-if (adapting) {
-  const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
-  try {
-    const file = join(directory, "writers.mjs")
-    writeFileSync(file, QuantityCompiler.compileModule([...installedTwins.values()]))
-    const module = await import(/* @vite-ignore */ pathToFileURL(file).href)
-    const twins = [...installedTwins.values()]
-    // A writer made for one codec never writes for another: the module refuses encoders out of order, or too few
-    if (!Result.isFailure(module.install([...twins].reverse())) || !Result.isFailure(module.install(twins.slice(1)))) {
-      throw new Error("a compiled module installed its writers on other encoders")
-    }
-    Result.getOrThrow(module.install(twins))
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
+const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
+try {
+  const file = join(directory, "writers.mjs")
+  writeFileSync(file, QuantityCompiler.compileModule([...installedTwins.values()]))
+  const module = await import(/* @vite-ignore */ pathToFileURL(file).href)
+  const twins = [...installedTwins.values()]
+  // A writer made for one codec never writes for another: the module refuses encoders out of order, or too few
+  if (!Result.isFailure(module.install([...twins].reverse())) || !Result.isFailure(module.install(twins.slice(1)))) {
+    throw new Error("a compiled module installed its writers on other encoders")
   }
+  Result.getOrThrow(module.install(twins))
+} finally {
+  rmSync(directory, { recursive: true, force: true })
 }
 const compilations = { support: 0, violations: [] as Array<string> }
 
@@ -258,7 +256,7 @@ const generated = (g: any): unknown => {
   const schema = filters.length === 0 ? base : base.check(...filters)
   const values = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { count: 40, seed: 7 })) as any
   // the schema of any quantity, as a host persists it: its representation revived, annotated or not, holds them too
-  const revived = adapting && g.codec === undefined && g.unit === undefined
+  const revived = g.codec === undefined && g.unit === undefined
     ? [schema, schema.annotate({ description: "revived" })].map((s: any) =>
       Schema.is(
         SchemaRepresentation.fromRepresentation(SchemaRepresentation.toRepresentation(s.ast), {
@@ -727,6 +725,7 @@ const dimensionOps = new Set([
   "unitEquals",
   "dimensionEquals",
   "fromDuration",
+  "toDuration",
   "generate",
   "unitText",
   "canonicalText",
@@ -901,6 +900,11 @@ const operateOnDimensions = (c: any): unknown => {
       }
       const q = QuantitySI.fromDuration(duration)
       return typeof q === "string" ? q : valueOf(q)
+    }
+    case "toDuration": {
+      // a time as Duration (D76): its time, read back from it
+      const d = QuantitySI.toDuration(argOf(c.args[0]) as any)
+      return typeof d === "string" ? d : valueOf(QuantitySI.fromDuration(d) as Quantity.Quantity)
     }
     case "generate":
       return generated(c.args[0])
@@ -1637,7 +1641,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       "readings-named":
         "each read case's outcome, the library's value or QuantityError.reason, equal to the specification's exactly",
       "encodings-reread":
-        "below: each text an encode case writes, read back by its codec to the value and written again the same"
+        "below: each text an encode case writes, read back by its codec to the value and written again the same",
+      "entries-agree":
+        "the adapters: each case through Schema, the writers compiled, installed, derived, redeclared and laddered, the throwing forms, Duration and the host's printed and serialised forms"
     }
     deepStrictEqual(Object.keys(json("spec/properties.json").properties).sort(), Object.keys(held).sort())
     // texts-reread: what the library writes, it reads back to the same value
@@ -1647,11 +1653,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     deepStrictEqual(encodings.violations, [])
     deepStrictEqual(compilations.violations, [])
     deepStrictEqual(runnerChecks.violations.slice(0, 20), [])
-    // the adapters ran, unless switched off to measure the cases through one entry point
-    if (adapting) {
-      assertTrue(runnerChecks.support > 10000, `${runnerChecks.support} runner checks`)
-      assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
-    }
+    // entries-agree: every entry point was held to the cases
+    assertTrue(runnerChecks.support > 10000, `${runnerChecks.support} runner checks`)
+    assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
     assertTrue(encodings.support > 1000, `${encodings.support} encodings read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason
     assertTrue(answers.size > 0)

@@ -59,6 +59,7 @@
     "dimensionProduct",
     "dimensionEquals",
     "fromDuration",
+    "toDuration",
     "generate",
     "canonical",
     "canonicalText",

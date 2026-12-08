@@ -1,7 +1,7 @@
 // The bridge to Effect's Duration, held to the specification's times
 import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, type Duration } from "effect"
-import { adapting, check } from "./checks.ts"
+import { check } from "./checks.ts"
 
 const second = Dimension.make("s")
 
@@ -14,7 +14,6 @@ const maxNanos = 2n ** 63n - 1n
  * out of range otherwise; the duration, read back, is the time
  */
 export const durationValue = (q: Quantity.Quantity): void => {
-  if (!adapting) return
   if (!Dimension.equals(q.unit.dimension, second)) return
   const inNanos = Quantity.convert(q as any, nanosecond as any)
   let whole: bigint | undefined

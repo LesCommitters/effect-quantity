@@ -65,6 +65,7 @@
     },
     "encodings-reread": {
       "statement": "∀ c whose op is encode, with quantity q and codec k: expect(c) is a text t or a writer's reason (non-terminating, out-of-range); read_k(t) is a value, = value(q) where k has no precision, and encode_k(t read by k) = t. What a codec writes it reads back, and writes again the same: a fixed point (text.md TW21)."
-    }
+    },
+    "entries-agree": {"statement": "∀ c, ∀ e an entry point a host offers to c: o_e(c) = o(c), as e carries it. An outcome is the same through every entry point: its views (option, result) carry it as the view states it, checked on the suite wherever a case is asked both directly and through a view; every other form a host offers it (its schemas, its writers however made, its throwing forms, its duration type, its printed and serialised forms read back) is held to every case by the host's runner (D76)."}
   }
 }

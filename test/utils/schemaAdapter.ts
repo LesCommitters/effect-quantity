@@ -5,7 +5,7 @@
 // what their annotations promise.
 import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
-import { adapting, check, same } from "./checks.ts"
+import { check, same } from "./checks.ts"
 
 const fromString = new WeakMap<object, Schema.Codec<Quantity.Quantity, string>>()
 
@@ -28,7 +28,6 @@ export const schemaRead = (
   text: string,
   direct: Result.Result<Quantity.Quantity, Quantity.QuantityError>
 ): void => {
-  if (!adapting) return
   const decimal = /\d/.test(text) && BigDecimal.fromString(text)._tag === "Some"
   const parts = Schema.decodeUnknownResult(json)({ amount: text, dimension: "m", scale: 0 })
   check(Result.isSuccess(parts) === decimal, () => `JSON form with the amount ${JSON.stringify(text)}`)
@@ -49,7 +48,6 @@ export const schemaWrite = (
   q: Quantity.Quantity,
   direct: Result.Result<string, Quantity.QuantityError>
 ): void => {
-  if (!adapting) return
   const r = Schema.encodeUnknownResult(schemaOf(codec))(q)
   check(
     Result.isSuccess(direct) ? Result.isSuccess(r) && r.success === direct.success : Result.isFailure(r),
@@ -73,7 +71,6 @@ const amountIn = (unit: Quantity.Unit) => {
  * bounds); its amount in its own unit read back is it; in the base unit, it is where that amount is exact
  */
 export const schemaValue = (q: Quantity.Quantity): void => {
-  if (!adapting) return
   const encoded = Schema.encodeUnknownResult(json)(q)
   if (Result.isSuccess(encoded)) {
     const back = Schema.decodeUnknownResult(json)(encoded.success)
@@ -111,7 +108,6 @@ export const schemaValue = (q: Quantity.Quantity): void => {
 
 /** Two quantities compared: each check on quantities agrees with the sign; of two dimensions, every check fails */
 export const schemaCompare = (a: Quantity.Quantity, b: Quantity.Quantity, sign: number | undefined): void => {
-  if (!adapting) return
   const holds = (filter: any) => Schema.is(QuantitySchema.Quantity.check(filter))(a)
   const one = Dimension.equals(a.unit.dimension, b.unit.dimension)
   const expect = (want: boolean) => one && want
@@ -173,7 +169,6 @@ const dimensionJson = Schema.toCodecJson(QuantitySchema.Dimension)
 
 /** A dimension's text through `DimensionFromString`: what `Dimension.parse` reads; its JSON form returns it */
 export const schemaDimension = (text: string): void => {
-  if (!adapting) return
   const direct = Dimension.parse(text)
   const r = Schema.decodeUnknownResult(QuantitySchema.DimensionFromString)(text)
   check(

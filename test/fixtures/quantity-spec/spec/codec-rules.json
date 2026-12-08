@@ -776,5 +776,40 @@
     ],
     "options": {},
     "vocabulary": []
+  },
+  "ladderKm": {
+    "features": [
+      "lenient",
+      "preferred"
+    ],
+    "options": {
+      "unit": {
+        "m": [
+          "km"
+        ]
+      }
+    }
+  },
+  "pairLadderLacks": {
+    "features": [
+      "lenient",
+      "preferred",
+      "vocabularies"
+    ],
+    "pair": [
+      "ladderKm",
+      "plain"
+    ],
+    "decoderVocabulary": [
+      [
+        "m",
+        [
+          [
+            "mm",
+            -3
+          ]
+        ]
+      ]
+    ]
   }
 }
