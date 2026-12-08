@@ -59,6 +59,9 @@
     },
     "texts-reread": {
       "statement": "∀ c whose op writes a value (write, compact, canonicalText, pointText), ∀ (a, t) a text it expects with the argument it writes: read(t) = value(a), reading through the vocabulary's declared symbols only. A writer writes only what its reader reads back (text.md TW21): no undeclared symbol, no text of another value."
+    },
+    "readings-named": {
+      "statement": "∀ c whose op is read, with text t and codec k: expect(c) is a value or a reason of TR25, and expect(c) = read_k(t), the oracle's reading of text.md 5.1 with every parse kept. A refused text names the reading it needs (the first flag in TR order of the parses missing the fewest) or a structural reason (D66), never an unnamed refusal."
     }
   }
 }

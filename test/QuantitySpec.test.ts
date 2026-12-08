@@ -689,7 +689,16 @@ const reread = (c: any, got: unknown): void => {
 }
 
 // A case's outcome
+// A case of op read: the text read by the codec, its value; refused, the reason the library names (TR25, D66)
+const readOf = (c: any): unknown => {
+  const codec = codecs.get(c.codec)
+  if (codec === undefined) throw new Error(`no codec ${c.codec}`)
+  const r = Quantity.decode(c.args[0], codec as any)
+  return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
+}
+
 const operate = (c: any): unknown => {
+  if (c.op === "read") return readOf(c)
   if (c.op === "write") return writeOf(c)
   if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
@@ -1160,7 +1169,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       "texts-reread": "below: each text the library writes, read back by a codec or QuantityPoint.parse, to its value",
       "level-direction": "a property of the suite's outcomes, which the library's answers equal exactly",
       "profile-levels": "a property of the profile, quantity-ts, checked by the specification's generator",
-      "unsupported-first": "a property of the suite's outcomes, which the library's answers equal exactly"
+      "unsupported-first": "a property of the suite's outcomes, which the library's answers equal exactly",
+      "readings-named":
+        "each read case's outcome, the library's value or QuantityError.reason, equal to the specification's exactly"
     }
     deepStrictEqual(Object.keys(json("spec/properties.json").properties).sort(), Object.keys(held).sort())
     // texts-reread: what the library writes, it reads back to the same value

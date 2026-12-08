@@ -24,5 +24,6 @@
   "unknownUnit": {"features": ["unit-choice", "preferred"], "options": {"unit": {"m": "furlong"}}, "valid": false},
   "unitOfOther": {"features": ["unit-choice", "preferred"], "options": {"unit": {"m": "s"}}, "valid": false},
   "precisionNotOne": {"features": ["precision"], "options": {"precision": {"m": "high"}}, "valid": false},
-  "unitNotText": {"features": ["unit-choice", "preferred"], "options": {"unit": {"m": 3}}, "valid": false}
+  "unitNotText": {"features": ["unit-choice", "preferred"], "options": {"unit": {"m": 3}}, "valid": false},
+  "noUnitless": {"features": ["lenient"], "options": {"read": {"unitless": false}}}
 }

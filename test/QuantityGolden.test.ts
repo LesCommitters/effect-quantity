@@ -95,7 +95,7 @@ describe("Quantity against the units-golden dataset", () => {
     deepStrictEqual([options.readings.lenient.maximumExponent, options.readings.lenient.maximumLength], [1000, 1000])
     deepStrictEqual([Quantity.readings.lenient.maximumExponent, Quantity.readings.lenient.maximumLength], [
       10000,
-      12000
+      16384
     ])
     // every unit of the dataset's SI is QuantitySI's, with its factor; QuantitySI, generated from quantity-spec's SI,
     // which supersedes this frozen dataset, has more (dm, l, Gal, au)

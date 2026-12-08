@@ -20,6 +20,7 @@
     "split",
     "sumAll",
     "roundTrip",
+    "read",
     "dimension",
     "exponent",
     "scale",

@@ -434,9 +434,60 @@ export interface Quantity<out D extends Exponents = Exponents> extends Pipeable,
 export class QuantityError extends Data.TaggedError("QuantityError")<{
   readonly message: string
   readonly input?: string
+  readonly reason?: ReadingReason
 }> {
   readonly [QuantityErrorTypeId]: typeof QuantityErrorTypeId = QuantityErrorTypeId
 }
+
+/**
+ * Why a text is not read (quantity-spec TR25): the first reading option, in
+ * the order of `ReadOptions`, that would read it, or a reason in the text
+ * itself.
+ *
+ * **Details**
+ *
+ * A reading option names the form the text uses and the codec does not read
+ * (`"compound"` for `1 h 30 min`, `"attachedUnit"` for `5m` under a strict
+ * reading). Otherwise: `"range"` (too long, or an exponent past the bound),
+ * `"digits"` (digits of another script than ASCII), `"unknownSymbol"`,
+ * `"noAmount"` (a unit alone), `"syntax"`; and for a text the codec reads the
+ * form of, `"ambiguous"` (`5 1/m` where spaces group digits),
+ * `"zeroDenominator"`, `"improperFraction"` (`1 5/3 h`), `"compoundOrder"`
+ * (`1 h 70 min`), `"excessDecimals"`.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export type ReadingReason =
+  | "scientific"
+  | "timesTen"
+  | "plus"
+  | "unicodeMinus"
+  | "bareFraction"
+  | "trailingPoint"
+  | "leadingZeros"
+  | "extraSpace"
+  | "attachedUnit"
+  | "lookalikes"
+  | "ungrouped"
+  | "unitless"
+  | "unitBefore"
+  | "parentheses"
+  | "anyCase"
+  | "compound"
+  | "fractions"
+  | "spaceProduct"
+  | "range"
+  | "digits"
+  | "unknownSymbol"
+  | "noAmount"
+  | "syntax"
+  | "ambiguous"
+  | "zeroDenominator"
+  | "improperFraction"
+  | "compoundOrder"
+  | "excessDecimals"
 
 /**
  * Checks whether a value is a `QuantityError`.
@@ -447,8 +498,8 @@ export class QuantityError extends Data.TaggedError("QuantityError")<{
  */
 export const isQuantityError = (u: unknown): u is QuantityError => hasProperty(u, QuantityErrorTypeId)
 
-const invalid = (message: string): never => {
-  throw new QuantityError({ message })
+const invalid = (message: string, reason?: ReadingReason): never => {
+  throw new QuantityError(reason === undefined ? { message } : { message, reason })
 }
 
 const attempt = <A>(evaluate: () => A): Result.Result<A, QuantityError> =>
@@ -1845,7 +1896,7 @@ type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], un
  * Predefined reading options: `lenient`, the default, reads what people
  * type; `strict` reads only what the codec writes, refusing excess
  * decimals. Both bound exponents to
- * 10000 and texts to 12000 characters: an amount of ten thousand digits
+ * 10000 and texts to 16384 characters: an amount of ten thousand digits
  * reads.
  *
  * **Example** (Reading only the written form)
@@ -1867,8 +1918,8 @@ type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], un
  * @since 0.1.0
  */
 export const readings: {
-  readonly lenient: Reading & { readonly maximumExponent: 10000; readonly maximumLength: 12000 }
-  readonly strict: Reading & { readonly maximumExponent: 10000; readonly maximumLength: 12000 }
+  readonly lenient: Reading & { readonly maximumExponent: 10000; readonly maximumLength: 16384 }
+  readonly strict: Reading & { readonly maximumExponent: 10000; readonly maximumLength: 16384 }
 } = {
   lenient: {
     excessDecimals: "keep",
@@ -1891,7 +1942,7 @@ export const readings: {
     fractions: false,
     spaceProduct: false,
     maximumExponent: 10000,
-    maximumLength: 12000
+    maximumLength: 16384
   },
   strict: {
     excessDecimals: "reject",
@@ -1914,7 +1965,7 @@ export const readings: {
     fractions: false,
     spaceProduct: false,
     maximumExponent: 10000,
-    maximumLength: 12000
+    maximumLength: 16384
   }
 }
 
@@ -2510,7 +2561,7 @@ const amountPattern = ({ decimal, group, grouping, read, space: unitSpace }: Not
   const off = (on: boolean) => on ? "" : "(?!)"
   const space = read.extraSpace ? "\\s*" : ""
   const exponent = `(?:${off(read.scientific)}[eE]([${signs}]?\\d+)|` +
-    `${off(read.timesTen)}${space}[×·*]${space}10(?:\\^([${signs}]?\\d+)|([⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?`
+    `${off(read.timesTen)}${space}[×*]${space}10(?:\\^([${signs}]?\\d+)|([⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?`
   // What separates the amount from its unit
   const gap = read.extraSpace
     ? (unitSpace === "" || read.attachedUnit ? `${spaceClass}*` : `${spaceClass}+`)
@@ -2524,7 +2575,7 @@ const amountPattern = ({ decimal, group, grouping, read, space: unitSpace }: Not
 const readExponentText = (text: string, maximum: number): number => {
   const exponent = Number(text.replace("−", "-"))
   if (!(Math.abs(exponent) <= maximum)) {
-    return invalid(`the exponent ${text} exceeds the maximum of ${maximum} in absolute value`)
+    return invalid(`the exponent ${text} exceeds the maximum of ${maximum} in absolute value`, "range")
   }
   return exponent
 }
@@ -2538,7 +2589,7 @@ const withinPrecision = (lexicon: Lexicon, self: QuantityImpl): Quantity => {
   if (
     precision === undefined || signDigits(self.digits) === 0 || strip(self.digits, self.exponent) >= -precision.scale
   ) return self
-  if (excess === "reject") return invalid(`more than ${precision.scale} decimals`)
+  if (excess === "reject") return invalid(`more than ${precision.scale} decimals`, "excessDecimals")
   const digits = divideShifted(self.digits, self.exponent + precision.scale, 1, precision.mode)
   return unchecked(self.unit, digits, -precision.scale)
 }
@@ -2690,7 +2741,7 @@ const rearranged = (notation: Notation, input: string): string => {
 const readAmount = (lexicon: Lexicon, input: string): Quantity => {
   const read = lexicon.notation.read
   if (input.length > read.maximumLength) {
-    return invalid(`the text is longer than the maximum of ${read.maximumLength} characters`)
+    return invalid(`the text is longer than the maximum of ${read.maximumLength} characters`, "range")
   }
   // decode has run the fast reader on this text already (readSimpleOrNot): only the full readers remain
   if (read.compound) {
@@ -2752,18 +2803,18 @@ const readCompound = (lexicon: Lexicon, parts: ReadonlyArray<string>, shown: str
       return invalid(`each part of ${JSON.stringify(shown)} needs a unit`)
     }
     if (!Dimension.Equivalence(larger.unit.dimension, smaller.unit.dimension)) {
-      return invalid(`the parts of ${JSON.stringify(shown)} are of different dimensions`)
+      return invalid(`the parts of ${JSON.stringify(shown)} are of different dimensions`, "compoundOrder")
     }
     // By their factors, not their scales: a foot and an inch share a scale
     if (
       !(compareValues(unchecked(larger.unit, 1, 0) as QuantityImpl, unchecked(smaller.unit, 1, 0) as QuantityImpl) > 0)
     ) {
-      return invalid(`the units of ${JSON.stringify(shown)} must decrease`)
+      return invalid(`the units of ${JSON.stringify(shown)} must decrease`, "compoundOrder")
     }
     // A later part is less than one of the unit before: `1 h 70 min` is no compound amount
     const magnitude = unchecked(smaller.unit, absDigits(smaller.digits), smaller.exponent) as QuantityImpl
     if (!(compareValues(magnitude, unchecked(larger.unit, 1, 0) as QuantityImpl) < 0)) {
-      return invalid(`a part of ${JSON.stringify(shown)} is not less than one of the unit before it`)
+      return invalid(`a part of ${JSON.stringify(shown)} is not less than one of the unit before it`, "compoundOrder")
     }
   }
   // The parts after the first carry no sign: they add to its magnitude
@@ -2821,10 +2872,10 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
   const [, sign, whole, n, denominatorText, character, rest] = match
   const vulgar = character === undefined ? undefined : vulgarFractions.get(character)!
   const d = BigInt(vulgar === undefined ? denominatorText : vulgar[1])
-  if (d === BigInt(0)) return invalid(`a zero denominator in ${JSON.stringify(input)}`)
+  if (d === BigInt(0)) return invalid(`a zero denominator in ${JSON.stringify(input)}`, "zeroDenominator")
   // After a whole part, a proper fraction only: `10 000/3` grouped by spaces is no `10 0/3`
   if (whole !== undefined && vulgar === undefined && (n.charCodeAt(0) === 48 || BigInt(n) >= d)) {
-    return invalid(`a whole part before an improper fraction in ${JSON.stringify(input)}`)
+    return invalid(`a whole part before an improper fraction in ${JSON.stringify(input)}`, "improperFraction")
   }
   const numerator = BigInt(whole ?? 0) * d + BigInt(vulgar === undefined ? n : vulgar[0])
   // Read as the codec writes an integer, grouped: a strict codec takes it (`1234567/60 min`)
@@ -2871,12 +2922,15 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
       ? withinPrecision(lexicon, unchecked(one, value, at) as QuantityImpl)
       : invalid(`expected a unit after the amount in ${JSON.stringify(shown)}`)
   }
-  // With spaces as group marks, a digit after the space may be more of the amount: `5 1/m` is refused
+  // With spaces as group marks, `5 1/m` is also digits grouped: a unit one over a symbol is refused as ambiguous
   if (
-    isDigitCode(rest.charCodeAt(0)) && lexicon.notation.group !== "" &&
-    isSpaceCode(lexicon.notation.group.charCodeAt(0))
+    rest.charCodeAt(0) === 49 && rest.charCodeAt(1) === 47 && symbolCode(rest.codePointAt(2)) &&
+    lexicon.notation.group !== "" && isSpaceCode(lexicon.notation.group.charCodeAt(0))
   ) {
-    return invalid(`a unit starting with a digit after an amount grouped by spaces in ${JSON.stringify(shown)}`)
+    return invalid(
+      `a unit starting with a digit after an amount grouped by spaces in ${JSON.stringify(shown)}`,
+      "ambiguous"
+    )
   }
   // Units repeat far more than amounts: the unit's text is looked up in the unit cache first
   const cached = unitsCache(lexicon).get(rest)
@@ -2897,10 +2951,18 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
   throw unit.failure
 }
 
+// A character a symbol may hold (quantity-spec TV1): none of a number's, a product's or a power's
+const symbolCode = (c: number | undefined): boolean =>
+  c !== undefined && !isSpaceCode(c) && !/[\p{Nd}\p{No}\s+\-−–.,'’()·*/^×⁻]/u.test(String.fromCodePoint(c))
+
 const readToken = (lexicon: Lexicon, token: string): Unit =>
   lexicon.tokens.get(token) ??
     (lexicon.notation.read.anyCase ? foldedTokens(lexicon).get(caseKey(token)) : undefined) ??
-    invalid(`unknown unit ${JSON.stringify(token)}`)
+    // A token that cannot be a symbol is no unknown one: the text is not one the grammar reads
+    invalid(
+      `unknown unit ${JSON.stringify(token)}`,
+      token !== "" && Array.from(token).every((c) => symbolCode(c.codePointAt(0))) ? "unknownSymbol" : undefined
+    )
 
 const foldedTokens = (lexicon: Lexicon): Map<string, Unit> => {
   if (lexicon.folded !== undefined) return lexicon.folded
@@ -2921,7 +2983,7 @@ const readExponent = (input: string): number =>
 const maximumUnitExponent = 1000
 
 const boundedExponent = (n: number): number =>
-  Math.abs(n) > maximumUnitExponent ? invalid(`an exponent past ${maximumUnitExponent} in a unit`) : n
+  Math.abs(n) > maximumUnitExponent ? invalid(`an exponent past ${maximumUnitExponent} in a unit`, "range") : n
 
 const readFactor = (lexicon: Lexicon, factor: string): Unit => {
   const parts = factor.split("^")
@@ -2950,7 +3012,7 @@ const readUnit = (lexicon: Lexicon, input: string): Unit => {
   // The vocabulary's own units always read, whatever the bound
   const maximum = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
   if (!(Math.abs(unit.scale) <= maximum)) {
-    return invalid(`the unit's power of ten exceeds the maximum of ${maximum} in absolute value`)
+    return invalid(`the unit's power of ten exceeds the maximum of ${maximum} in absolute value`, "range")
   }
   return unit
 }
@@ -2990,6 +3052,101 @@ const readUnitUnbounded = (lexicon: Lexicon, input: string): Unit => {
 }
 
 // A cached result first, with no allocation
+// The reading options in the order a refusal names them (quantity-spec TR25)
+const readingFlags = [
+  "scientific",
+  "timesTen",
+  "plus",
+  "unicodeMinus",
+  "bareFraction",
+  "trailingPoint",
+  "leadingZeros",
+  "extraSpace",
+  "attachedUnit",
+  "lookalikes",
+  "ungrouped",
+  "unitless",
+  "unitBefore",
+  "parentheses",
+  "anyCase",
+  "compound",
+  "fractions",
+  "spaceProduct"
+] as const
+
+// Refusals of a text whose form the codec reads: nothing another reading would change
+const textReasons: ReadonlySet<ReadingReason | undefined> = new Set<ReadingReason | undefined>([
+  "range",
+  "ambiguous",
+  "zeroDenominator",
+  "improperFraction",
+  "compoundOrder",
+  "excessDecimals"
+])
+
+// The ASCII digits, and the decimal digits of every other script
+const otherDigits = /(?![0-9])\p{Nd}/u
+
+// Read under the codec's notation with more reading options: whether the text's form is read (read, or refused for
+// a reason of the text itself), or the reason it is not
+const readsWith = (lexicon: Lexicon, input: string, flags: ReadonlyArray<string>): ReadingReason | true => {
+  const read: Record<string, unknown> = { ...lexicon.notation.read }
+  for (const flag of flags) read[flag] = true
+  const wider = new Lexicon(
+    lexicon.dimensions,
+    lexicon.tokens,
+    lexicon.names,
+    { ...lexicon.notation, read: read as Reading },
+    lexicon
+  )
+  try {
+    readAmount(wider, input)
+    return true
+  } catch (error) {
+    const reason = (error as QuantityError).reason
+    return textReasons.has(reason) ? true : reason ?? "syntax"
+  }
+}
+
+// Why a text is refused (quantity-spec TR25): the reason of the text itself; else the first reading option, in
+// order, of the smallest set of them that would read its form; else unknownSymbol, noAmount (a unit alone), syntax
+const readingReason = (lexicon: Lexicon, input: string, reason: ReadingReason | undefined): ReadingReason => {
+  const notation = lexicon.notation
+  const read = notation.read
+  if (input.length > read.maximumLength) return "range"
+  if (otherDigits.test(input)) return "digits"
+  if (reason !== undefined && textReasons.has(reason)) return reason
+  // What the codec reads by its notation, whatever its reading: what it writes
+  const own = (flag: string) =>
+    (read as Record<string, unknown>)[flag] === true ||
+    (flag === "parentheses" && notation.negative === "parentheses") ||
+    (flag === "unitBefore" && notation.position === "before") || (flag === "fractions" && notation.fractions)
+  const missing = readingFlags.filter((flag) => !own(flag))
+  const all = readsWith(lexicon, input, missing)
+  if (all !== true) {
+    if (all === "unknownSymbol" || all === "syntax") {
+      const trimmed = input.trim()
+      const alone = attempt(() => readUnit(lexicon, trimmed))
+      if (Result.isSuccess(alone)) return "noAmount"
+    }
+    return all
+  }
+  // Sets of options by size, each in order: the first that reads names the option
+  const search = (from: number, size: number, chosen: Array<string>): string | undefined => {
+    if (size === 0) return readsWith(lexicon, input, chosen) === true ? chosen[0] : undefined
+    for (let i = from; i <= missing.length - size; i++) {
+      const found = search(i + 1, size - 1, [...chosen, missing[i]])
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  for (let size = 1; size <= missing.length; size++) {
+    const found = search(0, size, [])
+    if (found !== undefined) return found as ReadingReason
+  }
+  return "syntax"
+}
+
 const withLexicon = <A>(
   label: string,
   input: string,
@@ -3018,8 +3175,15 @@ const readAndCache = <A>(
   } catch (error) {
     // The readers throw only QuantityError: a text cannot make a dimension's exponent leave the safe integers (a
     // factor's exponent is bounded by the reading, a text by its length)
-    const message = (error as QuantityError).message
-    result = Result.fail(new QuantityError({ message: `Invalid ${label} ${JSON.stringify(input)}: ${message}`, input }))
+    const { message, reason } = error as QuantityError
+    const named = label === "Quantity" ? readingReason(lexicon, input, reason) : reason
+    result = Result.fail(
+      new QuantityError({
+        message: `Invalid ${label} ${JSON.stringify(input)}: ${message}`,
+        input,
+        ...(named === undefined ? {} : { reason: named })
+      })
+    )
   }
   // Short inputs only: a cache must not keep large attacker-chosen strings alive
   if (parsed.size < parsedLimit && input.length <= cachedLength) parsed.set(input, result)

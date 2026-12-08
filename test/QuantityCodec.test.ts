@@ -239,7 +239,8 @@ describe("Quantity codecs", () => {
     })
 
     it("bounds exponents and lengths, as set", () => {
-      // by default, exponents within 10 000 and texts within 12 000 characters: a 10 000-digit amount reads
+      // by default, exponents within 10 000 and texts within 16 384 characters (quantity-spec TR20): a 10 000-digit
+      // amount reads
       rejects("1e10001 €", Billing)
       reads("1e10000 €", Billing, Quantity.make(BigDecimal.make(1n, -10000), Quantity.makeUnit(EUR)))
       reads(
@@ -247,7 +248,9 @@ describe("Quantity codecs", () => {
         Billing,
         Quantity.make(BigDecimal.fromStringUnsafe("9".repeat(10000)), Quantity.makeUnit(EUR))
       )
-      rejects("9".repeat(12001) + " €", Billing)
+      rejects("9".repeat(16383) + " €", Billing)
+      const refused = Quantity.decode("9".repeat(16383) + " €", Billing)
+      assertTrue(Result.isFailure(refused) && refused.failure.reason === "range")
       const tight = Quantity.codec(Billing, { read: { maximumExponent: 3, maximumLength: 8 } })
       reads("5e3 €", tight, euros("5000"))
       rejects("5e4 €", tight)
