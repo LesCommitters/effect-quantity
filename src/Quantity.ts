@@ -6374,7 +6374,7 @@ const baseSymbol = (symbol: string, unit: Unit): boolean =>
   coherent(unit) && pureName(unit) === symbol &&
   unit.dimension.exponents.length === 1 && unit.dimension.exponents[0][1] === 1
 
-// The plainest pair `a^i/b^k` or `a^i·b^j` writing `unit` (quantity-spec TW23): `a` a symbol of a dimension, at the
+// The plainest pair `a^i/b^k` or `a^i·b^j`, or power `a^i` of an inverse symbol, writing `unit` (quantity-spec TW23): `a` a symbol of a dimension, at the
 // first power when of several base dimensions, `b` of one base dimension at a positive power, another than `a`'s
 // (`V/m`, `J/kg`, `mol/L`, `kW·m^3`; never `N/J`, `m/mL`, `kN^3/L`). The fewest symbols that are not coherent first
 // (`kW·m^3`, not `MW·L`), then the smallest `i + |j|`, then no prefix in the denominator (NIST SP 811 6.2.5: `MV/m`,
@@ -6389,6 +6389,19 @@ const plainestPair = (
   for (const [first, a] of lexicon.names) {
     // the first symbol of any dimension (`V`, `Wh`), the second, from the index, of one base dimension (`m`, `h`)
     if (Dimension.isDimensionless(a.dimension)) continue
+    // a power of a symbol of one base dimension at a negative power, one symbol (`GHz^2`, quantity-spec D70), ranked
+    // with the pairs, before those of the same first symbol
+    const own = a.dimension.exponents
+    if (own.length === 1 && own[0][1] < 0) {
+      for (let i = 2; i <= 3; i++) {
+        if (!UnitEquivalence(raiseUnit(a, i), unit)) continue
+        const score = (coherent(a) ? 0 : 1) * 1000 + i * 100 + 2
+        if (score < bestScore) {
+          bestScore = score
+          best = { first, a, i, text: power(first, i) }
+        }
+      }
+    }
     // a symbol of several base dimensions at the first power only (`MV/m`, never `kN^3/L`)
     for (let i = 1; i <= (pureName(a) === undefined ? 1 : 3); i++) {
       const rest = index.get(unitKey(divideUnit(unit, raiseUnit(a, i))))
