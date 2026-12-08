@@ -1262,6 +1262,9 @@ class Lexicon extends internal.Value {
   parsedQuantities: Map<string, Result.Result<Quantity, QuantityError>> | undefined = undefined
   // The texts last read and their results, in pairs: a small cache that needs no hashing
   recent: Array<unknown> | undefined = undefined
+  // The unit text last read by the common shapes, and its unit: compared in place, it needs no slice nor hashing
+  lastUnitText: string | undefined = undefined
+  lastUnit: Unit | undefined = undefined
   // Tokens by their lower case, for codecs reading units in any case; made on first use
   folded: Map<string, Unit> | undefined = undefined
   // The powers of its symbols (`a^j`, `j` in ±1, ±2, ±3) by unit, for writing composite units; made on first use
@@ -2800,10 +2803,18 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
   if (isSpaceCode(input.charCodeAt(length - 1))) return undefined
   // A unit has no space: what follows is more than a unit, not to be hashed for the cache
   if (input.indexOf(" ", i + 2) !== -1) return undefined
-  const rest = input.slice(i + 1)
-  const cached = unitsCache(lexicon).get(rest)
-  if (cached === undefined || Result.isFailure(cached)) return undefined
-  return withinPrecision(lexicon, unchecked(cached.success, signed, -fraction || 0) as QuantityImpl)
+  const last = lexicon.lastUnitText
+  let unit: Unit
+  if (last !== undefined && last.length === length - i - 1 && input.endsWith(last)) unit = lexicon.lastUnit!
+  else {
+    const rest = input.slice(i + 1)
+    const cached = unitsCache(lexicon).get(rest)
+    if (cached === undefined || Result.isFailure(cached)) return undefined
+    unit = cached.success
+    lexicon.lastUnitText = rest
+    lexicon.lastUnit = unit
+  }
+  return withinPrecision(lexicon, unchecked(unit, signed, -fraction || 0) as QuantityImpl)
 }
 
 const isSignCode = (c: number): boolean => c === 45 || c === 43 || c === 0x2212 || c === 0x2013
@@ -5290,19 +5301,55 @@ const allocateIn = (
   const size = negative ? negateDigits(units) : units
   const shares: Array<Digits> = new Array(n)
   const rests: Array<Digits> = new Array(n)
-  let left = size
-  for (let i = 0; i < n; i++) {
-    const exact = multiplyDigits(size, weights[i])
-    shares[i] = divideDigits(exact, total, "to-zero")
-    rests[i] = addDigits(exact, negateDigits(multiplyDigits(shares[i], total)))
-    left = addDigits(left, negateDigits(shares[i]))
+  let left: Digits = size
+  // A total of safe integers is a sum of them: every weight is one then
+  let largest = 0
+  if (typeof total === "number") {
+    for (let i = 0; i < n; i++) if ((weights[i] as number) > largest) largest = weights[i] as number
+  }
+  if (typeof size === "number" && typeof total === "number" && Number.isSafeInteger(size * largest)) {
+    // Every product a safe integer: shares and remainders in doubles
+    let rest = size
+    for (let i = 0; i < n; i++) {
+      const exact = size * (weights[i] as number)
+      const share = Math.floor(exact / total)
+      shares[i] = share
+      rests[i] = exact - share * total
+      rest -= share
+    }
+    left = rest
+  } else {
+    for (let i = 0; i < n; i++) {
+      const exact = multiplyDigits(size, weights[i])
+      shares[i] = divideDigits(exact, total, "to-zero")
+      rests[i] = addDigits(exact, negateDigits(multiplyDigits(shares[i], total)))
+      left = addDigits(left, negateDigits(shares[i]))
+    }
   }
   // Fewer quanta are left than parts: one more to each of the largest remainders, ties to the first
-  if (signDigits(left) > 0) {
-    const order = Array.from({ length: n }, (_, i) => i).sort((i, j) => compareDigits(rests[j], rests[i]) || i - j)
-    for (let k = 0; k < Number(left); k++) shares[order[k]] = addDigits(shares[order[k]], 1)
+  const extra = Number(left)
+  if (extra > 0) {
+    if (extra <= 8) {
+      // A few: each the first of the largest remainders not yet given one
+      const given: Array<boolean> = new Array(n).fill(false)
+      for (let k = 0; k < extra; k++) {
+        let best = -1
+        for (let i = 0; i < n; i++) {
+          if (!given[i] && (best === -1 || compareDigits(rests[i], rests[best]) > 0)) best = i
+        }
+        given[best] = true
+        shares[best] = addDigits(shares[best], 1)
+      }
+    } else {
+      const order = Array.from({ length: n }, (_, i) => i).sort((i, j) => compareDigits(rests[j], rests[i]) || i - j)
+      for (let k = 0; k < extra; k++) shares[order[k]] = addDigits(shares[order[k]], 1)
+    }
   }
-  return shares.map((share) => unchecked(unit, multiplyDigits(negative ? negateDigits(share) : share, step), e))
+  const parts: Array<Quantity> = new Array(n)
+  for (let i = 0; i < n; i++) {
+    parts[i] = unchecked(unit, multiplyDigits(negative ? negateDigits(shares[i]) : shares[i], step), e)
+  }
+  return parts
 }
 
 /**
@@ -5384,7 +5431,7 @@ export const split: WithOptions<"split", "allocated"> = dual(
   (self: QuantityImpl, options: { readonly parts: number; readonly quantum: Quantity }) => {
     const parts = options.parts
     if (!Number.isSafeInteger(parts) || parts < 1 || parts > maximumParts) return "out-of-domain"
-    return allocateIn(self, Array.from({ length: parts }, () => 1), options.quantum as QuantityImpl)
+    return allocateIn(self, new Array<number>(parts).fill(1), options.quantum as QuantityImpl)
   }
 )
 
