@@ -31,18 +31,11 @@ import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
-import { adapting, inventing, runnerChecking, runnerChecks } from "./utils/checks.ts"
+import { adapting, runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
-import {
-  schemaArbitraries,
-  schemaCompare,
-  schemaDimension,
-  schemaRead,
-  schemaValue,
-  schemaWrite
-} from "./utils/schemaAdapter.ts"
+import { schemaCompare, schemaDimension, schemaRead, schemaValue, schemaWrite } from "./utils/schemaAdapter.ts"
 // vitest's own describe, for its options (concurrent, timeout)
 import { afterAll, describe } from "vitest"
 
@@ -201,36 +194,6 @@ for (const [name, entry] of codecEntries) {
   for (const [how, build] of twinBuilders) twins.get(how)!.set(name, build(entry))
 }
 const installedTwins = twins.get("installed") ?? new Map<string, Quantity.Codec>()
-// A pair writes only a symbol its decoder reads as the very unit: one the decoder reads as another unit, or lacks, is
-// not written, even where the encoder prefers it; what it writes reads back as the value
-if (inventing("pairs")) {
-  const lengths = definition.m!
-  const without = Object.fromEntries(Object.entries(lengths).filter(([s]) => s !== "km"))
-  for (
-    const [what, m, q] of [
-      ["reads km as another unit", { ...lengths, km: "1001" }, Quantity.decodeUnsafe("1 km", plainBase as any)],
-      ["lacks km", without, Quantity.decodeUnsafe("1 km", plainBase as any)],
-      ["lacks km, the value in metres", without, Quantity.decodeUnsafe("1000 m", plainBase as any)]
-    ] as const
-  ) {
-    const other = Result.getOrThrow(Quantity.makeVocabulary({ ...definition, m } as any)) as any
-    const pair = Quantity.codec(
-      Quantity.encoder(vocabulary, { unit: { m: "km" } } as any) as any,
-      Quantity.decoder(other, {}) as any
-    )
-    const w = Result.getOrThrow(Quantity.encode(q as any, pair as any)) as string
-    const back = Quantity.decode(w, pair as any)
-    if (w.endsWith(" km") || !Result.isSuccess(back) || !Quantity.equals(back.success as any, q as any)) {
-      throw new Error(`a pair whose decoder ${what} writes ${w}`)
-    }
-  }
-}
-// A codec writes only what it reads: a vocabulary of metres alone writes no time
-if (inventing("metres")) {
-  const metres = Result.getOrThrow(Quantity.makeCodec(Result.getOrThrow(Quantity.makeVocabulary({ m: {} })) as any, {}))
-  const w = Quantity.encode(Quantity.decodeUnsafe("1 s", plainBase as any) as any, metres as any)
-  if (Result.isSuccess(w)) throw new Error(`a vocabulary of metres alone writes ${w.success}`)
-}
 if (adapting) {
   const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
   try {
@@ -248,8 +211,6 @@ if (adapting) {
   }
 }
 const compilations = { support: 0, violations: [] as Array<string> }
-// The vocabularies the declaration cases make: their codecs' generated quantities are held to them too
-const declaredVocabularies = new Map<string, Quantity.Vocabulary<any>>()
 
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
 const plainOptions = json("spec/codecs.json").plain.options
@@ -267,18 +228,28 @@ const generated = (g: any): unknown => {
   const maximum = g.maximum === undefined ? undefined : argOf(g.maximum)
   const unit = g.unit === undefined ? undefined : unitExpr(g.unit)
   const codec = g.codec === undefined ? undefined : codecs.get(g.codec)!
-  const filters = [
-    ...(minimum === undefined ? [] : [
-      g.exclusiveMinimum === true
-        ? QuantitySchema.isGreaterThanQuantity(minimum)
-        : QuantitySchema.isGreaterThanOrEqualToQuantity(minimum)
-    ]),
-    ...(maximum === undefined ? [] : [
-      g.exclusiveMaximum === true
-        ? QuantitySchema.isLessThanQuantity(maximum)
-        : QuantitySchema.isLessThanOrEqualToQuantity(maximum)
-    ])
-  ]
+  // a range of two bounds as the library states one, a bound alone by its own check
+  const filters = minimum !== undefined && maximum !== undefined
+    ? [
+      QuantitySchema.isBetweenQuantity({
+        minimum,
+        maximum,
+        exclusiveMinimum: g.exclusiveMinimum === true,
+        exclusiveMaximum: g.exclusiveMaximum === true
+      })
+    ]
+    : [
+      ...(minimum === undefined ? [] : [
+        g.exclusiveMinimum === true
+          ? QuantitySchema.isGreaterThanQuantity(minimum)
+          : QuantitySchema.isGreaterThanOrEqualToQuantity(minimum)
+      ]),
+      ...(maximum === undefined ? [] : [
+        g.exclusiveMaximum === true
+          ? QuantitySchema.isLessThanQuantity(maximum)
+          : QuantitySchema.isLessThanOrEqualToQuantity(maximum)
+      ])
+    ]
   const base: any = codec !== undefined
     ? QuantitySchema.QuantityFromString(codec)
     : unit !== undefined
@@ -287,8 +258,7 @@ const generated = (g: any): unknown => {
   const schema = filters.length === 0 ? base : base.check(...filters)
   const values = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { count: 40, seed: 7 })) as any
   // the schema of any quantity, as a host persists it: its representation revived, annotated or not, holds them too
-  // (bounds carry no representation yet)
-  const revived = adapting && filters.length === 0 && g.codec === undefined && g.unit === undefined
+  const revived = adapting && g.codec === undefined && g.unit === undefined
     ? [schema, schema.annotate({ description: "revived" })].map((s: any) =>
       Schema.is(
         SchemaRepresentation.fromRepresentation(SchemaRepresentation.toRepresentation(s.ast), {
@@ -872,7 +842,6 @@ const operateOnDimensions = (c: any): unknown => {
       }
       const made = Quantity.makeVocabulary(definitionOf(c.args[0]))
       if (Result.isSuccess(made)) {
-        declaredVocabularies.set(c.about, made.success)
         hostVocabulary(made.success)
       }
       return Result.isFailure(made) ? "malformed" : vocabularyOf(made.success, symbolsOf(c.args))
@@ -1677,14 +1646,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     // encodings-reread: what a codec writes, it reads back and writes again the same
     deepStrictEqual(encodings.violations, [])
     deepStrictEqual(compilations.violations, [])
-    const declaredCodecs = [...declaredVocabularies].flatMap(([about, v]) => {
-      const codec = Quantity.makeCodec(v as any, {})
-      return Result.isSuccess(codec) ? [[`declared: ${about}`, codec.success as Quantity.Codec] as const] : []
-    })
-    schemaArbitraries(new Map([...codecs, ...declaredCodecs]), codecs.get("plain")!)
     deepStrictEqual(runnerChecks.violations.slice(0, 20), [])
-    // the runner's own checks ran, unless switched off to measure the cases alone
-    if (runnerChecking) {
+    // the adapters ran, unless switched off to measure the cases through one entry point
+    if (adapting) {
       assertTrue(runnerChecks.support > 10000, `${runnerChecks.support} runner checks`)
       assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
     }

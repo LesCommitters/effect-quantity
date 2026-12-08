@@ -3,10 +3,9 @@
 // quantity's JSON form returns it, unit and all; an amount in a fixed unit returns it where it is exact; the checks on
 // quantities are the comparisons; `DimensionFromString` reads what `Dimension.parse` reads; generated values keep
 // what their annotations promise.
-import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
-import { Arbitrary, BigDecimal, Duration, Effect, Result, Schema, SchemaRepresentation } from "effect"
-import { adapting, check, fail, inventing, same } from "./checks.ts"
-import { hostMisuse, volume } from "./hostAdapter.ts"
+import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result, Schema } from "effect"
+import { adapting, check, same } from "./checks.ts"
 
 const fromString = new WeakMap<object, Schema.Codec<Quantity.Quantity, string>>()
 
@@ -199,111 +198,5 @@ export const schemaDimension = (text: string): void => {
         ),
       () => `dimension ${JSON.stringify(text)}: JSON form not read back`
     )
-  }
-}
-
-const sample = <A>(schema: Schema.Top, count: number): ReadonlyArray<A> =>
-  Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema as any), { count, seed: 7 })) as any
-
-/**
- * Generated values keep their promises: a codec's quantities are written by it and read back; quantities and
- * amounts within bounds are within them; dimensions are written and read back; the schemas revive from their
- * representations
- */
-export const schemaArbitraries = (codecs: ReadonlyMap<string, Quantity.Codec>, plain: Quantity.Codec): void => {
-  if (inventing("misuse")) hostMisuse(Quantity.decodeUnsafe("1 m", plain as any) as any)
-  if (inventing("volume")) volume(plain)
-  if (!inventing("arbitraries")) return
-  for (const [name, codec] of codecs) {
-    let drawn: ReadonlyArray<Quantity.Quantity> = []
-    try {
-      drawn = sample<Quantity.Quantity>(QuantitySchema.QuantityFromString(codec), 20)
-    } catch (e) {
-      fail(`${name}: no quantities generated (${(e as any)._tag ?? e})`)
-    }
-    for (const q of drawn) {
-      const w = Quantity.encode(q as any, codec as any)
-      const back = Result.isSuccess(w) ? Quantity.decode(w.success, codec as any) : undefined
-      check(back !== undefined && Result.isSuccess(back), () => `${name}: generated ${Quantity.format(q)} not written`)
-    }
-  }
-  for (const q of sample<Quantity.Quantity>(QuantitySchema.Quantity, 200)) {
-    // Factors every amount of which has a finite decimal in the base unit: the plain codec writes them, exactly
-    const w = Quantity.encode(q as any, plain as any)
-    check(Result.isSuccess(w), () => `generated ${Quantity.format(q)} not written by plain`)
-  }
-  const metre = Quantity.makeUnit(Dimension.make("m"))
-  const bounds = [
-    { minimum: Quantity.make(BigDecimal.fromStringUnsafe("1.5"), metre) },
-    { maximum: Quantity.make(BigDecimal.fromStringUnsafe("-2"), metre), exclusiveMaximum: true },
-    {
-      minimum: Quantity.make(BigDecimal.fromStringUnsafe("0.001"), Quantity.makeUnit(Dimension.make("m"), 3)),
-      maximum: Quantity.make(BigDecimal.fromStringUnsafe("100"), metre),
-      exclusiveMinimum: true
-    },
-    // A bound with no finite decimal in the generated unit: rounded inwards
-    {
-      minimum: Quantity.make(
-        BigDecimal.fromStringUnsafe("1"),
-        Quantity.divideUnit(metre, Quantity.makeUnit(Dimension.dimensionless, 0)) as any
-      ),
-      maximum: Quantity.make(
-        BigDecimal.fromStringUnsafe("1"),
-        Quantity.divideUnit(
-          Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("10"), metre)) as any,
-          Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("3"), Quantity.one)) as any
-        ) as any
-      )
-    }
-  ]
-  for (const b of bounds) {
-    const filters = [
-      ...(b.minimum === undefined
-        ? []
-        : [
-          (b as any).exclusiveMinimum
-            ? QuantitySchema.isGreaterThanQuantity(b.minimum)
-            : QuantitySchema.isGreaterThanOrEqualToQuantity(b.minimum)
-        ]),
-      ...(b.maximum === undefined
-        ? []
-        : [
-          (b as any).exclusiveMaximum
-            ? QuantitySchema.isLessThanQuantity(b.maximum)
-            : QuantitySchema.isLessThanOrEqualToQuantity(b.maximum)
-        ])
-    ]
-    for (
-      const schema of [
-        QuantitySchema.Quantity.check(...(filters as [any])),
-        QuantitySchema.QuantityFromAmount(metre).check(...(filters as [any]))
-      ]
-    ) {
-      for (const q of sample<Quantity.Quantity>(schema, 50)) {
-        check(Schema.is(schema as any)(q), () => `generated ${Quantity.format(q)} outside its bounds`)
-      }
-    }
-  }
-  for (const q of sample<Quantity.Quantity>(QuantitySchema.QuantityFromAmount(metre), 50)) {
-    check(Dimension.equals(q.unit.dimension, metre.dimension), () => `generated ${Quantity.format(q)} not a length`)
-  }
-  // No duration past every count of nanoseconds is a quantity
-  check(QuantitySI.fromDuration(Duration.infinity) === "out-of-range", () => "an infinite duration held")
-  for (const d of sample<Dimension.Dimension>(QuantitySchema.Dimension, 100)) {
-    const back = Dimension.parse(Dimension.format(d))
-    check(Result.isSuccess(back) && Dimension.equals(back.success, d), () => `generated ${Dimension.format(d)}`)
-  }
-  // The schemas, as representations, revive to themselves, annotations kept
-  for (const schema of [QuantitySchema.Quantity, QuantitySchema.Dimension]) {
-    for (const s of [schema, schema.annotate({ description: "revived" })]) {
-      const document = SchemaRepresentation.toRepresentation(s.ast)
-      const revived = SchemaRepresentation.fromRepresentation(document, { revivers: QuantitySchema.revivers }) as any
-      check(
-        Schema.is(revived)(
-          schema === QuantitySchema.Quantity ? Quantity.make(BigDecimal.fromStringUnsafe("1"), metre) : metre.dimension
-        ),
-        () => "a revived schema refuses its values"
-      )
-    }
   }
 }

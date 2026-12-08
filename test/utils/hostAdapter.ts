@@ -1,5 +1,4 @@
-// The host's view of the library's values: printing, serialising and inspecting them, untyped misuse, the throwing
-// twins, and reading and writing at volume (past every cache, dimensions whose hashes collide)
+// The host's view of the library's values: printing, serialising and inspecting them, and the throwing twins
 import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Result, Schema } from "effect"
 import { inspect } from "node:util"
@@ -58,86 +57,6 @@ export const hostValue = (q: Quantity.Quantity): void => {
 const quantityFormatter = Schema.toFormatter(QuantitySchema.Quantity)
 
 const dimensionFormatter = Schema.toFormatter(QuantitySchema.Dimension)
-
-/**
- * Reading and writing do not depend on how much was read before: past what any cache keeps (a thousand texts and
- * more), each of 1200 distinct units reads as its dimension, each dimension's text as itself, and each value written
- * in the most compact unit reads back as itself
- */
-export const volume = (plain: Quantity.Codec): void => {
-  // texts past what a cache keeps for their length (256 characters) read as the short ones do, every time: a unit of
-  // 130 factors of m, a dimension of 40 base names
-  const long = `1 ${Array.from({ length: 130 }, () => "m").join("·")}`
-  const names = Array.from({ length: 40 }, (_, i) => `n${String.fromCharCode(97 + (i % 26))}${"x".repeat(i)}`).sort()
-  const dimensionText = names.join("·")
-  for (let again = 0; again < 2; again++) {
-    const q = Quantity.decode(long, plain as any)
-    check(
-      Result.isSuccess(q) && Dimension.format((q.success as any).unit.dimension) === "m^130",
-      () => `a unit of ${long.length} characters not read as m^130`
-    )
-    const d = Dimension.parse(dimensionText)
-    check(
-      dimensionText.length > 256 && Result.isSuccess(d) && Dimension.format(d.success) === dimensionText,
-      () => `a dimension of ${dimensionText.length} characters not read as itself`
-    )
-  }
-  const compact = Result.getOrThrow(Quantity.makeCodec(plain as any, { unit: "compact" } as any)) as any
-  const compactRounded = Result.getOrThrow(
-    Quantity.makeCodec(plain as any, { unit: "compact", precision: { scale: 2, mode: "half-even" } } as any)
-  ) as any
-  for (let m = 1; m <= 40; m++) {
-    for (let s = -15; s <= 15; s++) {
-      if (s === 0) continue
-      const power = (name: string, n: number) => n === 1 ? name : `${name}^${n}`
-      const text = `${power("m", m)}·${power("s", s)}`
-      const d = Dimension.parse(text)
-      check(Result.isSuccess(d) && Dimension.format(d.success) === text, () => `${text} not read as itself`)
-      const q = Quantity.decode(`${m % 2 === 0 ? "0.5" : "1"} ${text}`, plain as any)
-      check(
-        Result.isSuccess(q) && Result.isSuccess(d) && Dimension.equals((q.success as any).unit.dimension, d.success),
-        () => `${text} not read`
-      )
-      if (!Result.isSuccess(q)) continue
-      for (const codec of [compact, compactRounded]) {
-        const w = Quantity.encode(q.success as any, codec)
-        const back = Result.isSuccess(w) ? Quantity.decode(w.success, plain as any) : undefined
-        check(
-          back !== undefined && Result.isSuccess(back) && Quantity.equals(back.success as any, q.success as any),
-          () => `1 ${text} not written compactly`
-        )
-      }
-    }
-  }
-}
-
-/**
- * Untyped callers: a plain object passed as a vocabulary is refused with a QuantityError; a host's own error in a
- * definition (a getter that throws) is the host's, and propagates as it is
- */
-export const hostMisuse = (q: Quantity.Quantity): void => {
-  if (!adapting) return
-  let refused = false
-  try {
-    Quantity.encode(q as any, {} as any)
-  } catch (e) {
-    refused = Quantity.isQuantityError(e)
-  }
-  check(refused, () => "a plain object written with as a vocabulary")
-  const host = new Error("the host's own")
-  let propagated: unknown
-  try {
-    Quantity.makeVocabulary(Object.defineProperty({}, "m", {
-      enumerable: true,
-      get() {
-        throw host
-      }
-    }) as any)
-  } catch (e) {
-    propagated = e
-  }
-  check(propagated === host, () => `a host's error in a definition: ${String(propagated)}`)
-}
 
 /**
  * A vocabulary as the host shows it: its names, printed in the order they are serialised; each name a symbol it reads

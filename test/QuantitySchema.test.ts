@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
-import { BigDecimal, Schema, SchemaRepresentation } from "effect"
+import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { Arbitrary, BigDecimal, Effect, Result, Schema, SchemaRepresentation } from "effect"
 import { TestSchema } from "effect/testing"
 
 describe("QuantitySchema", () => {
@@ -72,6 +72,60 @@ describe("QuantitySchema", () => {
         Schema.encodeUnknownSync(Schema.toCodecJson(revived as Schema.Codec<unknown>))(value),
         Schema.encodeUnknownSync(Schema.toCodecJson(schema))(value)
       )
+    }
+  })
+  it("revives a schema bounded by quantities, its bounds exact", () => {
+    const metres = (s: string) => Quantity.make(BigDecimal.fromStringUnsafe(s), Quantity.makeUnit(Dimension.make("m")))
+    for (
+      const [check, inside, outside] of [
+        [QuantitySchema.isGreaterThanQuantity(metres("1.5")), "1.6", "1.5"],
+        [QuantitySchema.isGreaterThanOrEqualToQuantity(metres("1.5")), "1.5", "1.4"],
+        [QuantitySchema.isLessThanQuantity(metres("-2")), "-2.1", "-2"],
+        [QuantitySchema.isLessThanOrEqualToQuantity(metres("-2")), "-2", "-1.9"],
+        [
+          QuantitySchema.isBetweenQuantity({ minimum: metres("1"), maximum: metres("2"), exclusiveMaximum: true }),
+          "1",
+          "2"
+        ]
+      ] as const
+    ) {
+      for (
+        const schema of [
+          QuantitySchema.Quantity.check(check),
+          QuantitySchema.Quantity.check(check).annotate({ title: "t" })
+        ]
+      ) {
+        const document = SchemaRepresentation.toRepresentation(schema.ast)
+        const revived = SchemaRepresentation.fromRepresentation(document, { revivers: QuantitySchema.revivers }) as any
+        assertTrue(Schema.is(revived)(metres(inside)))
+        assertTrue(!Schema.is(revived)(metres(outside)))
+      }
+    }
+    // a bound past what the JSON form holds: the check works, its persisted form is refused when revived
+    const huge = Quantity.make(BigDecimal.fromStringUnsafe("1e2000"), Quantity.makeUnit(Dimension.make("m")))
+    const schema = QuantitySchema.Quantity.check(QuantitySchema.isLessThanQuantity(huge))
+    assertTrue(Schema.is(schema)(metres("1")))
+    const document = SchemaRepresentation.toRepresentation(schema.ast)
+    assertTrue(
+      Result.isFailure(
+        Result.try(() => SchemaRepresentation.fromRepresentation(document, { revivers: QuantitySchema.revivers }))
+      )
+    )
+  })
+  it("generates dimensions written and read back, and quantities the plain codec writes", () => {
+    const sample = <A>(schema: Schema.Top, count: number): ReadonlyArray<A> =>
+      Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema as any), { count, seed: 7 })) as any
+    for (const d of sample<Dimension.Dimension>(QuantitySchema.Dimension, 100)) {
+      const back = Dimension.parse(Dimension.format(d))
+      assertTrue(Result.isSuccess(back) && Dimension.equals(back.success, d))
+    }
+    // factors every amount of which has a finite decimal in the base unit: the plain codec writes them, exactly
+    // (the names it draws: A, kg, m, s, EUR)
+    const plain = Result.getOrThrow(
+      Quantity.makeCodec(Result.getOrThrow(Quantity.merge(QuantitySI.vocabulary, Quantity.vocabulary({ EUR: {} }))), {})
+    ) as any
+    for (const q of sample<Quantity.Quantity>(QuantitySchema.Quantity, 200)) {
+      assertTrue(Result.isSuccess(Quantity.encode(q as any, plain)))
     }
   })
 })

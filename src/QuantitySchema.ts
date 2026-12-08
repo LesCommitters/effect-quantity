@@ -285,6 +285,20 @@ export const Quantity: Quantity = Schema.declare(
     toFormatter: () => described
   }
 )
+// A bound, as a representation carries it: the quantity in its JSON form, exact
+const BoundJson = Schema.toCodecJson(Quantity)
+// One the JSON form cannot hold (an amount past its 1000 digits) is undefined
+const boundJson = (bound: Quantity_.Quantity): Schema.Json | undefined =>
+  Option_.getOrUndefined(Schema.encodeOption(BoundJson)(bound)) as Schema.Json | undefined
+// A bound check's representation, so that a schema bounded by quantities persists and revives (see revivers); a bound
+// the JSON form cannot hold leaves the check without one, and persisting its schema fails (a missing representation)
+const represented = (
+  id: string,
+  payload: { readonly [key: string]: Schema.Json | undefined }
+): Schema.Annotations.Filter =>
+  Object.values(payload).includes(undefined)
+    ? {}
+    : { representation: { id: `@lescommitters/effect-quantity/${id}`, payload: payload as Schema.JsonObject } }
 // A bound's check, failing quantities of another dimension than the bound's: `Quantity.Order` orders dimensions
 // first, so `> 1 m` alone would hold for every time
 const ofBoundDimension = (
@@ -323,10 +337,12 @@ export const isGreaterThanQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsGreaterThan({ order: Quantity_.Order, formatter: described })(bound, annotations),
-    [
-      bound
-    ]
+    Schema.makeIsGreaterThan({
+      order: Quantity_.Order,
+      formatter: described,
+      annotate: (b) => represented("isGreaterThanQuantity", { exclusiveMinimum: boundJson(b) })
+    })(bound, annotations),
+    [bound]
   )
 /**
  * Validates that a quantity is greater than or equal to the specified quantity (inclusive), in any unit of its
@@ -345,7 +361,11 @@ export const isGreaterThanOrEqualToQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsGreaterThanOrEqualTo({ order: Quantity_.Order, formatter: described })(bound, annotations),
+    Schema.makeIsGreaterThanOrEqualTo({
+      order: Quantity_.Order,
+      formatter: described,
+      annotate: (b) => represented("isGreaterThanOrEqualToQuantity", { minimum: boundJson(b) })
+    })(bound, annotations),
     [bound]
   )
 /**
@@ -364,9 +384,14 @@ export const isLessThanQuantity: (
   exclusiveMaximum: Quantity_.Quantity,
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
-  ofBoundDimension(Schema.makeIsLessThan({ order: Quantity_.Order, formatter: described })(bound, annotations), [
-    bound
-  ])
+  ofBoundDimension(
+    Schema.makeIsLessThan({
+      order: Quantity_.Order,
+      formatter: described,
+      annotate: (b) => represented("isLessThanQuantity", { exclusiveMaximum: boundJson(b) })
+    })(bound, annotations),
+    [bound]
+  )
 /**
  * Validates that a quantity is less than or equal to the specified quantity (inclusive), in any unit of its
  * dimension.
@@ -384,7 +409,11 @@ export const isLessThanOrEqualToQuantity: (
   annotations?: Schema.Annotations.Filter
 ) => SchemaAST.Filter<Quantity_.Quantity> = (bound, annotations) =>
   ofBoundDimension(
-    Schema.makeIsLessThanOrEqualTo({ order: Quantity_.Order, formatter: described })(bound, annotations),
+    Schema.makeIsLessThanOrEqualTo({
+      order: Quantity_.Order,
+      formatter: described,
+      annotate: (b) => represented("isLessThanOrEqualToQuantity", { maximum: boundJson(b) })
+    })(bound, annotations),
     [bound]
   )
 /**
@@ -406,7 +435,17 @@ export const isBetweenQuantity: (options: {
   readonly exclusiveMaximum?: boolean | undefined
 }, annotations?: Schema.Annotations.Filter) => SchemaAST.Filter<Quantity_.Quantity> = (options, annotations) =>
   ofBoundDimension(
-    Schema.makeIsBetween({ order: Quantity_.Order, formatter: described })(options, annotations),
+    Schema.makeIsBetween({
+      order: Quantity_.Order,
+      formatter: described,
+      annotate: (o) =>
+        represented("isBetweenQuantity", {
+          minimum: boundJson(o.minimum),
+          maximum: boundJson(o.maximum),
+          ...(o.exclusiveMinimum === true ? { exclusiveMinimum: true } : {}),
+          ...(o.exclusiveMaximum === true ? { exclusiveMaximum: true } : {})
+        })
+    })(options, annotations),
     [options.minimum, options.maximum]
   )
 /**
@@ -655,23 +694,138 @@ export const QuantityReviver: SchemaRepresentation.DeclarationReviver<null> = fi
   Quantity
 )
 
+const boundReviver = <K extends string>(
+  name: string,
+  key: K,
+  make: (bound: Quantity_.Quantity, annotations?: Schema.Annotations.Filter) => SchemaAST.Filter<Quantity_.Quantity>
+) =>
+  SchemaRepresentation.makeReviverFilter(
+    `@lescommitters/effect-quantity/${name}`,
+    Schema.Struct({ [key]: BoundJson } as { readonly [k in K]: typeof BoundJson }),
+    ({ annotations, payload }) =>
+      make((payload as unknown as { readonly [k: string]: Quantity_.Quantity })[key], annotations)
+  )
+
 /**
- * The revivers of this module's declarations, to pass to
+ * Reviver for persisted {@link isGreaterThanQuantity} checks.
+ *
+ * @see {@link revivers} for every reviver of this module
+ * @stability unstable
+ * @category representation
+ * @since 0.1.0
+ */
+export const isGreaterThanQuantityReviver: SchemaRepresentation.FilterReviver<{
+  readonly exclusiveMinimum: Quantity_.Quantity
+}> = boundReviver(
+  "isGreaterThanQuantity",
+  "exclusiveMinimum",
+  isGreaterThanQuantity
+)
+
+/**
+ * Reviver for persisted {@link isGreaterThanOrEqualToQuantity} checks.
+ *
+ * @see {@link revivers} for every reviver of this module
+ * @stability unstable
+ * @category representation
+ * @since 0.1.0
+ */
+export const isGreaterThanOrEqualToQuantityReviver: SchemaRepresentation.FilterReviver<{
+  readonly minimum: Quantity_.Quantity
+}> = boundReviver(
+  "isGreaterThanOrEqualToQuantity",
+  "minimum",
+  isGreaterThanOrEqualToQuantity
+)
+
+/**
+ * Reviver for persisted {@link isLessThanQuantity} checks.
+ *
+ * @see {@link revivers} for every reviver of this module
+ * @stability unstable
+ * @category representation
+ * @since 0.1.0
+ */
+export const isLessThanQuantityReviver: SchemaRepresentation.FilterReviver<{
+  readonly exclusiveMaximum: Quantity_.Quantity
+}> = boundReviver(
+  "isLessThanQuantity",
+  "exclusiveMaximum",
+  isLessThanQuantity
+)
+
+/**
+ * Reviver for persisted {@link isLessThanOrEqualToQuantity} checks.
+ *
+ * @see {@link revivers} for every reviver of this module
+ * @stability unstable
+ * @category representation
+ * @since 0.1.0
+ */
+export const isLessThanOrEqualToQuantityReviver: SchemaRepresentation.FilterReviver<{
+  readonly maximum: Quantity_.Quantity
+}> = boundReviver(
+  "isLessThanOrEqualToQuantity",
+  "maximum",
+  isLessThanOrEqualToQuantity
+)
+
+/**
+ * Reviver for persisted {@link isBetweenQuantity} checks.
+ *
+ * @see {@link revivers} for every reviver of this module
+ * @stability unstable
+ * @category representation
+ * @since 0.1.0
+ */
+export const isBetweenQuantityReviver: SchemaRepresentation.FilterReviver<{
+  readonly minimum: Quantity_.Quantity
+  readonly maximum: Quantity_.Quantity
+  readonly exclusiveMinimum?: boolean
+  readonly exclusiveMaximum?: boolean
+}> = SchemaRepresentation
+  .makeReviverFilter(
+    "@lescommitters/effect-quantity/isBetweenQuantity",
+    Schema.Struct({
+      minimum: BoundJson,
+      maximum: BoundJson,
+      exclusiveMinimum: Schema.optionalKey(Schema.Boolean),
+      exclusiveMaximum: Schema.optionalKey(Schema.Boolean)
+    }),
+    ({ annotations, payload }) => isBetweenQuantity(payload, annotations)
+  )
+
+/**
+ * The revivers of this module's declarations and bound checks, to pass to
  * `SchemaRepresentation.fromRepresentation` with Effect's own: Effect does not
  * know these declarations, so a persisted schema using them is revived only
  * with these.
  *
- * **Example** (Reviving a persisted quantity schema)
+ * **Example** (Reviving a persisted quantity schema, bounds included)
  *
  * ```ts import.meta.vitest
- * import { SchemaRepresentation } from "effect"
- * import { QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { BigDecimal, Schema, SchemaRepresentation } from "effect"
+ * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
  *
- * const document = SchemaRepresentation.toRepresentation(QuantitySchema.Quantity.ast)
+ * const metre = Quantity.makeUnit(Dimension.make("m"))
+ * const metres = (s: string) => Quantity.make(BigDecimal.fromStringUnsafe(s), metre)
+ * const Length = QuantitySchema.Quantity.check(QuantitySchema.isGreaterThanOrEqualToQuantity(metres("1.5")))
+ *
+ * const document = SchemaRepresentation.toRepresentation(Length.ast)
  * const revived = SchemaRepresentation.fromRepresentation(document, { revivers: QuantitySchema.revivers })
+ * Schema.is(revived as typeof Length)(metres("2")) // => true
+ * Schema.is(revived as typeof Length)(metres("1")) // => false
  * ```
  *
  * @category representation
  * @since 0.1.0
  */
-export const revivers: ReadonlyArray<SchemaRepresentation.AnyReviver> = [DimensionReviver, QuantityReviver]
+export const revivers: ReadonlyArray<SchemaRepresentation.AnyReviver> = [
+  DimensionReviver,
+  QuantityReviver,
+  isGreaterThanQuantityReviver,
+  isGreaterThanOrEqualToQuantityReviver,
+  isLessThanQuantityReviver,
+  isLessThanOrEqualToQuantityReviver,
+  isBetweenQuantityReviver
+]
