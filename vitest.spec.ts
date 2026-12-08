@@ -5,9 +5,11 @@
 import { defineConfig } from "vitest/config"
 import base from "./vitest.config.ts"
 
-// QUANTITY_SPEC_CASES_ONLY=1 (`coverage-spec-cases`): the runner's own checks off, what the cases alone cover is
-// reported, with no threshold; the ratchet holds the cases and the runner's checks together
-const casesOnly = process.env.QUANTITY_SPEC_CASES_ONLY === "1"
+// QUANTITY_SPEC_CASES_ONLY=1 (`coverage-spec-cases`): the runner's invented checks off, the cases and the adapters
+// that give them to the library's other entry points (Schema, twins, durations, host views): held at 100, every branch
+// reached by a case of the specification. `bare` (the cases through one entry point) is reported, with no threshold
+const level = process.env.QUANTITY_SPEC_CASES_ONLY
+const casesOnly = level !== undefined
 
 export default defineConfig({
   ...base,
@@ -18,10 +20,12 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.ts"],
       reporter: ["text-summary", "json-summary", "json"],
-      reportsDirectory: casesOnly ? "reports/coverage-spec-cases" : "reports/coverage-spec",
+      reportsDirectory: casesOnly
+        ? `reports/coverage-spec-cases-${process.env.QUANTITY_SPEC_CASES_ONLY}`
+        : "reports/coverage-spec",
       // against quantity-spec 0.8.0 in progress: operations (sign to sumByDimension), dimensions, units, dimension checks, views,
       // limit values (D58), canonical text (D59), compiled writers, the Schema adapter, durations, points and host protocols held to every case (2026-12-08)
-      ...(casesOnly ? {} : { thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 } })
+      ...(level === "bare" ? {} : { thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 } })
     }
   }
 })

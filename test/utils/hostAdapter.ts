@@ -1,16 +1,16 @@
 // The host's view of the library's values: printing, serialising and inspecting them, untyped misuse, the throwing
 // twins, and reading and writing at volume (past every cache, dimensions whose hashes collide)
 import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash, Result, Schema } from "effect"
+import { BigDecimal, Equal, Result, Schema } from "effect"
 import { inspect } from "node:util"
-import { check, runnerChecking } from "./checks.ts"
+import { adapting, check } from "./checks.ts"
 
 /**
  * A value as the host shows it: printed, serialised and inspected as its text; its unit and dimension too, each equal
  * only to its own kind; piped through a function, that function's result
  */
 export const hostValue = (q: Quantity.Quantity): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   // Long values print as the short ones do: their texts, a thousand digits and more, are not written again here
   const a = BigDecimal.normalize(q.amount)
   if (Math.abs(a.scale - q.unit.scale) > 1000 || a.value.toString(16).length > 800) return
@@ -112,26 +112,11 @@ export const volume = (plain: Quantity.Codec): void => {
 }
 
 /**
- * Dimensions whose hashes collide stay distinct, each read as itself every time: `qdgldg` and `a·qcge^2` hash alike
- * (found by search; the check fails first if the hash changes and they no longer collide)
- */
-export const collidingDimensions = (): void => {
-  const [x, y] = ["qdgldg", "a·qcge^2"].map((t) => Dimension.parseUnsafe(t))
-  check(Hash.hash(x) === Hash.hash(y), () => "qdgldg and a·qcge^2 no longer collide: search for another pair")
-  check(
-    !Dimension.equals(x, y) && !Equal.equals(x, y) && Dimension.format(x) === "qdgldg" &&
-      Dimension.format(y) === "a·qcge^2" && Dimension.parseUnsafe("a·qcge^2") === y &&
-      Dimension.parseUnsafe("qdgldg") === x,
-    () => "two dimensions whose hashes collide taken for one another"
-  )
-}
-
-/**
  * Untyped callers: a plain object passed as a vocabulary is refused with a QuantityError; a host's own error in a
  * definition (a getter that throws) is the host's, and propagates as it is
  */
 export const hostMisuse = (q: Quantity.Quantity): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   let refused = false
   try {
     Quantity.encode(q as any, {} as any)
@@ -159,7 +144,7 @@ export const hostMisuse = (q: Quantity.Quantity): void => {
  * as the unit serialised with it, and every unit it reads named (a symbol read in two spellings is named once)
  */
 export const hostVocabulary = (v: Quantity.Vocabulary<any>): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const reads = v.units as Record<string, Quantity.Unit>
   const shown = (JSON.parse(JSON.stringify(v)) as { units: Record<string, string> }).units
   const named = Object.keys(shown)
@@ -178,7 +163,7 @@ export const unsafeTwin = <A>(
   same: (x: A, y: A) => boolean,
   what: string
 ) => {
-  if (!runnerChecking) return
+  if (!adapting) return
   let got: A | undefined
   let thrown = false
   try {

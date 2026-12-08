@@ -271,7 +271,8 @@ const sameEntries = (xs: Entries, ys: Entries): boolean => {
   return true
 }
 
-const interned = new Map<number, DimensionImpl | Array<DimensionImpl>>()
+// A bucket per hash: dimensions whose hashes collide share one
+const interned = new Map<number, Array<DimensionImpl>>()
 let internedCount = 0
 
 // `exponents` must already be canonical; returns the interned dimension with these exponents
@@ -279,17 +280,12 @@ const unchecked = <D extends Exponents>(exponents: Entries): Dimension<D> => {
   const hash = hashEntries(exponents)
   const bucket = interned.get(hash)
   if (bucket !== undefined) {
-    if (bucket instanceof DimensionImpl) {
-      if (sameEntries(bucket.exponents, exponents)) return bucket as any
-    } else {
-      for (const d of bucket) if (sameEntries(d.exponents, exponents)) return d as any
-    }
+    for (const d of bucket) if (sameEntries(d.exponents, exponents)) return d as any
   }
   const self = new DimensionImpl(exponents, hash)
   if (internedCount < internLimit) {
     internedCount++
-    if (bucket === undefined) interned.set(hash, self)
-    else if (bucket instanceof DimensionImpl) interned.set(hash, [bucket, self])
+    if (bucket === undefined) interned.set(hash, [self])
     else bucket.push(self)
   }
   return self as any

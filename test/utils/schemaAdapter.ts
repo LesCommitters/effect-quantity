@@ -5,8 +5,8 @@
 // what their annotations promise.
 import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
 import { Arbitrary, BigDecimal, Duration, Effect, Result, Schema, SchemaRepresentation } from "effect"
-import { check, fail, runnerChecking, same } from "./checks.ts"
-import { collidingDimensions, hostMisuse, volume } from "./hostAdapter.ts"
+import { adapting, check, fail, inventing, same } from "./checks.ts"
+import { hostMisuse, volume } from "./hostAdapter.ts"
 
 const fromString = new WeakMap<object, Schema.Codec<Quantity.Quantity, string>>()
 
@@ -29,7 +29,7 @@ export const schemaRead = (
   text: string,
   direct: Result.Result<Quantity.Quantity, Quantity.QuantityError>
 ): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const decimal = /\d/.test(text) && BigDecimal.fromString(text)._tag === "Some"
   const parts = Schema.decodeUnknownResult(json)({ amount: text, dimension: "m", scale: 0 })
   check(Result.isSuccess(parts) === decimal, () => `JSON form with the amount ${JSON.stringify(text)}`)
@@ -50,7 +50,7 @@ export const schemaWrite = (
   q: Quantity.Quantity,
   direct: Result.Result<string, Quantity.QuantityError>
 ): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const r = Schema.encodeUnknownResult(schemaOf(codec))(q)
   check(
     Result.isSuccess(direct) ? Result.isSuccess(r) && r.success === direct.success : Result.isFailure(r),
@@ -74,7 +74,7 @@ const amountIn = (unit: Quantity.Unit) => {
  * bounds); its amount in its own unit read back is it; in the base unit, it is where that amount is exact
  */
 export const schemaValue = (q: Quantity.Quantity): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const encoded = Schema.encodeUnknownResult(json)(q)
   if (Result.isSuccess(encoded)) {
     const back = Schema.decodeUnknownResult(json)(encoded.success)
@@ -112,7 +112,7 @@ export const schemaValue = (q: Quantity.Quantity): void => {
 
 /** Two quantities compared: each check on quantities agrees with the sign; of two dimensions, every check fails */
 export const schemaCompare = (a: Quantity.Quantity, b: Quantity.Quantity, sign: number | undefined): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const holds = (filter: any) => Schema.is(QuantitySchema.Quantity.check(filter))(a)
   const one = Dimension.equals(a.unit.dimension, b.unit.dimension)
   const expect = (want: boolean) => one && want
@@ -174,7 +174,7 @@ const dimensionJson = Schema.toCodecJson(QuantitySchema.Dimension)
 
 /** A dimension's text through `DimensionFromString`: what `Dimension.parse` reads; its JSON form returns it */
 export const schemaDimension = (text: string): void => {
-  if (!runnerChecking) return
+  if (!adapting) return
   const direct = Dimension.parse(text)
   const r = Schema.decodeUnknownResult(QuantitySchema.DimensionFromString)(text)
   check(
@@ -211,10 +211,9 @@ const sample = <A>(schema: Schema.Top, count: number): ReadonlyArray<A> =>
  * representations
  */
 export const schemaArbitraries = (codecs: ReadonlyMap<string, Quantity.Codec>, plain: Quantity.Codec): void => {
-  if (!runnerChecking) return
-  hostMisuse(Quantity.decodeUnsafe("1 m", plain as any) as any)
-  collidingDimensions()
-  volume(plain)
+  if (inventing("misuse")) hostMisuse(Quantity.decodeUnsafe("1 m", plain as any) as any)
+  if (inventing("volume")) volume(plain)
+  if (!inventing("arbitraries")) return
   for (const [name, codec] of codecs) {
     let drawn: ReadonlyArray<Quantity.Quantity> = []
     try {

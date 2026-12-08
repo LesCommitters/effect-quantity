@@ -43,7 +43,8 @@
     "quantity-codegen": "node scripts/quantity/generate.ts",
     "quantity-vendor": "node scripts/quantity/vendor.ts",
     "coverage-spec": "vitest run --config vitest.spec.ts --coverage",
-    "coverage-spec-cases": "QUANTITY_SPEC_CASES_ONLY=1 vitest run --config vitest.spec.ts --coverage"
+    "coverage-spec-cases": "QUANTITY_SPEC_CASES_ONLY=1 vitest run --config vitest.spec.ts --coverage",
+    "coverage-spec-bare": "QUANTITY_SPEC_CASES_ONLY=bare vitest run --config vitest.spec.ts --coverage"
   },
   "peerDependencies": {
     "effect": "^4.2.0"

@@ -1270,6 +1270,8 @@ class Lexicon extends internal.Value {
   lastUnit: Unit | undefined = undefined
   // Tokens by their lower case, for codecs reading units in any case; made on first use
   folded: Map<string, Unit> | undefined = undefined
+  // A pair's encoder: the units its symbols name when written (writtenUnit); undefined for one codec
+  encoder: Lexicon | undefined = undefined
   // The powers of its symbols (`a^j`, `j` in ±1, ±2, ±3) by unit, for writing composite units; made on first use
   powers: Map<string, Array<readonly [string, number]>> | undefined = undefined
   // How numbers are written and read, and its pattern for amounts
@@ -1925,8 +1927,8 @@ export interface CodecOptions<Units = UnitTable> {
     | "as-is"
     | "compact"
     | "base"
-    // A chooser typed with its symbols is checked at compile time; one returning `string`, each time it chooses
-    | { readonly [dimension: string]: (keyof Units & string) | UnitChooser }
+    // A symbol per dimension, or a ladder of them (quantity-spec D73)
+    | { readonly [dimension: string]: (keyof Units & string) | ReadonlyArray<keyof Units & string> }
     | undefined
   readonly fractions?: boolean | undefined
   readonly read?: ReadOptions | undefined
@@ -2170,44 +2172,29 @@ export const notations = {
 } as const satisfies { readonly [name: string]: CodecOptions }
 
 /**
- * Chooses, for a quantity about to be written, the symbol of the unit to write it in.
+ * The unit to write each dimension in, keyed by dimension in its normal form: a symbol, or a ladder of symbols, each
+ * value written in the largest listed unit keeping its amount at least one (judged on the amount as written, as
+ * `compact` judges it), the smallest listed when none does, zero in the base unit when listed (quantity-spec D73).
  *
- * **When to use**
- *
- * Use to write each value in a unit that depends on the value or on a preference known where the codec is made: kilo-
- * units above a threshold, a user's preferred unit. The unit chosen must be one the codec reads and of the quantity's
- * dimension, or the encoding fails; the value is written exactly in it, rounded only by the codec's `precision`.
- *
- * **Example** (Kilo-euros from a thousand up)
+ * **Example** (Millimetres, metres, kilometres by size)
  *
  * ```ts import.meta.vitest
- * import { Quantity } from "@lescommitters/effect-quantity"
- * import { BigDecimal, Result } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { Result } from "effect"
  *
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
- * const thousand = Quantity.make(BigDecimal.fromStringUnsafe("1000"), Billing.units["€"])
- * const codec = Quantity.codec(Billing, {
- *   unit: { EUR: (q) => Quantity.Order(Quantity.abs(q), thousand) >= 0 ? "k€" : "€" }
- * })
+ * const codec = Result.getOrThrow(Quantity.makeCodec(QuantitySI.vocabulary, { unit: { m: ["mm", "m", "km"] } }))
+ * const write = (text: string) => Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe(text, codec), codec))
  *
- * const price = Quantity.make(BigDecimal.fromStringUnsafe("2500"), Billing.units["€"])
- * Result.getOrThrow(Quantity.encode(price, codec)) // => "2.5 k€"
+ * write("0.25 m") // => "250 mm"
+ * write("12 m") // => "12 m"
+ * write("2500 m") // => "2.5 km"
  * ```
  *
  * @stability unstable
  * @category Codecs
  * @since 0.1.0
  */
-export type UnitChooser<Symbol extends string = string> = (quantity: Quantity) => Symbol
-
-/**
- * The unit to write each dimension in: a symbol, or a {@link UnitChooser} of one, keyed by dimension in its normal form.
- *
- * @stability unstable
- * @category Codecs
- * @since 0.1.0
- */
-export type UnitChoice = { readonly [dimension: string]: string | UnitChooser }
+export type UnitChoice = { readonly [dimension: string]: string | ReadonlyArray<string> }
 
 /** @internal */
 export interface Notation {
@@ -2334,22 +2321,24 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
   const unit = notation.unit
   if (typeof unit === "object") {
     for (const [dimension, entry] of Object.entries(unit)) {
-      // A chooser's symbol is checked each time it chooses
-      if (typeof entry === "function") {
-        checkChoiceKey(dimension)
-        continue
-      }
-      if (typeof entry !== "string") fail(`invalid unit choice for ${JSON.stringify(dimension)}`)
-      const token = entry
-      // Written next to the amount, a unit starting like a number reads as more of it (`5 1/s`, `51/s`)
-      if (/^[\p{Nd}\p{No}+\-−–.,'’()]/u.test(token)) {
-        fail(`the unit ${JSON.stringify(token)} starts like a number; write it with negative powers (\`s^-1\`)`)
-      }
-      const preferred = namedUnit(lexicon, token)
-      if (preferred === undefined) fail(`unknown unit ${JSON.stringify(token)}`)
-      const expected = checkChoiceKey(dimension)
-      if (!Dimension.Equivalence(preferred!.dimension, expected)) {
-        fail(`${JSON.stringify(token)} is not a unit of ${JSON.stringify(dimension)}`)
+      // A symbol, or a ladder of them (D73): not empty, each unit listed once
+      const tokens: ReadonlyArray<unknown> = Array.isArray(entry) ? entry : [entry]
+      if (tokens.length === 0) fail(`an empty list of units for ${JSON.stringify(dimension)}`)
+      const listed: Array<Unit> = []
+      for (const token of tokens) {
+        if (typeof token !== "string") fail(`invalid unit choice for ${JSON.stringify(dimension)}`)
+        // Written next to the amount, a unit starting like a number reads as more of it (`5 1/s`, `51/s`)
+        if (/^[\p{Nd}\p{No}+\-−–.,'’()]/u.test(token as string)) {
+          fail(`the unit ${JSON.stringify(token)} starts like a number; write it with negative powers (\`s^-1\`)`)
+        }
+        const preferred = namedUnit(lexicon, token as string)
+        if (preferred === undefined) fail(`unknown unit ${JSON.stringify(token)}`)
+        const expected = checkChoiceKey(dimension)
+        if (!Dimension.Equivalence(preferred!.dimension, expected)) {
+          fail(`${JSON.stringify(token)} is not a unit of ${JSON.stringify(dimension)}`)
+        }
+        if (listed.some((u) => UnitEquivalence(u, preferred!))) fail(`${JSON.stringify(token)}: a unit listed already`)
+        listed.push(preferred!)
       }
     }
   } else if (unit !== "as-is" && unit !== "compact" && unit !== "base") {
@@ -2421,9 +2410,9 @@ type UnitsCheck<Units, O> =
       : never
   >
 
-// A chooser may name any of the symbols its return type allows: each must be of the dimension
+// A ladder's symbols, each of the dimension
 type MismatchedPreferences<Units, P> = {
-  [K in keyof P]: MismatchedSymbol<Units, K, P[K] extends (quantity: never) => infer S ? S : P[K]>
+  [K in keyof P]: MismatchedSymbol<Units, K, P[K] extends ReadonlyArray<infer S> ? S : P[K]>
 }[keyof P]
 
 type MismatchedSymbol<Units, K, S> = string extends S ? never :
@@ -2556,13 +2545,15 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
     const read = decoder.tokens.get(name)
     return read !== undefined && (read === unit || UnitEquivalence(read, unit))
   })
-  return new Lexicon(
+  const paired = new Lexicon(
     decoder.dimensions,
     decoder.tokens,
     names,
     { ...encoder.notation, read: decoder.notation.read },
     decoder
   )
+  paired.encoder = encoder
+  return paired
 }
 
 /**
@@ -6749,7 +6740,7 @@ const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | und
       named === undefined || named.scale !== 0 || !(named as UnitImpl).decimal ||
       !Dimension.Equivalence(named.dimension, dimensionNamed(name))
     ) {
-      return invalid(`the vocabulary cannot write the unit ${formatUnit(unit)}`)
+      return invalid(`the vocabulary cannot write the unit ${formatUnit(unit)}`, "unreadable")
     }
   }
   return [base, Dimension.format(base.dimension)]
@@ -6774,6 +6765,15 @@ const plainAmount = (decimal: string) => (digits: Digits, exponent: number): str
 }
 
 // A symbol's unit, or a unit written of symbols (`km/h`), as the vocabulary reads it
+// The unit a symbol names when written: the encoder's, which a pair writes only where its decoder reads the symbol as
+// that very unit (quantity-spec D74); undefined otherwise
+const writtenUnit = (lexicon: Lexicon, token: string): Unit | undefined => {
+  if (lexicon.encoder === undefined) return namedUnit(lexicon, token)
+  const unit = namedUnit(lexicon.encoder, token)
+  const read = namedUnit(lexicon, token)
+  return unit !== undefined && read !== undefined && UnitEquivalence(read, unit) ? unit : undefined
+}
+
 const namedUnit = (lexicon: Lexicon, token: string): Unit | undefined => {
   const unit = lexicon.tokens.get(token)
   if (unit !== undefined) return unit
@@ -6792,23 +6792,24 @@ const checkChoiceKey = (dimension: string): Dimension.Dimension => {
   return parsed.success
 }
 
-// The symbol a chooser names for a quantity, checked as a symbol given in the options is when the codec is made
-const chosenSymbol = (lexicon: Lexicon, chooser: UnitChooser, self: Quantity): string => {
-  let token: unknown
-  try {
-    token = chooser(self)
-  } catch (error) {
-    return invalid(`the unit chooser failed: ${error instanceof Error ? error.message : String(error)}`)
-  }
-  if (typeof token !== "string") return invalid(`a unit chooser returned ${typeof token}, not a unit symbol`)
-  const unit = namedUnit(lexicon, token)
-  if (unit === undefined) {
-    return invalid(`a unit chooser chose ${JSON.stringify(token)}, a unit the codec does not read`)
-  }
-  if (!Dimension.Equivalence(unit.dimension, self.unit.dimension)) {
-    return invalid(`a unit chooser chose ${JSON.stringify(token)}, not a unit of ${formatUnit(self.unit)}`)
-  }
-  return token
+// A ladder's units, largest first, each with the symbol listed (D73); its symbols checked when the codec was made
+type Ladder = ReadonlyArray<readonly [QuantityImpl, string]>
+
+// The symbols a pair's decoder reads otherwise, or lacks, are left out (D74)
+const ladderOf = (lexicon: Lexicon, symbols: ReadonlyArray<string>): Ladder =>
+  symbols.flatMap((symbol) => {
+    const unit = writtenUnit(lexicon, symbol)
+    return unit === undefined ? [] : [[unchecked(unit, 1, 0) as QuantityImpl, symbol] as const]
+  }).sort((a, b) => compareValues(b[0], a[0]))
+
+// The rung of a value: the largest unit its magnitude reaches, the smallest when it reaches none; zero in the base
+// unit when listed, as `compact` writes it
+const rungOf = (ladder: Ladder, self: QuantityImpl): readonly [QuantityImpl, string] => {
+  const smallest = ladder[ladder.length - 1]
+  if (signDigits(self.digits) === 0) return ladder.find(([one]) => coherent(one.unit)) ?? smallest
+  const magnitude = unchecked(self.unit, absDigits(self.digits), self.exponent) as QuantityImpl
+  for (const rung of ladder) if (compareValues(magnitude, rung[0]) >= 0) return rung
+  return smallest
 }
 
 const preferredUnit = (lexicon: Lexicon, choice: UnitChoice, unit: Unit): Unit => {
@@ -6816,8 +6817,8 @@ const preferredUnit = (lexicon: Lexicon, choice: UnitChoice, unit: Unit): Unit =
   // Own properties only: a dimension may be named like a prototype property
   // A symbol the codec does not read (a paired decoder may lack it): the unit as it is
   if (!Object.hasOwn(choice, key)) return unit
-  // A declared entry is a symbol here: buildCodec refuses any other kind, and a chooser is not given to this function
-  return namedUnit(lexicon, choice[key] as string) ?? unit
+  // A symbol here: ladders are the writer's (rungOf). One a pair's decoder reads otherwise, or lacks: as if none
+  return writtenUnit(lexicon, choice[key] as string) ?? unit
 }
 
 // The symbol chosen for the unit's dimension, when the codec writes the unit with it
@@ -6832,7 +6833,7 @@ const chosenToken = (
   if (typeof token !== "string") return undefined
   // the unit written is the one chosen, and a symbol chosen is the very unit `namedUnit` gives (preferredUnit): the
   // same object, or the symbol is not the one written
-  return namedUnit(lexicon, token) === unit ? token : undefined
+  return writtenUnit(lexicon, token) === unit ? token : undefined
 }
 
 // A writer assembled once per codec from the pieces its options need
@@ -6866,14 +6867,24 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     : choice === "compact"
     ? (self) => compactUnit(lexicon, self) ?? uncheckedUnit(self.unit.dimension, 0)
     : (self) => {
-      const entry = Object.hasOwn(choice, dimensionKey(self.unit.dimension))
-        ? choice[dimensionKey(self.unit.dimension)]
-        : undefined
-      if (typeof entry !== "function") return preferredUnit(lexicon, choice, self.unit)
-      picked = chosenSymbol(lexicon, entry, self)
-      return namedUnit(lexicon, picked)!
+      const key = dimensionKey(self.unit.dimension)
+      const entry = Object.hasOwn(choice, key) ? choice[key] : undefined
+      if (!Array.isArray(entry)) return preferredUnit(lexicon, choice, self.unit)
+      ladder = ladders.get(key)
+      if (ladder === undefined) ladders.set(key, ladder = ladderOf(lexicon, entry))
+      // none of its symbols written: as if none were preferred
+      if (ladder.length === 0) {
+        ladder = undefined
+        return self.unit
+      }
+      const [one, symbol] = rungOf(ladder, self)
+      picked = symbol
+      return one.unit
     }
-  // The symbol a chooser picked for the quantity being written, or undefined
+  // The ladders of the codec's dimensions, made once; the ladder of the quantity being written, and the symbol of its
+  // rung, or undefined
+  const ladders = new Map<string, Ladder>()
+  let ladder: Ladder | undefined
   let picked: string | undefined
   // Per unit written: the unit, its token, and its dimension's precision, found once
   const resolved = new Map<Unit, readonly [Unit, string | undefined, Precision | undefined, string]>()
@@ -6897,12 +6908,16 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
   const usual = !before && !parentheses
   return (self) => {
     picked = undefined
+    ladder = undefined
     let chosen = unitOf(self)
     // A compact unit is the compact unit of the amount written, rounded: `999.6 m` to no decimals is `1 km`, not
     // `1000 m`, which would be written `1 km` once read back; an amount rounded to zero goes to the base unit
     // A precision counts decimals of the unit written, so another unit rounds anew: chosen again until the unit
     // is the compact unit of its own rounded amount (6.05 mm to tens is 10 mm, then 0.605 cm to tens is 0 cm, then 0 m)
-    const precision = choice === "compact" ? precisionFor(notation, chosen.dimension) : undefined
+    // A ladder's rung is judged so too (D73)
+    const precision = choice === "compact" || ladder !== undefined
+      ? precisionFor(notation, chosen.dimension)
+      : undefined
     if (precision !== undefined) {
       // At most two steps: a compact amount is at least one, and stays so rounded to a scale of zero or more
       for (let step = 0; step < 3; step++) {
@@ -6910,10 +6925,17 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
           chosen,
           roundedIn(self, chosen as UnitImpl, precision.scale, precision.mode),
           -precision.scale
-        )
-        const again = signDigits((rounded as QuantityImpl).digits) === 0
-          ? uncheckedUnit(chosen.dimension, 0)
-          : compactUnit(lexicon, rounded as QuantityImpl) ?? uncheckedUnit(chosen.dimension, 0)
+        ) as QuantityImpl
+        let again: Unit
+        if (ladder !== undefined) {
+          const [one, symbol] = rungOf(ladder, rounded)
+          picked = symbol
+          again = one.unit
+        } else {
+          again = signDigits(rounded.digits) === 0
+            ? uncheckedUnit(chosen.dimension, 0)
+            : compactUnit(lexicon, rounded) ?? uncheckedUnit(chosen.dimension, 0)
+        }
         if (UnitEquivalence(again, chosen)) break
         chosen = again
       }
@@ -6928,7 +6950,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
       entry = [unit, written, precisionFor(notation, unit.dimension), written === undefined ? "" : space + written]
       internal.remember(resolved, parsedLimit, chosen, entry)
     }
-    // A chooser's symbol, which may be an alias of the unit cached under another symbol
+    // A ladder's symbol, which may be an alias of the unit cached under another symbol
     const tail = picked === undefined || picked === entry[1] ? entry[3] : space + picked
     const written = picked ?? entry[1]
     const target = entry[0] as UnitImpl

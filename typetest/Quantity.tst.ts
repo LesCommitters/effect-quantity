@@ -527,12 +527,15 @@ describe("pow", () => {
   })
 })
 
-describe("a unit chosen per value", () => {
+describe("a unit chosen per value: a ladder", () => {
   const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {} })
-  it("a chooser of the dimension's symbols", () => {
-    expect(Quantity.codec).type.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "k€" => "€" } })
+  it("a list of the vocabulary's symbols", () => {
+    expect(Quantity.codec).type.toBeCallableWith(Billing, { unit: { EUR: ["€", "k€"] } })
   })
-  it("a chooser that may name a unit of another dimension is refused", () => {
-    expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "seat" => "€" } })
+  it("a symbol the vocabulary lacks is refused", () => {
+    expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: ["€", "M€"] } })
+  })
+  it("a function is no longer a chooser", () => {
+    expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "k€" => "€" } })
   })
 })

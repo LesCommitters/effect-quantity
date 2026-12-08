@@ -27,8 +27,8 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
   // Keeping units with fractions: a fraction read is written in the unit it was written in, which the interpreter
   // alone keeps (quantity-spec D71)
   if (notation.unit === "as-is" && notation.fractions) return undefined
-  // A unit chosen per value by a function: the interpreter writes it
-  if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => typeof entry === "function")) {
+  // A ladder of units chosen per value (quantity-spec D73): the interpreter writes it
+  if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => Array.isArray(entry))) {
     return undefined
   }
   if (notation.position === "before" || notation.negative === "parentheses") return undefined

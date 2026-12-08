@@ -4,8 +4,26 @@
 // fixtures/quantity-spec/disagreements.txt, and the run must find exactly those.
 import { it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash, Option, Result } from "effect"
+import {
+  Dimension,
+  Quantity,
+  QuantityCompiler,
+  QuantityPoint,
+  QuantitySchema,
+  QuantitySI
+} from "@lescommitters/effect-quantity"
+import {
+  Arbitrary,
+  BigDecimal,
+  Duration,
+  Effect,
+  Equal,
+  Hash,
+  Option,
+  Result,
+  Schema,
+  SchemaRepresentation
+} from "effect"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -13,7 +31,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
-import { runnerChecking, runnerChecks } from "./utils/checks.ts"
+import { adapting, inventing, runnerChecking, runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
@@ -91,13 +109,34 @@ const optionsOfEntry = (entry: any): any => {
   const read = entryOf(entry.pair[1]).options.read
   return read === undefined ? writing : { ...writing, read }
 }
-// A codec made from its options; a pair made as the library pairs them: an encoder and a decoder of one vocabulary
+// Declarations: a definition in order (pairs: a record keeps the order of its keys), given to the library as the
+// record it takes; another shape is passed as it is, as untyped code would
+const definitionOf = (pairs: unknown): any => {
+  if (!Array.isArray(pairs)) return pairs
+  const definition: any = {}
+  for (const [dimension, symbols] of pairs) {
+    definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
+  }
+  return definition
+}
+// A codec's own vocabulary (D74): declared from its definition; a definition no vocabulary declares (D75) given as
+// the record it is, as untyped code would
+const vocabularyOfEntry = (definition: any): any =>
+  definition === undefined
+    ? undefined
+    : definition.undeclared !== undefined
+    ? definitionOf(definition.undeclared)
+    : Result.getOrThrow(Quantity.makeVocabulary(definitionOf(definition)))
+// A codec made from its options; a pair made as the library pairs them: an encoder and a decoder, the decoder's
+// vocabulary its own where it has one (D74)
 const makeOf = (
-  v: any,
+  given: any,
   entry: any,
   how: (options: any) => any = (o) => o,
-  decoding: any = v
+  decoding: any = given
 ): Result.Result<unknown, Quantity.QuantityError> => {
+  const v = vocabularyOfEntry(entry.vocabulary) ?? given
+  decoding = vocabularyOfEntry(entry.decoderVocabulary) ?? (decoding === given ? v : decoding)
   const options = how(optionsOfEntry(entry))
   if (entry.pair === undefined) return Quantity.makeCodec(v, { ...options, read: readingOf(options.read) })
   try {
@@ -126,16 +165,20 @@ for (const [name, entry] of codecEntries) {
 // encode case is written by all of them, to the same text or reason
 const vocabularyAgain = Result.getOrThrow(Quantity.makeVocabulary(definition as Quantity.VocabularyDefinition)) as any
 const plainBase = Result.getOrThrow(Quantity.makeCodec(vocabulary, {})) as Quantity.Codec
-const choosing = (options: any) =>
+// a symbol preferred is the ladder of that one symbol (D73)
+const laddering = (options: any) =>
   typeof options.unit === "object"
-    ? { ...options, unit: Object.fromEntries(Object.entries(options.unit).map(([k, s]) => [k, () => s])) }
+    ? {
+      ...options,
+      unit: Object.fromEntries(Object.entries(options.unit).map(([k, s]) => [k, Array.isArray(s) ? s : [s]]))
+    }
     : options
 const compiled = (codec: Quantity.Codec) => {
   QuantityCompiler.compile(codec)
   return codec
 }
 type Entry = (typeof codecEntries)[number][1]
-const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.Codec]> = !runnerChecking ? [] : [
+const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.Codec]> = !adapting ? [] : [
   // compiled at runtime (QuantityCompiler.compile)
   ["compiled", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)],
   // installed from a generated module (compileModule, below)
@@ -143,14 +186,14 @@ const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.C
   // derived from the plain codec with the same options
   ["derived", (entry) => {
     const options = optionsOfEntry(entry)
-    return entry.pair === undefined
+    return entry.pair === undefined && entry.vocabulary === undefined
       ? Quantity.codec(plainBase as any, { ...options, read: readingOf(options.read) } as any) as any
       : Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
   }],
   // a decoder of the same vocabulary declared again: its units equal, not the same objects
   ["redeclared", (entry) => Result.getOrThrow(makeOf(vocabulary, entry, undefined, vocabularyAgain)) as Quantity.Codec],
-  // each unit it names per dimension chosen by a function naming that symbol: compiled or not, the interpreter writes
-  ["chosen", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry, choosing)) as Quantity.Codec)]
+  // each symbol it prefers as a ladder of that symbol alone: compiled or not, the interpreter writes
+  ["laddered", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry, laddering)) as Quantity.Codec)]
 ]
 const twins = new Map(twinBuilders.map(([how]) => [how, new Map<string, Quantity.Codec>()]))
 for (const [name, entry] of codecEntries) {
@@ -160,7 +203,7 @@ for (const [name, entry] of codecEntries) {
 const installedTwins = twins.get("installed") ?? new Map<string, Quantity.Codec>()
 // A pair writes only a symbol its decoder reads as the very unit: one the decoder reads as another unit, or lacks, is
 // not written, even where the encoder prefers it; what it writes reads back as the value
-if (runnerChecking) {
+if (inventing("pairs")) {
   const lengths = definition.m!
   const without = Object.fromEntries(Object.entries(lengths).filter(([s]) => s !== "km"))
   for (
@@ -183,66 +226,12 @@ if (runnerChecking) {
   }
 }
 // A codec writes only what it reads: a vocabulary of metres alone writes no time
-if (runnerChecking) {
+if (inventing("metres")) {
   const metres = Result.getOrThrow(Quantity.makeCodec(Result.getOrThrow(Quantity.makeVocabulary({ m: {} })) as any, {}))
   const w = Quantity.encode(Quantity.decodeUnsafe("1 s", plainBase as any) as any, metres as any)
   if (Result.isSuccess(w)) throw new Error(`a vocabulary of metres alone writes ${w.success}`)
 }
-// A chooser may name any symbol of the unit, an alias too: each written as named, in turn on one codec
-if (runnerChecking) {
-  const aliases = Object.entries(definition).flatMap(([dimension, units]) => {
-    const byFactor = new Map<string, Array<string>>()
-    for (const [s, f] of Object.entries(units)) byFactor.set(String(f), [...(byFactor.get(String(f)) ?? []), s])
-    return [...byFactor.values()].filter((ss) => ss.length > 1).map((ss) => [dimension, ss] as const)
-  })
-  if (aliases.length === 0) throw new Error("no symbol of the vocabulary has an alias")
-  const [dimension, [first, second]] = aliases[0]!
-  const key = Dimension.format(Dimension.parseUnsafe(dimension))
-  let turn = 0
-  const alternating = Result.getOrThrow(
-    Quantity.makeCodec(vocabulary, { unit: { [key]: () => (turn++ % 2 === 0 ? first : second) } } as any)
-  ) as any
-  const q = Quantity.decodeUnsafe(`1 ${first}`, plainBase as any)
-  const texts = [0, 1, 2].map(() => Result.getOrThrow(Quantity.encode(q as any, alternating)))
-  if (texts.join("|") !== `1 ${first}|1 ${second}|1 ${first}`) {
-    throw new Error(`a chooser naming ${first} and ${second} in turn wrote ${texts.join(", ")}`)
-  }
-}
-// A chooser that misbehaves is refused when it chooses, with a QuantityError, never written with: one that throws,
-// names no string, names no symbol of the vocabulary, or names a unit of another dimension
-const misChosen = new Set<string>()
-const misbehaving = (q: Quantity.Quantity, about: string) => {
-  const key = Dimension.format(q.unit.dimension)
-  if (!runnerChecking || misChosen.has(key)) return
-  misChosen.add(key)
-  const other = key === "s" ? "m" : "s"
-  for (
-    const [what, chooser] of [
-      ["throws", () => {
-        throw new Error("a chooser's own")
-      }],
-      ["throws a string", () => {
-        throw "a chooser's own"
-      }],
-      ["names a number", () => 42],
-      ["names no symbol", () => "no-such-unit"],
-      ["names another dimension", () => other]
-    ] as const
-  ) {
-    let refused = false
-    try {
-      const w = Quantity.encode(
-        q as any,
-        Result.getOrThrow(Quantity.makeCodec(vocabulary, { unit: { [key]: chooser } } as any)) as any
-      )
-      refused = Result.isFailure(w)
-    } catch (e) {
-      refused = Quantity.isQuantityError(e)
-    }
-    if (!refused) compilations.violations.push(`${about}: a chooser that ${what} written with`)
-  }
-}
-if (runnerChecking) {
+if (adapting) {
   const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
   try {
     const file = join(directory, "writers.mjs")
@@ -271,16 +260,73 @@ const argCodec = Result.getOrThrow(
   })
 ) as Quantity.Codec
 
-// Declarations: a definition in order (pairs: a record keeps the order of its keys), given to the library as the
-// record it takes; another shape is passed as it is, as untyped code would
-const definitionOf = (pairs: unknown): any => {
-  if (!Array.isArray(pairs)) return pairs
-  const definition: any = {}
-  for (const [dimension, symbols] of pairs) {
-    definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
+// Values generated for a range (D75), each held to it: within its bounds, exactly; in the unit asked; written by the
+// codec named and read back as itself. The outcome is the range, as the specification states it
+const generated = (g: any): unknown => {
+  const minimum = g.minimum === undefined ? undefined : argOf(g.minimum)
+  const maximum = g.maximum === undefined ? undefined : argOf(g.maximum)
+  const unit = g.unit === undefined ? undefined : unitExpr(g.unit)
+  const codec = g.codec === undefined ? undefined : codecs.get(g.codec)!
+  const filters = [
+    ...(minimum === undefined ? [] : [
+      g.exclusiveMinimum === true
+        ? QuantitySchema.isGreaterThanQuantity(minimum)
+        : QuantitySchema.isGreaterThanOrEqualToQuantity(minimum)
+    ]),
+    ...(maximum === undefined ? [] : [
+      g.exclusiveMaximum === true
+        ? QuantitySchema.isLessThanQuantity(maximum)
+        : QuantitySchema.isLessThanOrEqualToQuantity(maximum)
+    ])
+  ]
+  const base: any = codec !== undefined
+    ? QuantitySchema.QuantityFromString(codec)
+    : unit !== undefined
+    ? QuantitySchema.QuantityFromAmount(unit)
+    : QuantitySchema.Quantity
+  const schema = filters.length === 0 ? base : base.check(...filters)
+  const values = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { count: 40, seed: 7 })) as any
+  // the schema of any quantity, as a host persists it: its representation revived, annotated or not, holds them too
+  // (bounds carry no representation yet)
+  const revived = adapting && filters.length === 0 && g.codec === undefined && g.unit === undefined
+    ? [schema, schema.annotate({ description: "revived" })].map((s: any) =>
+      Schema.is(
+        SchemaRepresentation.fromRepresentation(SchemaRepresentation.toRepresentation(s.ast), {
+          revivers: QuantitySchema.revivers
+        }) as any
+      )
+    )
+    : []
+  for (const q of values as ReadonlyArray<Quantity.Quantity>) {
+    if (revived.some((is) => !is(q))) throw new Error(`generated ${Quantity.format(q)}, refused once revived`)
+    const order = (x: Quantity.Quantity) => Quantity.Order(q as any, x as any)
+    const within =
+      (minimum === undefined || order(minimum) > 0 || (order(minimum) === 0 && g.exclusiveMinimum !== true)) &&
+      (maximum === undefined || order(maximum) < 0 || (order(maximum) === 0 && g.exclusiveMaximum !== true)) &&
+      (unit === undefined || Quantity.UnitEquivalence(q.unit, unit))
+    if (!within) throw new Error(`generated ${Quantity.format(q)}, outside ${JSON.stringify(g)}`)
+    if (codec !== undefined) {
+      // written, and its text read back is written as itself: a codec that rounds writes the value rounded
+      const w = Quantity.encode(q as any, codec as any)
+      const back = Result.isSuccess(w) ? Quantity.decode(w.success, codec as any) : undefined
+      const again = back !== undefined && Result.isSuccess(back)
+        ? Quantity.encode(back.success as any, codec as any)
+        : undefined
+      if (again === undefined || !Result.isSuccess(again) || !Result.isSuccess(w) || again.success !== w.success) {
+        throw new Error(`generated ${Quantity.format(q)}, not written by ${g.codec}`)
+      }
+    }
   }
-  return definition
+  const range: Record<string, unknown> = {}
+  if (g.codec !== undefined) range.codec = g.codec
+  if (maximum !== undefined) range.exclusiveMaximum = g.exclusiveMaximum === true
+  if (minimum !== undefined) range.exclusiveMinimum = g.exclusiveMinimum === true
+  if (maximum !== undefined) range.maximum = valueOf(maximum)
+  if (minimum !== undefined) range.minimum = valueOf(minimum)
+  if (g.unit !== undefined) range.unit = g.unit
+  return { within: range }
 }
+
 // The symbols definitions declare: a base name read as its base unit, each micro sign spelled either way
 const symbolsOf = (definitions: ReadonlyArray<unknown>): Set<string> => {
   const symbols = new Set<string>()
@@ -709,6 +755,9 @@ const dimensionOps = new Set([
   "unitMultiply",
   "unitDivide",
   "unitEquals",
+  "dimensionEquals",
+  "fromDuration",
+  "generate",
   "unitText",
   "canonicalText",
   "declare",
@@ -797,6 +846,30 @@ const operateOnDimensions = (c: any): unknown => {
       // the canonical text of a unit: its dimension and exact factor
       return { text: Quantity.formatUnit(unitExpr(c.args[0])) }
     case "declare": {
+      // a value the host fails to read (D75): a property whose getter throws the host's own error, which propagates
+      if (JSON.stringify(c.args[0]).includes("{\"host\":\"fails\"}")) {
+        const hostFailure = new Error("the host's own failure")
+        const failing = (pairs: any): any =>
+          Object.fromEntries(pairs.map(([dimension, symbols]: [string, Array<[string, unknown]>]) => {
+            const record = {}
+            for (const [symbol, value] of symbols) {
+              Object.defineProperty(record, symbol, {
+                enumerable: true,
+                get: () => {
+                  if (JSON.stringify(value) === "{\"host\":\"fails\"}") throw hostFailure
+                  return value
+                }
+              })
+            }
+            return [dimension, record]
+          }))
+        try {
+          const made = Quantity.makeVocabulary(failing(c.args[0]))
+          return Result.isFailure(made) ? `refused: ${made.failure.message}` : "declared"
+        } catch (e) {
+          return e === hostFailure ? { propagates: "the host's own failure" } : `thrown: ${String(e)}`
+        }
+      }
       const made = Quantity.makeVocabulary(definitionOf(c.args[0]))
       if (Result.isSuccess(made)) {
         declaredVocabularies.set(c.about, made.success)
@@ -845,6 +918,31 @@ const operateOnDimensions = (c: any): unknown => {
     case "refineUnit": {
       const r = Quantity.refineUnit(unitExpr(c.args[0]), readDimension(c.dimension))
       return Result.isSuccess(r) ? unitJson(r.success) : "refused"
+    }
+    case "fromDuration": {
+      // a host's duration (D75): Duration's nanoseconds; unbounded, Duration.infinity
+      const a = c.args[0]
+      let duration = Duration.infinity
+      if (typeof a === "string") {
+        // a host's duration holds whole nanoseconds
+        const ns = BigDecimal.normalize(
+          (Quantity.convert(argOf(a) as any, Quantity.makeUnit(Dimension.make("s"), -9) as any) as any).amount
+        )
+        duration = Duration.nanos(ns.value * 10n ** BigInt(-ns.scale))
+      }
+      const q = QuantitySI.fromDuration(duration)
+      return typeof q === "string" ? q : valueOf(q)
+    }
+    case "generate":
+      return generated(c.args[0])
+    case "dimensionEquals": {
+      // equal as dimensions, as values (Equal) and by hash alike; distinct ones never taken for one another
+      const [x, y] = (c.args as Array<string>).map(readDimension)
+      const same = Dimension.equals(x, y)
+      if (same !== Equal.equals(x, y) || (same && Hash.hash(x) !== Hash.hash(y))) {
+        throw new Error(`${c.about}: Dimension.equals and Equal disagree`)
+      }
+      return same
     }
     case "dimensionProduct": {
       // the product of any number of dimensions folds, from any iterable or one by one from its identity: the identity
@@ -1031,7 +1129,6 @@ const encodeOf = (c: any): unknown => {
   schemaWrite(codec, q as any, r)
   const outcome = (w: Result.Result<string, Quantity.QuantityError>) =>
     Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
-  misbehaving(q as any, c.about)
   for (const [how, byCodec] of twins) {
     compilations.support++
     const twin = outcome(Quantity.encode(q as any, byCodec.get(c.codec)! as any))
