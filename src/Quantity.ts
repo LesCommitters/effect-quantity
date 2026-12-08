@@ -6033,41 +6033,63 @@ export const toCompact: {
 const compactUnit = (lexicon: Lexicon, self: QuantityImpl): Unit | undefined => {
   // Zero has no magnitude to fit: written in its base unit (`0 m`, not `0 nm`)
   if (signDigits(self.digits) === 0) return undefined
+  const candidates = compactCandidates(lexicon, self.unit.dimension)
+  // The largest candidate the amount reaches: candidates come largest first. Held in a power of ten, the amount
+  // reaches 10^k when its order of magnitude, its digits' count less one with the exponents, is k or more
+  if ((self.unit as UnitImpl).decimal) {
+    const order = digitCount(absDigits(self.digits)) - 1 + self.exponent + self.unit.scale
+    for (const one of candidates) if (order >= one.unit.scale) return one.unit
+    return undefined
+  }
   const magnitude = unchecked(self.unit, absDigits(self.digits), self.exponent) as QuantityImpl
-  let best: QuantityImpl | undefined
+  for (const one of candidates) if (compareValues(magnitude, one) >= 0) return one.unit
+  return undefined
+}
+
+// The units `compactUnit` chooses among for a dimension, one of each, largest first, a factor's earliest candidate
+// kept: the vocabulary's units of factor 10^k, in its order; without one, the prefixed numerators of the plainest
+// composition; then the base unit. They depend on the vocabulary and the dimension only: found once for each
+const compactCache = new WeakMap<Lexicon, Map<string, ReadonlyArray<QuantityImpl>>>()
+
+const compactCandidates = (lexicon: Lexicon, dimension: Dimension.Dimension): ReadonlyArray<QuantityImpl> => {
+  let byDimension = compactCache.get(lexicon)
+  if (byDimension === undefined) compactCache.set(lexicon, byDimension = new Map())
+  const key = dimensionKey(dimension)
+  const cached = byDimension.get(key)
+  if (cached !== undefined) return cached
+  const found: Array<QuantityImpl> = []
+  const add = (unit: Unit) => {
+    // A factor already found keeps its earliest unit
+    if (!found.some((one) => one.unit.scale === unit.scale)) found.push(unchecked(unit, 1, 0) as QuantityImpl)
+  }
   let named = false
   for (const [, unit] of lexicon.names) {
-    if (!Dimension.Equivalence(unit.dimension, self.unit.dimension)) continue
+    if (!Dimension.Equivalence(unit.dimension, dimension)) continue
     const impl = unit as UnitImpl
     if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
     named = true
-    // One of the unit, compared by value
-    const one = unchecked(unit, 1, 0) as QuantityImpl
-    if ((best === undefined || compareValues(one, best) > 0) && compareValues(magnitude, one) >= 0) best = one
+    add(unit)
   }
   // No symbol of the dimension: the plainest composition of its base unit takes one prefix, in its numerator (NIST SP
   // 811 6.2.5: `10 MV/m`, not `10 kV/mm`), among the symbols of the numerator's units; the writer composes the unit
-  if (!named && !Dimension.isDimensionless(self.unit.dimension)) {
-    const pair = plainestPair(lexicon, uncheckedUnit(self.unit.dimension, 0))
+  if (!named && !Dimension.isDimensionless(dimension)) {
+    const pair = plainestPair(lexicon, uncheckedUnit(dimension, 0))
     if (pair !== undefined) {
       for (const [, unit] of lexicon.names) {
         if (!Dimension.Equivalence(unit.dimension, pair.a.dimension) || unit.scale === pair.a.scale) continue
         const impl = unit as UnitImpl
         if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
-        const one = unchecked(
-          uncheckedUnit(self.unit.dimension, (unit.scale - pair.a.scale) * pair.i),
-          1,
-          0
-        ) as QuantityImpl
-        if ((best === undefined || compareValues(one, best) > 0) && compareValues(magnitude, one) >= 0) best = one
+        add(uncheckedUnit(dimension, (unit.scale - pair.a.scale) * pair.i))
       }
     }
   }
   // The base unit is a candidate whether or not a symbol names it (`5 m^3`, not `5000 L`); a symbol naming it comes
   // first, so that it writes it
-  const base = unchecked(uncheckedUnit(self.unit.dimension, 0), 1, 0) as QuantityImpl
-  if ((best === undefined || compareValues(base, best) > 0) && compareValues(magnitude, base) >= 0) best = base
-  return best?.unit
+  add(uncheckedUnit(dimension, 0))
+  // Largest first; a stable sort keeps the order found among equal factors, of which there is one each
+  found.sort((a, b) => b.unit.scale - a.unit.scale)
+  if (byDimension.size < parsedLimit) byDimension.set(key, found)
+  return found
 }
 
 /**
