@@ -8,6 +8,7 @@ import { Result } from "effect"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { cpuNow } from "./utils/timing.ts"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "units-golden")
 const json = (path: string): any => JSON.parse(readFileSync(join(root, path), "utf8"))
@@ -69,7 +70,7 @@ const coldTime = (codec: Quantity.Codec, f: () => unknown): number => {
   let best = Infinity
   for (let round = 0; round < 5; round++) {
     let k = 0
-    const start = performance.now()
+    const start = cpuNow()
     let now = start
     do {
       memo.parsedUnits = undefined
@@ -77,7 +78,7 @@ const coldTime = (codec: Quantity.Codec, f: () => unknown): number => {
       memo.recent = undefined
       f()
       k++
-      now = performance.now()
+      now = cpuNow()
     } while (now - start < 2)
     best = Math.min(best, (now - start) * 1e6 / k)
   }

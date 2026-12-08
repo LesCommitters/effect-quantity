@@ -2,12 +2,13 @@ import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint, QuantitySchema } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, Result, Schema } from "effect"
+import { cpuNow } from "./utils/timing.ts"
 
 const V = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
 const fast = <A>(label: string, f: () => A): A => {
-  const start = performance.now()
+  const start = cpuNow()
   const result = f()
-  const elapsed = performance.now() - start
+  const elapsed = cpuNow() - start
   assertTrue(elapsed < 200, `${label}: ${elapsed.toFixed(0)} ms`)
   return result
 }
@@ -352,10 +353,13 @@ describe("Quantity under attack, round 6", () => {
     fixedPoint(whole, "0.0001 third", "0 m")
   })
 
-  it("fractions are written as the fixed point of writing what is read", () => {
+  it("fractions are written in the unit they were written in, as a fixed point", () => {
+    // keeping units, a fraction read is written in its own unit, though the vocabulary names its value's unit
+    // (quantity-spec D71: `1/60 h` is not `1 min`); a symbol written is written again
     const fractions = Result.getOrThrow(Quantity.makeCodec(V, { fractions: true }))
-    fixedPoint(fractions, "1/3 km", "1000 third")
-    fixedPoint(fractions, "1000/3 m", "1000 third")
+    fixedPoint(fractions, "1/3 km", "1/3 km")
+    fixedPoint(fractions, "1000/3 m", "1000/3 m")
+    fixedPoint(fractions, "1000 third", "1000 third")
     fixedPoint(fractions, "1/7 m", "1/7 m")
   })
 })
@@ -386,10 +390,10 @@ describe("Quantity under attack, round 9", () => {
     const eur = Quantity.makeUnit(Dimension.make("EUR"))
     const tiny = Quantity.make(BigDecimal.make(1n, 1e9), eur)
     const zero = Quantity.make(BigDecimal.make(0n, 0), eur)
-    const start = performance.now()
+    const start = cpuNow()
     assertTrue(Quantity.equals(Quantity.sum(tiny, zero), tiny))
     assertTrue(Quantity.equals(Quantity.subtract(zero, tiny), Quantity.negate(tiny)))
-    assertTrue(performance.now() - start < 1000)
+    assertTrue(cpuNow() - start < 1000)
   })
 })
 
@@ -460,9 +464,9 @@ describe("Quantity under attack, round 11", () => {
   it("a unit's power is bounded before it is computed, small factors included", () => {
     const three = Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(3n), m))
     if (!Quantity.isDefined(three)) throw new Error("3 m defines a unit")
-    const start = performance.now()
+    const start = cpuNow()
     assertTrue(quantityError(() => Quantity.powUnit(three, 1_000_000_000)))
-    assertTrue(performance.now() - start < 1000)
+    assertTrue(cpuNow() - start < 1000)
   })
   it("a dimension's exponent past the safe integers is a QuantityError in unit arithmetic", () => {
     const huge = Quantity.makeUnit(Result.getOrThrow(Dimension.parse("m^9007199254740991")))
@@ -492,9 +496,9 @@ describe("Quantity under attack, round 12", () => {
   it("a fraction's power of ten is bounded with its digits, so it is written at once", () => {
     const third = Quantity.defineUnit(Quantity.make(BigDecimal.make(3n, 1_000_000), m))
     if (!Quantity.isDefined(third)) throw new Error("3e-1000000 m defines a unit")
-    const start = performance.now()
+    const start = cpuNow()
     assertTrue(quantityError(() => Quantity.invertUnit(third)))
-    assertTrue(performance.now() - start < 1000)
+    assertTrue(cpuNow() - start < 1000)
   })
 })
 
@@ -502,10 +506,10 @@ describe("Quantity under attack, round 13", () => {
   const m = Quantity.makeUnit(Dimension.make("m"))
   it("a codec refuses an amount whose text would pass its length before writing any of it", () => {
     const codec = Quantity.codec(Quantity.vocabulary({ m: {} }), Quantity.notations.fr)
-    const start = performance.now()
+    const start = cpuNow()
     assertTrue(Result.isFailure(Quantity.encode(Quantity.make(BigDecimal.make(1n, 2 ** 30), m), codec)))
     assertTrue(Result.isFailure(Quantity.encode(Quantity.make(BigDecimal.make(1n, -(2 ** 30)), m), codec)))
-    assertTrue(performance.now() - start < 1000)
+    assertTrue(cpuNow() - start < 1000)
   })
   it("sumAll gives one outcome in every order of its terms", () => {
     const a = Quantity.make(BigDecimal.make(1n, -2_000_000), m)

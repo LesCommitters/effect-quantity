@@ -3,6 +3,7 @@ import { assertTrue } from "@effect/vitest/utils"
 import { Quantity, QuantityCompiler, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
 import { Arbitrary, BigDecimal, Effect, Equal, Result, Schema } from "effect"
 import * as fc from "fast-check"
+import { cpuNow } from "./utils/timing.ts"
 
 const runs = { numRuns: Number(process.env.QUANTITY_RUNS ?? 10000) }
 const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
@@ -475,9 +476,9 @@ describe("Quantity reading, against an independent reader", () => {
         "-".repeat(200_000)
       ]
     ) {
-      const start = performance.now()
+      const start = cpuNow()
       Quantity.decode(input, profile)
-      const elapsed = performance.now() - start
+      const elapsed = cpuNow() - start
       assertTrue(elapsed < 500, `${elapsed.toFixed(0)} ms on ${JSON.stringify(input.slice(0, 20))}…`)
     }
   })

@@ -13,19 +13,17 @@ import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
+import { runnerChecking, runnerChecks } from "./utils/checks.ts"
+import { durationValue } from "./utils/durationAdapter.ts"
+import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 import {
-  durationValue,
-  hostValue,
-  hostVocabulary,
   schemaArbitraries,
-  schemaChecks,
   schemaCompare,
   schemaDimension,
   schemaRead,
   schemaValue,
-  schemaWrite,
-  unsafeTwin
+  schemaWrite
 } from "./utils/schemaAdapter.ts"
 // vitest's own describe, for its options (concurrent, timeout)
 import { afterAll, describe } from "vitest"
@@ -124,45 +122,45 @@ for (const [name, entry] of codecEntries) {
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
   codecOptions.set(name, optionsOfEntry(entry))
 }
-// Every codec's writing is the specification's whatever writes it: each codec has two twins, one compiled at runtime
-// (QuantityCompiler.compile), one installed from a generated module (compileModule), and every encode case is
-// written by all three, to the same text or reason
-const compiledTwins = new Map<string, Quantity.Codec>()
-const installedTwins = new Map<string, Quantity.Codec>()
-// Three more twins write every encode case alike: a codec derived from the plain one with the same options; a pair
-// whose decoder is of the same vocabulary declared again (its units equal, not the same objects); and a codec choosing
-// each unit it names per dimension by a chooser that names that symbol
-const derivedTwins = new Map<string, Quantity.Codec>()
-const redeclaredTwins = new Map<string, Quantity.Codec>()
-const chosenTwins = new Map<string, Quantity.Codec>()
+// Every codec's writing is the specification's whatever writes it: each codec has twins, built below, and every
+// encode case is written by all of them, to the same text or reason
 const vocabularyAgain = Result.getOrThrow(Quantity.makeVocabulary(definition as Quantity.VocabularyDefinition)) as any
 const plainBase = Result.getOrThrow(Quantity.makeCodec(vocabulary, {})) as Quantity.Codec
 const choosing = (options: any) =>
   typeof options.unit === "object"
     ? { ...options, unit: Object.fromEntries(Object.entries(options.unit).map(([k, s]) => [k, () => s])) }
     : options
-for (const [name, entry] of codecEntries) {
-  if (entry.valid === false) continue
-  const twin = Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
-  QuantityCompiler.compile(twin)
-  compiledTwins.set(name, twin)
-  installedTwins.set(name, Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)
-  const options = optionsOfEntry(entry)
-  derivedTwins.set(
-    name,
-    entry.pair === undefined
+const compiled = (codec: Quantity.Codec) => {
+  QuantityCompiler.compile(codec)
+  return codec
+}
+type Entry = (typeof codecEntries)[number][1]
+const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.Codec]> = !runnerChecking ? [] : [
+  // compiled at runtime (QuantityCompiler.compile)
+  ["compiled", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)],
+  // installed from a generated module (compileModule, below)
+  ["installed", (entry) => Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec],
+  // derived from the plain codec with the same options
+  ["derived", (entry) => {
+    const options = optionsOfEntry(entry)
+    return entry.pair === undefined
       ? Quantity.codec(plainBase as any, { ...options, read: readingOf(options.read) } as any) as any
       : Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
-  )
-  redeclaredTwins.set(name, Result.getOrThrow(makeOf(vocabulary, entry, undefined, vocabularyAgain)) as Quantity.Codec)
-  // compiled or not: a codec choosing by functions is written by the interpreter
-  const chosen = Result.getOrThrow(makeOf(vocabulary, entry, choosing)) as Quantity.Codec
-  QuantityCompiler.compile(chosen)
-  chosenTwins.set(name, chosen)
+  }],
+  // a decoder of the same vocabulary declared again: its units equal, not the same objects
+  ["redeclared", (entry) => Result.getOrThrow(makeOf(vocabulary, entry, undefined, vocabularyAgain)) as Quantity.Codec],
+  // each unit it names per dimension chosen by a function naming that symbol: compiled or not, the interpreter writes
+  ["chosen", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry, choosing)) as Quantity.Codec)]
+]
+const twins = new Map(twinBuilders.map(([how]) => [how, new Map<string, Quantity.Codec>()]))
+for (const [name, entry] of codecEntries) {
+  if (entry.valid === false) continue
+  for (const [how, build] of twinBuilders) twins.get(how)!.set(name, build(entry))
 }
+const installedTwins = twins.get("installed") ?? new Map<string, Quantity.Codec>()
 // A pair writes only a symbol its decoder reads as the very unit: one the decoder reads as another unit, or lacks, is
 // not written, even where the encoder prefers it; what it writes reads back as the value
-{
+if (runnerChecking) {
   const lengths = definition.m!
   const without = Object.fromEntries(Object.entries(lengths).filter(([s]) => s !== "km"))
   for (
@@ -185,13 +183,13 @@ for (const [name, entry] of codecEntries) {
   }
 }
 // A codec writes only what it reads: a vocabulary of metres alone writes no time
-{
+if (runnerChecking) {
   const metres = Result.getOrThrow(Quantity.makeCodec(Result.getOrThrow(Quantity.makeVocabulary({ m: {} })) as any, {}))
   const w = Quantity.encode(Quantity.decodeUnsafe("1 s", plainBase as any) as any, metres as any)
   if (Result.isSuccess(w)) throw new Error(`a vocabulary of metres alone writes ${w.success}`)
 }
 // A chooser may name any symbol of the unit, an alias too: each written as named, in turn on one codec
-{
+if (runnerChecking) {
   const aliases = Object.entries(definition).flatMap(([dimension, units]) => {
     const byFactor = new Map<string, Array<string>>()
     for (const [s, f] of Object.entries(units)) byFactor.set(String(f), [...(byFactor.get(String(f)) ?? []), s])
@@ -215,7 +213,7 @@ for (const [name, entry] of codecEntries) {
 const misChosen = new Set<string>()
 const misbehaving = (q: Quantity.Quantity, about: string) => {
   const key = Dimension.format(q.unit.dimension)
-  if (misChosen.has(key)) return
+  if (!runnerChecking || misChosen.has(key)) return
   misChosen.add(key)
   const other = key === "s" ? "m" : "s"
   for (
@@ -244,7 +242,7 @@ const misbehaving = (q: Quantity.Quantity, about: string) => {
     if (!refused) compilations.violations.push(`${about}: a chooser that ${what} written with`)
   }
 }
-{
+if (runnerChecking) {
   const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
   try {
     const file = join(directory, "writers.mjs")
@@ -581,11 +579,23 @@ const termOf = (a: any): Term => {
   const scale = pointSymbol(a)
   if (scale !== undefined) {
     const amount = (a as string).split(" ").slice(0, -1).join(" ")
-    const p = QuantityPoint.make(read(`${amount} K`).amount, scale)
+    // a decimal coordinate is made; a fraction p/q, which no decimal amount holds, is the scale's zero moved by p of
+    // its degree divided by q
+    const fraction = amount.includes("/")
+    const offset = read(`${amount} K`)
+    const p = fraction
+      ? QuantityPoint.translate(
+        QuantityPoint.makeUnsafe(BigDecimal.fromBigInt(0n), scale),
+        Quantity.make(
+          offset.amount,
+          Quantity.multiplyUnit(scale.unit, Quantity.divideUnit(offset.unit, Quantity.makeUnit(Dimension.make("K"))))
+        ) as any
+      )
+      : QuantityPoint.make(offset.amount, scale)
     // the throwing twin agrees: it throws exactly where make gives a reason, and otherwise makes the same point
     let unsafe: QuantityPoint.Point | undefined
     try {
-      unsafe = QuantityPoint.makeUnsafe(read(`${amount} K`).amount, scale)
+      unsafe = fraction ? (Quantity.isDefined(p) ? p : undefined) : QuantityPoint.makeUnsafe(offset.amount, scale)
     } catch (e) {
       if (!Quantity.isQuantityError(e)) throw e
     }
@@ -1012,8 +1022,9 @@ const encodeOf = (c: any): unknown => {
   const codec = codecs.get(c.codec)
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   // a quantity's text read by the plain codec, or an operation's outcome held in its base unit (quantity-spec D72)
+  // read by the codec the case names in `from`, else the plain one
   const q = typeof c.args[0] === "string"
-    ? Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
+    ? Result.getOrThrow(Quantity.decode(c.args[0], codecs.get(c.from ?? "plain")! as any))
     : Quantity.convert(argOf(c.args[0]) as any, Quantity.makeUnit(argOf(c.args[0]).unit.dimension) as any)
   if (!Quantity.isDefined(q)) throw new Error(`${c.about}: no value to write`)
   const r = Quantity.encode(q as any, codec as any)
@@ -1021,17 +1032,9 @@ const encodeOf = (c: any): unknown => {
   const outcome = (w: Result.Result<string, Quantity.QuantityError>) =>
     Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
   misbehaving(q as any, c.about)
-  for (
-    const [how, twins] of [
-      ["compiled", compiledTwins],
-      ["installed", installedTwins],
-      ["derived", derivedTwins],
-      ["redeclared", redeclaredTwins],
-      ["chosen", chosenTwins]
-    ] as const
-  ) {
+  for (const [how, byCodec] of twins) {
     compilations.support++
-    const twin = outcome(Quantity.encode(q as any, twins.get(c.codec)! as any))
+    const twin = outcome(Quantity.encode(q as any, byCodec.get(c.codec)! as any))
     if (twin !== outcome(r)) compilations.violations.push(`${c.about} ${how}: ${twin}, interpreted ${outcome(r)}`)
   }
   if (Result.isFailure(r)) return r.failure.reason ?? "unnamed"
@@ -1350,7 +1353,8 @@ const outcomeOf = (c: any): unknown => {
       origin = "library:mismatch"
       return "refused"
     }
-    if (Quantity.isQuantityError(e) && /past \d+ digits|exponent past|safe integer/.test(e.message)) {
+    // a bound names itself by its reason
+    if (Quantity.isQuantityError(e) && e.reason === "out-of-range") {
       origin = "runner:thrown-bound"
       return "out-of-range"
     }
@@ -1581,9 +1585,12 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       return Result.isSuccess(codec) ? [[`declared: ${about}`, codec.success as Quantity.Codec] as const] : []
     })
     schemaArbitraries(new Map([...codecs, ...declaredCodecs]), codecs.get("plain")!)
-    deepStrictEqual(schemaChecks.violations.slice(0, 20), [])
-    assertTrue(schemaChecks.support > 10000, `${schemaChecks.support} schema checks`)
-    assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
+    deepStrictEqual(runnerChecks.violations.slice(0, 20), [])
+    // the runner's own checks ran, unless switched off to measure the cases alone
+    if (runnerChecking) {
+      assertTrue(runnerChecks.support > 10000, `${runnerChecks.support} runner checks`)
+      assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
+    }
     assertTrue(encodings.support > 1000, `${encodings.support} encodings read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason
     assertTrue(answers.size > 0)

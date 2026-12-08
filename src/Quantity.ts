@@ -535,7 +535,7 @@ const maximumExponent = 2 ** 50
 const checkScale = (scale: number): number =>
   Number.isSafeInteger(scale) && Math.abs(scale) <= maximumExponent
     ? scale
-    : invalid(`scale must be an integer within ±${maximumExponent}, received ${scale}`)
+    : invalid(`scale must be an integer within ±${maximumExponent}, received ${scale}`, "out-of-range")
 
 const variance = { _D: identity }
 
@@ -678,7 +678,7 @@ const uncheckedUnit = <D extends Exponents>(dimension: Dimension.Dimension<D>, s
   checkScale(scale)
   const self = new UnitImpl(dimension, scale, bigOne, bigOne)
   if (units === undefined) units = slot[internal.unitsSlot] = new Map()
-  if (units.size < unitLimit) units.set(scale, self)
+  internal.remember(units, unitLimit, scale, self)
   return self as any
 }
 
@@ -695,7 +695,7 @@ const leastLog2 = (n: bigint): number => n > bigOne ? Math.max(1, bitLength(n) -
 
 const checkFactorBits = (bits: number): void => {
   if (bits > maximumFactorBits) {
-    throw new QuantityError({ message: `a unit's factor past ${maximumFactorBits} bits` })
+    throw new QuantityError({ message: `a unit's factor past ${maximumFactorBits} bits`, reason: "out-of-range" })
   }
 }
 
@@ -764,7 +764,10 @@ const factoredUnit = <D extends Exponents>(
   // Inverting a factor moves its powers of two and five into the scale: kept within the bound with room for them,
   // so every unit's inverse can be made
   if (Math.abs(scale) + bitLength(numerator) + bitLength(denominator) > maximumExponent) {
-    invalid(`scale must be an integer within ±${maximumExponent} with room for its factor, received ${scale}`)
+    invalid(
+      `scale must be an integer within ±${maximumExponent} with room for its factor, received ${scale}`,
+      "out-of-range"
+    )
   }
   // A fraction is written whole, its power of ten multiplied in (`5/18`): its digits are bounded with the factor's
   if (denominator !== bigOne) checkFactorBits(bitLength(numerator) + bitLength(denominator) + Math.abs(scale) * 4)
@@ -775,7 +778,7 @@ const factoredUnit = <D extends Exponents>(
   if (cached !== undefined) return cached as any
   const self = new UnitImpl(dimension, scale, numerator, denominator)
   if (units === undefined) units = slot[internal.unitsSlot] = new Map()
-  if (units.size < unitLimit) units.set(key, self)
+  internal.remember(units, unitLimit, key, self)
   return self as any
 }
 
@@ -827,7 +830,7 @@ const smallFactoredUnit = <D extends Exponents>(
   if (cached !== undefined) return cached as any
   const self = new UnitImpl(dimension, scale, BigInt(numerator), BigInt(denominator))
   if (units === undefined) units = slot[internal.unitsSlot] = new Map()
-  if (units.size < unitLimit) units.set(key, self)
+  internal.remember(units, unitLimit, key, self)
   return self as any
 }
 
@@ -946,7 +949,7 @@ export const multiplyUnit: {
     ),
       factoredUnit(dimension, scale, self.numerator * that.numerator, self.denominator * that.denominator))) as UnitImpl
   if (products === undefined) products = self.products = new Map()
-  if (products.size < productLimit) products.set(that, product)
+  internal.remember(products, productLimit, that, product)
   return product
 })
 
@@ -978,7 +981,7 @@ const raiseUnit = (self: Unit, n: number): Unit => {
   if (cached !== undefined) return cached
   const raised = raisedUnit(impl, n) as UnitImpl
   const powers = impl.powers ??= new Map()
-  if (powers.size < unitLimit) powers.set(n, raised)
+  internal.remember(powers, unitLimit, n, raised)
   return raised
 }
 
@@ -1001,8 +1004,8 @@ const withinDimension = <A>(f: () => A): A => {
   try {
     return f()
   } catch (e) {
-    // Dimension arithmetic throws only DimensionError (an exponent past the safe integers)
-    throw new QuantityError({ message: (e as Dimension.DimensionError).message })
+    // Dimension arithmetic throws only DimensionError (an exponent past the safe integers): past the range
+    throw new QuantityError({ message: (e as Dimension.DimensionError).message, reason: "out-of-range" })
   }
 }
 
@@ -1884,6 +1887,10 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  *   no symbol for is written as a power, product or quotient of its symbols
  *   when one is exact (`5 km/h^2`, `3 km^2`, `2.5 mol/L`), the plainest
  *   first; a coherent unit keeps its dimension's normal form (`m·s^-2`).
+ *   With `fractions`, a quantity this codec read from a fraction is written
+ *   in the unit its text named: `1/60 h` again, not `1 min`, though the two
+ *   are equal; `3/2 h` as `1.5 h`. The unit named is kept with that quantity
+ *   only: one made by arithmetic is written in the unit it holds.
  * - `fractions`: an amount with no finite decimal in the unit written, and
  *   no precision to round it, is written as an exact fraction of integers
  *   (`1/60 h`, `-5/18 m/s`) rather than failing; the codec reads such
@@ -3017,6 +3024,11 @@ const vulgarFractions: ReadonlyMap<string, readonly [number, number]> = new Map(
   ["⅒", [1, 10]]
 ])
 
+// A fraction read is held in its unit divided by its denominator (`1/60 h`: 1 of h/60, the very unit `min` is); the
+// unit it was written in, kept aside, is the one a writer keeping units writes it in again (quantity-spec D71: `1/60 h`,
+// not `1 min`; `3/2 h` is `1.5 h`). Only quantities read from a fraction have one; arithmetic holds its own unit
+const writtenIn = new WeakMap<Quantity, Unit>()
+
 const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => {
   // A sign, an optional whole part, then `n/d` or a fraction character: `1/3 h`, `1 1/2 h`, `1½ h`, `½ h`
   const match =
@@ -3046,7 +3058,13 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
     return invalid(`more digits after a fraction in ${JSON.stringify(input)}`)
   }
   const unit = q.unit as UnitImpl
-  return unchecked(factoredUnit(unit.dimension, unit.scale, unit.numerator, unit.denominator * d), q.digits, q.exponent)
+  const fraction = unchecked(
+    factoredUnit(unit.dimension, unit.scale, unit.numerator, unit.denominator * d),
+    q.digits,
+    q.exponent
+  )
+  writtenIn.set(fraction, unit)
+  return fraction
 }
 
 // Reads `input` with the codec's pattern; `shown` is the text as given, for messages
@@ -3094,7 +3112,7 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
   const unit = attempt(() => readUnit(lexicon, rest))
   if (Result.isSuccess(unit)) {
     const units = unitsCache(lexicon)
-    if (units.size < parsedLimit && rest.length <= cachedLength) units.set(rest, unit)
+    if (rest.length <= cachedLength) internal.remember(units, parsedLimit, rest, unit)
     return withinPrecision(lexicon, unchecked(unit.success, value, at) as QuantityImpl)
   }
   // What looks like more of the amount is reported as such, not as an unknown unit
@@ -3296,11 +3314,11 @@ const readingReason = (lexicon: Lexicon, input: string, reason: QuantityError["r
     }
     return undefined
   }
-  for (let size = 1; size <= missing.length; size++) {
+  // the whole set reads the text (readsWith above): sets by size end there at the latest
+  for (let size = 1;; size++) {
     const found = search(0, size, [])
     if (found !== undefined) return found as ReadingReason
   }
-  return "syntax"
 }
 
 const withLexicon = <A>(
@@ -3342,7 +3360,7 @@ const readAndCache = <A>(
     )
   }
   // Short inputs only: a cache must not keep large attacker-chosen strings alive
-  if (parsed.size < parsedLimit && input.length <= cachedLength) parsed.set(input, result)
+  if (input.length <= cachedLength) internal.remember(parsed, parsedLimit, input, result)
   return result
 }
 
@@ -3506,7 +3524,10 @@ const shift = (d: Digits, k: number): Digits => {
   // Zero aligned is zero, at any distance: no power of ten is built for it
   if (signDigits(d) === 0) return 0
   if (k > maximumShift) {
-    throw new QuantityError({ message: `an exact result past ${maximumShift} digits, from amounts that far apart` })
+    throw new QuantityError({
+      message: `an exact result past ${maximumShift} digits, from amounts that far apart`,
+      reason: "out-of-range"
+    })
   }
   if (typeof d === "number" && k < 16) {
     const r = d * powersOfTen[k]
@@ -3826,7 +3847,7 @@ const halfExponent = 2 ** 49
 
 const checkValueExponent = (unit: UnitImpl, digits: Digits, k: number): void => {
   if (Math.abs(k + trailingZeros(multiplyDigits(digits, unit.numerator))) <= maximumExponent) return
-  throw new QuantityError({ message: `a value's exponent past ±${maximumExponent}` })
+  throw new QuantityError({ message: `a value's exponent past ±${maximumExponent}`, reason: "out-of-range" })
 }
 
 // The trailing zeros of nonzero digits, counted in their decimal text once
@@ -3934,7 +3955,7 @@ const conversionOf = (from: UnitImpl, to: UnitImpl): Conversion => {
     rNumber: q <= maxSafe ? Number(q) : undefined
   }
   const conversions = from.conversions ??= new Map()
-  if (conversions.size < unitLimit) conversions.set(to, conversion)
+  internal.remember(conversions, unitLimit, to, conversion)
   return conversion
 }
 
@@ -4338,6 +4359,11 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  *
  * **Gotchas**
  *
+ * Past what a quantity holds (an exponent past ±2^50, an exact result past
+ * a million digits, a unit's factor past 65,536 bits) it throws
+ * `QuantityError` with reason `"out-of-range"`: a total operation has no
+ * outcome to give instead.
+ *
  * Quantities whose dimension is known only at runtime (typed with the wide
  * `Exponents`, as `decode` returns them) are refused at compile time: `refine`
  * them first. Only untyped code can pass two dimensions, a defect.
@@ -4371,6 +4397,11 @@ export const sum: Binary<"quantity"> = dual(
  *
  * **Gotchas**
  *
+ * Past what a quantity holds (an exponent past ±2^50, an exact result past
+ * a million digits, a unit's factor past 65,536 bits) it throws
+ * `QuantityError` with reason `"out-of-range"`: a total operation has no
+ * outcome to give instead.
+ *
  * Quantities whose dimension is known only at runtime (typed with the wide
  * `Exponents`, as `decode` returns them) are refused at compile time: `refine`
  * them first. Only untyped code can pass two dimensions, a defect.
@@ -4386,6 +4417,13 @@ export const subtract: Binary<"quantity"> = dual(
 
 /**
  * Multiplies two quantities: amounts and units multiply.
+ *
+ * **Gotchas**
+ *
+ * Past what a quantity holds (an exponent past ±2^50, an exact result past
+ * a million digits, a unit's factor past 65,536 bits) it throws
+ * `QuantityError` with reason `"out-of-range"`: a total operation has no
+ * outcome to give instead.
  *
  * **Example** (A price per seat times seats)
  *
@@ -4732,6 +4770,13 @@ export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign
  * `timesBigDecimal` a decimal, and `timesNumber` a `number` known only at
  * runtime, which may be `NaN`, infinite or fractional.
  *
+ * **Gotchas**
+ *
+ * Past what a quantity holds (an exponent past ±2^50, an exact result past
+ * a million digits, a unit's factor past 65,536 bits) it throws
+ * `QuantityError` with reason `"out-of-range"`: a total operation has no
+ * outcome to give instead.
+ *
  * **Example** (Twelve seats at 40 €)
  *
  * ```ts import.meta.vitest
@@ -4756,7 +4801,9 @@ export const times: {
   2,
   (self: QuantityImpl, factor: number): Quantity => {
     if (!Number.isSafeInteger(factor)) {
-      throw new QuantityError({ message: `a quantity is multiplied by a safe integer, not ${factor}` })
+      const message = `a quantity is multiplied by a safe integer, not ${factor}`
+      // an integer past the safe integers is past the range; any other number is no count
+      throw new QuantityError(Number.isInteger(factor) ? { message, reason: "out-of-range" } : { message })
     }
     return unchecked(self.unit, multiplyDigits(self.digits, factor), self.exponent)
   }
@@ -5720,6 +5767,13 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  * The collection is non-empty, so that its sum has a unit; `makeReducerSum`
  * sums any collection, empty included, in a unit given.
  *
+ * **Gotchas**
+ *
+ * Past what a quantity holds (an exponent past ±2^50, an exact result past
+ * a million digits, a unit's factor past 65,536 bits) it throws
+ * `QuantityError` with reason `"out-of-range"`: a total operation has no
+ * outcome to give instead.
+ *
  * **Example** (A basket)
  *
  * ```ts import.meta.vitest
@@ -6304,7 +6358,7 @@ const compactCandidates = (lexicon: Lexicon, dimension: Dimension.Dimension): Re
   add(uncheckedUnit(dimension, 0))
   // Largest first; a stable sort keeps the order found among equal factors, of which there is one each
   found.sort((a, b) => b.unit.scale - a.unit.scale)
-  if (byDimension.size < parsedLimit) byDimension.set(key, found)
+  internal.remember(byDimension, parsedLimit, key, found)
   return found
 }
 
@@ -6444,7 +6498,10 @@ const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
   digits = digits.slice(0, digits.length - zeros)
   e += zeros
   if (Math.abs(e) > textExponentBound) {
-    return invalid(`a canonical text with an exponent past ${textExponentBound}: too many digits to write`)
+    return invalid(
+      `a canonical text with an exponent past ${textExponentBound}: too many digits to write`,
+      "out-of-range"
+    )
   }
   if (d !== bigOne) {
     // no finite decimal: p/q, the power of ten folded into p or q and the fraction reduced
@@ -6502,9 +6559,14 @@ export const format = (self: Quantity): string => {
 }
 
 const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, QuantityError> => {
+  // A writer's refusal is a value (a failure, `non-terminating` for one), never a crash: no stack trace is captured
+  // for it, the most of a refusal's cost (6 µs → 0.2 µs). Restored before returning, whatever happens
+  const limit = Error.stackTraceLimit
+  Error.stackTraceLimit = 0
   // A direct try: no closure or options object on the way
   try {
-    const text = lexicon.notation.fractions ? settledText(lexicon, self) : writeQuantity(lexicon, self)
+    // A fraction read is written in the unit it was written in, and read back there: one writing is the fixed point
+    const text = writeQuantity(lexicon, self)
     // Never a text the codec's own reader refuses for its length
     const maximum = lexicon.notation.read.maximumLength
     return text.length > maximum
@@ -6519,22 +6581,9 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
     // The writers throw only QuantityError: their dimension arithmetic goes through withinDimension, and the range
     // checked when a value is made keeps every text and integer far below the host's limits
     return Result.fail(error as QuantityError)
+  } finally {
+    Error.stackTraceLimit = limit
   }
-}
-
-// A fraction is read in its unit divided by its denominator (`1000/3 m` is 1000 of `m/3`), which the vocabulary may
-// name (`1000 third`): the text written is the fixed point of writing what is read, reached from the first text
-// written; reading keeps the value, so every step writes the same value
-const settledText = (lexicon: Lexicon, self: Quantity): string => {
-  let text = writeQuantity(lexicon, self)
-  for (let step = 0; step < 3; step++) {
-    const read = decode(text, lexicon as unknown as Decoder)
-    if (Result.isFailure(read)) return text
-    const again = writeQuantity(lexicon, read.success)
-    if (again === text) return text
-    text = again
-  }
-  return invalid(`${format(self)} has no text that reads back as written`)
 }
 
 const tokenOf = (lexicon: Lexicon, unit: Unit): string | undefined => {
@@ -6811,7 +6860,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
   }
   const choice = notation.unit
   const unitOf: (self: QuantityImpl) => Unit = choice === "as-is"
-    ? (self) => self.unit
+    ? notation.fractions ? (self) => writtenIn.get(self) ?? self.unit : (self) => self.unit
     : choice === "base"
     ? (self) => uncheckedUnit(self.unit.dimension, 0)
     : choice === "compact"
@@ -6877,7 +6926,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
       const written = named ?? token
       // What follows the amount, joined once: one concatenation per quantity written
       entry = [unit, written, precisionFor(notation, unit.dimension), written === undefined ? "" : space + written]
-      if (resolved.size < parsedLimit) resolved.set(chosen, entry)
+      internal.remember(resolved, parsedLimit, chosen, entry)
     }
     // A chooser's symbol, which may be an alias of the unit cached under another symbol
     const tail = picked === undefined || picked === entry[1] ? entry[3] : space + picked

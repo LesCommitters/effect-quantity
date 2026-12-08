@@ -5,6 +5,10 @@
 import { defineConfig } from "vitest/config"
 import base from "./vitest.config.ts"
 
+// QUANTITY_SPEC_CASES_ONLY=1 (`coverage-spec-cases`): the runner's own checks off, what the cases alone cover is
+// reported, with no threshold; the ratchet holds the cases and the runner's checks together
+const casesOnly = process.env.QUANTITY_SPEC_CASES_ONLY === "1"
+
 export default defineConfig({
   ...base,
   test: {
@@ -14,10 +18,10 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.ts"],
       reporter: ["text-summary", "json-summary", "json"],
-      reportsDirectory: "reports/coverage-spec",
+      reportsDirectory: casesOnly ? "reports/coverage-spec-cases" : "reports/coverage-spec",
       // against quantity-spec 0.8.0 in progress: operations (sign to sumByDimension), dimensions, units, dimension checks, views,
       // limit values (D58), canonical text (D59), compiled writers, the Schema adapter, durations, points and host protocols held to every case (2026-12-08)
-      thresholds: { statements: 99, branches: 99, functions: 100, lines: 99 }
+      ...(casesOnly ? {} : { thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 } })
     }
   }
 })

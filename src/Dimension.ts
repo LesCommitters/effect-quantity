@@ -499,7 +499,7 @@ export const multiply: {
   if (cached !== undefined) return cached
   const product = mergeEntries(xs, ys) as DimensionImpl
   if (products === undefined) products = self.products = new Map()
-  if (products.size < productLimit) products.set(that, product)
+  internal.remember(products, productLimit, that, product)
   return product
 })
 
@@ -751,7 +751,7 @@ const parseAndCache = (input: string): Result.Result<Dimension, DimensionError> 
     (error) => new DimensionError({ message: `Invalid Dimension ${JSON.stringify(input)}: ${error.message}`, input })
   )
   // Short inputs only: a cache must not keep large attacker-chosen strings alive
-  if (parsed.size < parsedLimit && input.length <= cachedLength) parsed.set(input, result)
+  if (input.length <= cachedLength) internal.remember(parsed, parsedLimit, input, result)
   return result
 }
 

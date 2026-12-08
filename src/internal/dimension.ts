@@ -104,3 +104,14 @@ export type TooLong<S extends string> = S extends `-${infer R}` ? TooLong<R>
     `${infer _0}${infer _1}${infer _2}${infer _3}${infer _4}${infer _5}${infer _6}${infer _7}${infer _8}${infer _9}${infer _10}${infer _11}${infer _12}${infer _13}${infer _14}${infer _15}${infer _Rest}` ?
     true
   : false
+
+/**
+ * Keeps `value` under `key` while the cache holds fewer than `limit` entries, and returns it: a memo bounded so that
+ * inputs never grow it past the limit; once full it keeps what it has (no eviction).
+ *
+ * @internal
+ */
+export const remember = <K, V>(cache: Map<K, V>, limit: number, key: K, value: V): V => {
+  if (cache.size < limit) cache.set(key, value)
+  return value
+}

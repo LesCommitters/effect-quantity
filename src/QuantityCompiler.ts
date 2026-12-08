@@ -24,6 +24,9 @@ const isPrecision = (value: unknown): value is Quantity.Precision =>
 const writerSource = (notation: Quantity.Notation): string | undefined => {
   const precision = notation.precision
   if (notation.unit === "compact" || notation.grouping === "indian") return undefined
+  // Keeping units with fractions: a fraction read is written in the unit it was written in, which the interpreter
+  // alone keeps (quantity-spec D71)
+  if (notation.unit === "as-is" && notation.fractions) return undefined
   // A unit chosen per value by a function: the interpreter writes it
   if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => typeof entry === "function")) {
     return undefined
