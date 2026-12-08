@@ -71,14 +71,40 @@ const codecEntries = [
 ]
   .filter(([name]) => name !== "about")
 if (new Set(codecEntries.map(([name]) => name)).size !== codecEntries.length) throw new Error("a codec named twice")
+// A codec's options; a pair (D68) the first codec's writing with the second's reading
+const markKeys = ["decimal", "group", "grouping", "space", "position", "negative"] as const
+const entryOf = (name: string): any => codecEntries.find(([n]) => n === name)?.[1]
+const optionsOfEntry = (entry: any): any => {
+  if (entry.pair === undefined) return entry.options
+  const { read: _, ...writing } = entryOf(entry.pair[0]).options
+  const read = entryOf(entry.pair[1]).options.read
+  return read === undefined ? writing : { ...writing, read }
+}
+// A codec made from its options; a pair made as the library pairs them: an encoder and a decoder of one vocabulary
+const makeOf = (v: any, entry: any): Result.Result<unknown, Quantity.QuantityError> => {
+  const options = optionsOfEntry(entry)
+  if (entry.pair === undefined) return Quantity.makeCodec(v, { ...options, read: readingOf(options.read) })
+  try {
+    const { read, ...writing } = options
+    const marks = Object.fromEntries(markKeys.filter((k) => k in writing).map((k) => [k, writing[k]]))
+    return Result.succeed(
+      Quantity.codec(
+        Quantity.encoder(v, writing) as any,
+        Quantity.decoder(v, { ...marks, read: readingOf(read) } as any) as any
+      )
+    )
+  } catch (e) {
+    return Result.fail(e as Quantity.QuantityError)
+  }
+}
 for (const [name, entry] of codecEntries) {
-  const made = Quantity.makeCodec(vocabulary, { ...entry.options, read: readingOf(entry.options.read) })
+  const made = makeOf(vocabulary, entry)
   // a codec the specification declares invalid is refused, every other one is made: no codec is skipped silently
   if (Result.isSuccess(made) !== (entry.valid !== false)) {
     throw new Error(`codec ${name}: the specification says ${entry.valid === false ? "invalid" : "valid"}`)
   }
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
-  codecOptions.set(name, entry.options)
+  codecOptions.set(name, optionsOfEntry(entry))
 }
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
 const plainOptions = json("spec/codecs.json").plain.options
@@ -536,6 +562,7 @@ const operateOnDimensions = (c: any): unknown => {
       // two vocabularies united, or the merge refused; a side that is malformed makes the merge so
       const [a, b] = c.args.map((d: unknown) => Quantity.makeVocabulary(definitionOf(d)))
       if (Result.isFailure(a) || Result.isFailure(b)) return "malformed"
+      if (c.codecs !== undefined) return mergeCodecsOf(c, a.success, b.success)
       const merged = Quantity.merge(a.success, b.success)
       return Result.isFailure(merged) ? "malformed" : vocabularyOf(merged.success, symbolsOf(c.args))
     }
@@ -697,6 +724,34 @@ const readOf = (c: any): unknown => {
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   const r = Quantity.decode(c.args[0], codec as any)
   return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
+}
+
+// A merge with codecs (D68): each declaration's codec made on it, the two merged; what the merged codec writes of
+// -1234.5 and reads of 1e3, in the union's first base dimension by name
+const mergeCodecsOf = (c: any, a: Quantity.Vocabulary<any>, b: Quantity.Vocabulary<any>): unknown => {
+  const made = [a, b].map((v, i) => {
+    const entry = entryOf(c.codecs[i])
+    if (entry === undefined) throw new Error(`no codec ${c.codecs[i]}`)
+    return makeOf(v, entry)
+  })
+  if (Result.isFailure(made[0]) || Result.isFailure(made[1])) return "malformed"
+  const merged = Quantity.merge(made[0].success as any, made[1].success as any)
+  if (Result.isFailure(merged)) return "malformed"
+  const codec = merged.success as Quantity.Codec
+  const bases = (c.args as Array<Array<[string, unknown]>>).flatMap((d) => d.map(([name]) => name))
+    .filter((n) => n !== "1" && !n.includes("·") && !n.includes("^")).sort()
+  const base = bases[0]
+  const unit = base === undefined ? Quantity.one : Result.getOrThrow(Quantity.parseUnit(base, codec as any))
+  const written = Quantity.encode(Quantity.make(BigDecimal.make(-12345n, 1), unit) as any, codec as any)
+  const read = Quantity.decode(base === undefined ? "1e3" : `1e3 ${base}`, codec as any)
+  // the union observed as any vocabulary is, apart from the merged codec's notation; keys as the specification orders them
+  const { units, writes } = vocabularyOf(Result.getOrThrow(Quantity.merge(a, b)) as any, symbolsOf(c.args)) as any
+  return {
+    probe: Result.isSuccess(written) ? written.success : written.failure.reason ?? "unnamed",
+    reads: Result.isSuccess(read) ? valueOf(read.success as Quantity.Quantity) : read.failure.reason ?? "unnamed",
+    units,
+    writes
+  }
 }
 
 // A case of op encode: the quantity read by the plain codec, written by the case's codec; refused, the reason the
