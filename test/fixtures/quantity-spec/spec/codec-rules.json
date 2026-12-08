@@ -31,5 +31,7 @@
   "enStrict": {"features": ["strict"], "pair": ["en", "strict"]},
   "tens": {"features": ["lenient"], "options": {"precision": {"scale": -1, "mode": "half-even"}}},
   "tensEn": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "precision": {"scale": -1, "mode": "half-even"}}},
-  "beforeTight": {"features": ["lenient"], "options": {"position": "before", "space": ""}}
+  "beforeTight": {"features": ["lenient"], "options": {"position": "before", "space": ""}},
+  "beforeStrict": {"features": ["strict"], "pair": ["before", "strict"]},
+  "enShort": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "read": {"maximumLength": 12}}}
 }

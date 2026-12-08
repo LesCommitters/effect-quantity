@@ -6134,6 +6134,7 @@ const splitAmount = (digits: number, exponent: number): void => {
   splitFraction = fraction >= powersOfTen[-exponent - 1] ? `${fraction}` : `${fraction}`.padStart(-exponent, "0")
 }
 
+// Called with a group only: an amount without one is written by plainAmount
 const writeAmount = (digits: Digits, exponent: number, notation: Notation): string => {
   if (typeof digits === "number" && exponent < 0 && exponent >= -15) {
     // Whole and fractional parts by exact integer arithmetic: only the whole part is sliced, into groups
@@ -6151,7 +6152,8 @@ const writeAmount = (digits: Digits, exponent: number, notation: Notation): stri
     throw new QuantityError({
       message: `the text is more than ${
         Math.abs(exponent)
-      } characters long, more than the ${notation.read.maximumLength} the codec reads`
+      } characters long, more than the ${notation.read.maximumLength} the codec reads`,
+      reason: "out-of-range"
     })
   }
   const negative = digits < 0
@@ -6159,12 +6161,9 @@ const writeAmount = (digits: Digits, exponent: number, notation: Notation): stri
   const length = text.length
   // Digits before the decimal point, taken from `text`, then zeros
   const whole = exponent >= 0 ? length : length + exponent
-  const group = notation.group
   let out = negative ? "-" : ""
   if (whole <= 0) {
     out += "0"
-  } else if (group === "" && exponent <= 0) {
-    out += whole === length ? text : text.slice(0, whole)
   } else {
     // The integer digits, padded with the exponent's zeros, in chunks of three after the first
     const integer = exponent > 0 ? text + "0".repeat(exponent) : whole === length ? text : text.slice(0, whole)
