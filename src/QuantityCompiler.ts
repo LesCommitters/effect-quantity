@@ -102,8 +102,6 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
   }`
 }
 
-let compilable: boolean | undefined = undefined
-
 /**
  * Compiles an encoder's writer at runtime: the same text, written by code
  * specialized to the encoder's options.
@@ -144,18 +142,10 @@ export const compile = (encoder: Quantity.Encoder): void => {
   const access = Quantity.compilerAccess(encoder)
   const source = writerSource(access.notation)
   if (source === undefined) return
-  if (compilable === undefined) {
-    try {
-      compilable = globalThis.Function("return true")() === true
-    } catch {
-      compilable = false
-    }
-  }
-  if (!compilable) return
   try {
     access.install(globalThis.Function("R", "lexicon", source) as Quantity.CompiledWriter)
   } catch {
-    // Refused at this point too: the interpreted writer stays
+    // Dynamic code refused, as by a Content Security Policy: the interpreted writer stays
   }
 }
 
@@ -214,7 +204,7 @@ export const install = (encoders) => installCompiled(encoders, writers, notation
  *
  * The encoders must be those the module was generated for, in the same
  * order: fails with `QuantityError`, installing nothing, when their number
- * or, given `notations`, one of their notations differs.
+ * or one of their notations differs.
  *
  * @stability unstable
  * @category compiling
@@ -225,7 +215,7 @@ export const installCompiled = (
   // The generated module's functions: their parameters are internal to Quantity
   writers: ReadonlyArray<((runtime: never, lexicon: never) => unknown) | undefined>,
   // The notations the writers were generated for, as the module records them
-  notations?: ReadonlyArray<string> | undefined
+  notations: ReadonlyArray<string>
 ): Result.Result<void, Quantity.QuantityError> => {
   if (encoders.length !== writers.length) {
     return Result.fail(
@@ -235,15 +225,13 @@ export const installCompiled = (
     )
   }
   // Each encoder's notation is the one its writer was generated for: swapped encoders would write each other's
-  if (notations !== undefined) {
-    for (let i = 0; i < encoders.length; i++) {
-      if (notations[i] !== notationKey(Quantity.compilerAccess(encoders[i]).notation)) {
-        return Result.fail(
-          new Quantity.QuantityError({
-            message: `encoder ${i} is not the one the module compiled: regenerate it, or pass the encoders in order`
-          })
-        )
-      }
+  for (let i = 0; i < encoders.length; i++) {
+    if (notations[i] !== notationKey(Quantity.compilerAccess(encoders[i]).notation)) {
+      return Result.fail(
+        new Quantity.QuantityError({
+          message: `encoder ${i} is not the one the module compiled: regenerate it, or pass the encoders in order`
+        })
+      )
     }
   }
   for (let i = 0; i < encoders.length; i++) {

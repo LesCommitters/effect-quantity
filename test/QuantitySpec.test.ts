@@ -4,13 +4,13 @@
 // fixtures/quantity-spec/disagreements.txt, and the run must find exactly those.
 import { it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, Option, Result } from "effect"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
 import { gunzipSync } from "node:zlib"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
@@ -106,6 +106,36 @@ for (const [name, entry] of codecEntries) {
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
   codecOptions.set(name, optionsOfEntry(entry))
 }
+// Every codec's writing is the specification's whatever writes it: each codec has two twins, one compiled at runtime
+// (QuantityCompiler.compile), one installed from a generated module (compileModule), and every encode case is
+// written by all three, to the same text or reason
+const compiledTwins = new Map<string, Quantity.Codec>()
+const installedTwins = new Map<string, Quantity.Codec>()
+for (const [name, entry] of codecEntries) {
+  if (entry.valid === false) continue
+  const twin = Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec
+  QuantityCompiler.compile(twin)
+  compiledTwins.set(name, twin)
+  installedTwins.set(name, Result.getOrThrow(makeOf(vocabulary, entry)) as Quantity.Codec)
+}
+{
+  const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
+  try {
+    const file = join(directory, "writers.mjs")
+    writeFileSync(file, QuantityCompiler.compileModule([...installedTwins.values()]))
+    const module = await import(/* @vite-ignore */ pathToFileURL(file).href)
+    const twins = [...installedTwins.values()]
+    // A writer made for one codec never writes for another: the module refuses encoders out of order, or too few
+    if (!Result.isFailure(module.install([...twins].reverse())) || !Result.isFailure(module.install(twins.slice(1)))) {
+      throw new Error("a compiled module installed its writers on other encoders")
+    }
+    Result.getOrThrow(module.install(twins))
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+const compilations = { support: 0, violations: [] as Array<string> }
+
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
 const plainOptions = json("spec/codecs.json").plain.options
 const argCodec = Result.getOrThrow(
@@ -761,6 +791,13 @@ const encodeOf = (c: any): unknown => {
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
   const q = Result.getOrThrow(Quantity.decode(c.args[0], codecs.get("plain")! as any))
   const r = Quantity.encode(q as any, codec as any)
+  const outcome = (w: Result.Result<string, Quantity.QuantityError>) =>
+    Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
+  for (const [how, twins] of [["compiled", compiledTwins], ["installed", installedTwins]] as const) {
+    compilations.support++
+    const twin = outcome(Quantity.encode(q as any, twins.get(c.codec)! as any))
+    if (twin !== outcome(r)) compilations.violations.push(`${c.about} ${how}: ${twin}, interpreted ${outcome(r)}`)
+  }
   if (Result.isFailure(r)) return r.failure.reason ?? "unnamed"
   // encodings-reread (TW21): read back by the codec, the value itself where no precision rounds, written the same
   encodings.support++
@@ -1301,6 +1338,8 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
     assertTrue(rereads.support > 500, `${rereads.support} texts read back`)
     // encodings-reread: what a codec writes, it reads back and writes again the same
     deepStrictEqual(encodings.violations, [])
+    deepStrictEqual(compilations.violations, [])
+    assertTrue(compilations.support > 1000, `${compilations.support} compiled writings`)
     assertTrue(encodings.support > 1000, `${encodings.support} encodings read back`)
     // groups: every writing of a case's value is answered as the case is, or with a reason
     assertTrue(answers.size > 0)

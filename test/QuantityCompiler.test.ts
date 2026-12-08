@@ -82,7 +82,7 @@ describe("Quantity compiled profiles", () => {
     const source = QuantityCompiler.compileModule([Quantity.codec(V, Quantity.notations.de)])
     assertTrue(source.length > 0)
     // never throws: the wrong number of profiles is a failure
-    assertTrue(Result.isFailure(QuantityCompiler.installCompiled([], [undefined])))
+    assertTrue(Result.isFailure(QuantityCompiler.installCompiled([], [undefined], [])))
   })
 
   it("keeps Indian grouping interpreted", () => {
