@@ -33,5 +33,8 @@
   "tensEn": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "precision": {"scale": -1, "mode": "half-even"}}},
   "beforeTight": {"features": ["lenient"], "options": {"position": "before", "space": ""}},
   "beforeStrict": {"features": ["strict"], "pair": ["before", "strict"]},
-  "enShort": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "read": {"maximumLength": 12}}}
+  "enShort": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "read": {"maximumLength": 12}}},
+  "inStrict": {"features": ["strict"], "pair": ["in", "strict"]},
+  "roundExcess": {"features": ["lenient"], "options": {"precision": {"scale": 2, "mode": "half-even"}, "read": {"excessDecimals": "round"}}},
+  "keepExcess": {"features": ["lenient"], "options": {"precision": {"scale": 2, "mode": "half-even"}, "read": {"excessDecimals": "keep"}}}
 }
