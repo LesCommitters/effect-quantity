@@ -28,5 +28,8 @@
   "noUnitless": {"features": ["lenient"], "options": {"read": {"unitless": false}}},
   "explicitPlain": {"features": ["lenient"], "options": {"decimal": ".", "group": "", "space": " ", "read": "lenient"}},
   "centsMinimumOne": {"features": ["lenient"], "options": {"precision": {"scale": 2, "mode": "half-even", "minimum": 1}}},
-  "enStrict": {"features": ["strict"], "pair": ["en", "strict"]}
+  "enStrict": {"features": ["strict"], "pair": ["en", "strict"]},
+  "tens": {"features": ["lenient"], "options": {"precision": {"scale": -1, "mode": "half-even"}}},
+  "tensEn": {"features": ["lenient"], "options": {"decimal": ".", "group": ",", "precision": {"scale": -1, "mode": "half-even"}}},
+  "beforeTight": {"features": ["lenient"], "options": {"position": "before", "space": ""}}
 }

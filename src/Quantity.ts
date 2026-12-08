@@ -494,13 +494,15 @@ export type ReadingReason =
  * `"non-terminating"` when its amount has no finite decimal in the unit
  * written and the codec neither rounds nor writes fractions; `"out-of-range"`
  * when the text would be longer than the codec reads, or holds an exponent
- * past what it reads.
+ * past what it reads; `"unreadable"` when the only text it could write is
+ * one its reader would not read back to the value: a unit ending in a digit
+ * before the amount with no space, or an amount alone where it reads none.
  *
  * @stability unstable
  * @category models
  * @since 0.1.0
  */
-export type WritingReason = "non-terminating" | "out-of-range"
+export type WritingReason = "non-terminating" | "out-of-range" | "unreadable"
 
 /**
  * Checks whether a value is a `QuantityError`.
@@ -6415,12 +6417,16 @@ const plainestPair = (
 
 // The unit to write `unit` in and its token: its own, else a power, product or quotient of symbols, else the base
 // unit's, else the dimension's normal form
+// A number of dimension one, written alone where the codec reads an amount alone; with no special name for one
+const alone = (lexicon: Lexicon, unit: Unit): readonly [Unit, undefined] =>
+  lexicon.notation.read.unitless
+    ? [unit, undefined]
+    : invalid("the codec reads no amount without a unit, and a number has no unit to write", "unreadable")
+
 const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | undefined] => {
   // The unit one is not written (SI Brochure 5.4.7): a number of dimension one is written alone, never by a special
   // name for one (`rad`, `sr` say which quantity is meant, which a number does not), where the codec reads it so
-  if (coherent(unit) && Dimension.isDimensionless(unit.dimension) && lexicon.notation.read.unitless) {
-    return [unit, undefined]
-  }
+  if (coherent(unit) && Dimension.isDimensionless(unit.dimension)) return alone(lexicon, unit)
   // Only what the codec's own reader takes: a unit within its power-of-ten bound, an amount alone if it reads one
   const maximum = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
   if (Math.abs(unit.scale) <= maximum) {
@@ -6430,11 +6436,9 @@ const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | und
     if (composed !== undefined) return [unit, composed]
   }
   const base = uncheckedUnit(unit.dimension, 0)
+  if (Dimension.isDimensionless(base.dimension)) return alone(lexicon, base)
   const baseToken = tokenOf(lexicon, base)
-  if (baseToken === undefined && Dimension.isDimensionless(base.dimension) && !lexicon.notation.read.unitless) {
-    return invalid("the codec reads no amount without a unit, and the vocabulary has no symbol for one")
-  }
-  if (baseToken !== undefined || Dimension.isDimensionless(base.dimension)) return [base, baseToken]
+  if (baseToken !== undefined) return [base, baseToken]
   // The normal form reads back when each of its names is a token for that very base dimension, its exponents
   // within the reader's bound
   for (const [name, exponent] of base.dimension.exponents) {
@@ -6582,7 +6586,10 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     const magnitude = negative ? amount.slice(1) : amount
     // Its digits would run into the amount's
     if (before && space === "" && token !== undefined && isDigitCode(token.charCodeAt(token.length - 1))) {
-      return invalid(`the unit ${token} ends with a digit: it cannot be written before the amount without a space`)
+      return invalid(
+        `the unit ${token} ends with a digit: it cannot be written before the amount without a space`,
+        "unreadable"
+      )
     }
     const text = token === undefined ? magnitude : before ? token + space + magnitude : magnitude + space + token
     return !negative ? text : parentheses ? "(" + text + ")" : "-" + text
