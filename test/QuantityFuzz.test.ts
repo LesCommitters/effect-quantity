@@ -466,20 +466,32 @@ describe("Quantity reading, against an independent reader", () => {
 
   it("reads adversarial texts in linear time", () => {
     const profile = Quantity.codec(Billing, { ...Quantity.notations.fr, read: { maximumLength: 1_000_000 } })
-    for (
-      const input of [
-        "1" + " 000".repeat(50_000) + "x",
-        "1" + " ".repeat(200_000) + "x",
-        "1".repeat(200_000) + ",",
-        "1e" + "1".repeat(200_000),
-        "1 " + "€ ".repeat(100_000),
-        "-".repeat(200_000)
-      ]
-    ) {
-      const start = cpuNow()
-      Quantity.decode(input, profile)
-      const elapsed = cpuNow() - start
-      assertTrue(elapsed < 500, `${elapsed.toFixed(0)} ms on ${JSON.stringify(input.slice(0, 20))}…`)
+    // Growth, not a time budget, so that a slower machine does not fail it: four times the text, at most eight
+    // times the time (a quadratic reader takes sixteen), with room for timer noise; the best of three runs
+    const time = (input: string): number => {
+      let best = Infinity
+      for (let run = 0; run < 3; run++) {
+        const start = cpuNow()
+        Quantity.decode(input, profile)
+        best = Math.min(best, cpuNow() - start)
+      }
+      return best
+    }
+    const texts: ReadonlyArray<(n: number) => string> = [
+      (n) => "1" + " 000".repeat(n / 4) + "x",
+      (n) => "1" + " ".repeat(n) + "x",
+      (n) => "1".repeat(n) + ",",
+      (n) => "1e" + "1".repeat(n),
+      (n) => "1 " + "€ ".repeat(n / 2),
+      (n) => "-".repeat(n)
+    ]
+    for (const text of texts) {
+      const small = time(text(50_000))
+      const large = time(text(200_000))
+      assertTrue(
+        large < 8 * small + 25,
+        `${small.toFixed(0)} ms, then ${large.toFixed(0)} ms for four times ${JSON.stringify(text(8))}…`
+      )
     }
   })
 

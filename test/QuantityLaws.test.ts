@@ -39,6 +39,24 @@ const timeUnit = fc.constantFrom(...times)
 const same = (x: Quantity.Quantity, y: Quantity.Quantity) =>
   assertTrue(Quantity.equals(x, y) && Quantity.UnitEquivalence(x.unit, y.unit))
 
+// Amounts on both sides of the plain-number range: quotients computed in doubles and in long integers
+const wide = fc.tuple(fc.bigInt({ min: -(10n ** 20n), max: 10n ** 20n }), fc.integer({ min: -3, max: 3 }))
+  .map(([digits, scale]) => BigDecimal.make(digits, scale))
+const wideLength = fc.tuple(fc.oneof(decimal, wide), lengthUnit).map(([a, u]) => Quantity.make(a, u))
+const wideDuration = fc.tuple(fc.oneof(decimal, wide), timeUnit).map(([a, u]) => Quantity.make(a, u))
+
+describe("Quantity: division is exact", () => {
+  it("multiplying back by the divisor gives the dividend", () => {
+    fc.assert(
+      fc.property(wideLength, wideDuration, (a, b) => {
+        const back = andThen(Quantity.divide(a, b), (q) => Quantity.multiply(q, b))
+        if (Quantity.isDefined(back)) assertTrue(Quantity.equals(back, a))
+      }),
+      { numRuns: 2000 }
+    )
+  })
+})
+
 describe("Quantity: the units of a dimension form a groupoid", () => {
   it("identity: converting to its own unit changes nothing", () => {
     fc.assert(fc.property(length, (q) => same(defined(Quantity.convert(q, q.unit)), q)))

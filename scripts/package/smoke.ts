@@ -36,8 +36,7 @@ import { Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quan
 const { km, h, m, s } = QuantitySI.units
 const of = (amount: string) => BigDecimal.fromStringUnsafe(amount)
 const speed = Quantity.divide(Quantity.make(of("120"), km), Quantity.make(of("1.5"), h))
-// a unit composed of symbols is known at runtime only
-const kmh = Quantity.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" } } as Quantity.CodecOptions)
+const kmh = Quantity.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" } })
 console.log(Quantity.isDefined(speed) ? Result.getOrThrow(Quantity.encode(speed, kmh)) : speed)
 console.log(JSON.stringify(Schema.encodeUnknownSync(Schema.toCodecJson(QuantitySchema.Quantity))(Quantity.make(of("1.5"), km))))
 // metres plus seconds: refused at compile time

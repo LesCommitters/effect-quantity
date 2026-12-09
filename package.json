@@ -1,6 +1,6 @@
 {
   "name": "@lescommitters/effect-quantity",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Exact decimal quantities with units and compile-time dimension checks, for Effect",
   "license": "MIT",
   "repository": {
@@ -17,6 +17,7 @@
     "./internal/*": null
   },
   "files": [
+    "CHANGELOG.md",
     "src/**/*.ts",
     "dist/**/*.js",
     "dist/**/*.js.map",

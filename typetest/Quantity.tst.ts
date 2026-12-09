@@ -306,6 +306,20 @@ describe("Quantity.codec", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m·s^-1": "L" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { m: "L" } })
   })
+
+  it("takes a unit written of symbols, checked against its dimension", () => {
+    const Motion = Quantity.vocabulary({ m: { km: 3 }, s: { h: "3600" }, "m^3": { L: -3 } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": "km/h" } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": "km·h^-1", "m^3": "km^3" } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-2": "km/h^2", m: ["m", "km"] } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m^2·s": "m^2/s^-1" } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": ["m/s", "km/h"] } })
+    // of another dimension, of a symbol the vocabulary lacks, or written so the type does not read it
+    expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-1": "km/h^2" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-1": "mi/h" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-2": "m/s/s" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-1": ["km/h", "km/s^2"] } })
+  })
 })
 
 describe("Quantity.merge", () => {

@@ -562,7 +562,6 @@ class UnitImpl extends internal.Value {
   readonly denominator: bigint
   // A power of ten (numerator and denominator 1): the units every fast path takes
   readonly decimal: boolean
-  readonly hash: number
   inverse: UnitImpl | undefined = undefined
   products: Map<UnitImpl, UnitImpl> | undefined = undefined
   // Its powers, each made once (raiseUnit)
@@ -578,15 +577,15 @@ class UnitImpl extends internal.Value {
     this.numerator = numerator
     this.denominator = denominator
     this.decimal = numerator === bigOne && denominator === bigOne
-    const h = Hash.combine(Hash.hash(dimension), Hash.number(scale))
-    this.hash = this.decimal ? h : Hash.combine(h, Hash.string(`${numerator}/${denominator}`))
   }
   declare readonly [UnitTypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
     return isUnit(that) && UnitEquivalence(this, that)
   }
+  // Hashed when first asked, most units made by arithmetic never being so; `Hash.hash` keeps it
   [Hash.symbol](): number {
-    return this.hash
+    const h = Hash.combine(Hash.hash(this.dimension), Hash.number(this.scale))
+    return this.decimal ? h : Hash.combine(h, Hash.string(`${this.numerator}/${this.denominator}`))
   }
   override toString() {
     return `Unit(${formatUnit(this)})`
@@ -1892,11 +1891,13 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  * - `unit`: which unit to write in, chosen from the value alone (never from
  *   how it was read or computed: quantity-spec D78): `"base"` (the default,
  *   the dimension's base unit), `"compact"` (as `toCompact`), or a unit to
- *   prefer per dimension, a symbol or symbols combined, such as
- *   `{ EUR: "k€", "m·s^-1": "km/h" }`. As it is, a unit the vocabulary has
- *   no symbol for is written as a power, product or quotient of its symbols
- *   when one is exact (`5 km/h^2`, `3 km^2`, `2.5 mol/L`), the plainest
- *   first; a coherent unit keeps its dimension's normal form (`m·s^-2`).
+ *   prefer per dimension, a symbol or symbols combined (checked against the
+ *   dimension at compile time), or a ladder of them, such as
+ *   `{ EUR: "k€", "m·s^-1": "km/h", m: ["mm", "m", "km"] }`; a dimension
+ *   left out is written in its base unit. A base unit is written with its
+ *   symbol, else its dimension's normal form (`m·s^-2`); a compact unit the
+ *   vocabulary has no symbol for, as a power, product or quotient of its
+ *   symbols (`5 ms^2`, `10 MV/m`), the plainest first.
  * - `fractions`: an amount with no finite decimal in the unit written, and
  *   no precision to round it, is written as an exact fraction of integers
  *   (`1/60 h`, `-5/18 m/s`) rather than failing; the codec reads such
@@ -1930,8 +1931,8 @@ export interface CodecOptions<Units = UnitTable> {
   readonly unit?:
     | "compact"
     | "base"
-    // A symbol per dimension, or a ladder of them (quantity-spec D73)
-    | { readonly [dimension: string]: (keyof Units & string) | ReadonlyArray<keyof Units & string> }
+    // A unit per dimension, or a ladder of them (quantity-spec D73): a symbol, or one written of symbols (`km/h`)
+    | { readonly [dimension: string]: UnitText<Units> | ReadonlyArray<UnitText<Units>> }
     | undefined
   readonly fractions?: boolean | undefined
   readonly read?: ReadOptions | undefined
@@ -2478,24 +2479,67 @@ type UnitsCheck<Units, O> =
     O extends { readonly unit: infer P } ? P extends string ? never : MismatchedPreferences<Units, P> : never
   >
   & Problem<
+    "preferred unit not written of the vocabulary's symbols with ·, / and ^n: build the codec with makeCodec",
+    O extends { readonly unit: infer P } ? P extends string ? never : UnreadPreferences<Units, P> : never
+  >
+  & Problem<
     "precision for a dimension not of the vocabulary: build the codec with makeCodec",
     O extends { readonly precision: infer P } ? P extends { readonly mode: unknown } | undefined ? never
       : Exclude<keyof P, DimensionsOf<Units> | typeof dimensionlessKey>
       : never
   >
 
-// A ladder's symbols, each of the dimension
+// A ladder's units, each of the dimension
 type MismatchedPreferences<Units, P> = {
   [K in keyof P]: MismatchedSymbol<Units, K, P[K] extends ReadonlyArray<infer S> ? S : P[K]>
 }[keyof P]
 
-// The symbol's dimension is the key's, a base, derived (`m^3`, `m·s^-1`) or dimensionless one
+// The unit's dimension is the key's, a base, derived (`m^3`, `m·s^-1`) or dimensionless one
 type MismatchedSymbol<Units, K, S> = string extends S ? never :
-  S extends keyof Units ?
-    Units[S] extends Unit<infer E> ?
-      Dimension.IsSame<AsExponentsOf<E>, AsExponentsOf<DimensionOfKey<K>>> extends true ? never : K
+  S extends string ? [TextDimension<Units, S>] extends [never] ? never :
+    Dimension.IsSame<AsExponentsOf<TextDimension<Units, S>>, AsExponentsOf<DimensionOfKey<K>>> extends true ? never
     : K
   : K
+
+// The units of a choice not written of the vocabulary's symbols
+type UnreadPreferences<Units, P> = {
+  [K in keyof P]: (P[K] extends ReadonlyArray<infer S> ? S : P[K]) extends infer S ?
+    S extends string ? string extends S ? never : [TextDimension<Units, S>] extends [never] ? S : never
+    : never
+    : never
+}[keyof P]
+
+/**
+ * A unit a codec may prefer: one of the vocabulary's symbols, or a unit
+ * written of them with `·`, `/` and integer powers `^n` (`km/h`, `mm·h/s`,
+ * `m^3`), checked when the codec is typed.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.2.0
+ */
+export type UnitText<Units> = (keyof Units & string) | (string & {})
+
+// The dimension of a unit written of symbols, as the type reads it: symbols joined by `·`, at most one `/` (as the
+// reader: `m/s/s` is refused), each at an integer power; never for any other text (makeCodec reads every unit its
+// vocabulary reads)
+type TextDimension<Units, S extends string> = S extends `${infer N}/${infer D}` ?
+  [ProductDimension<Units, N>, ProductDimension<Units, D>] extends
+    [infer A extends Dimension.Exponents, infer B extends Dimension.Exponents] ? Dimension.Divide<A, B>
+  : never
+  : ProductDimension<Units, S>
+
+type ProductDimension<Units, S extends string> = S extends `${infer A}·${infer B}` ?
+  [FactorDimension<Units, A>, ProductDimension<Units, B>] extends
+    [infer X extends Dimension.Exponents, infer Y extends Dimension.Exponents] ? Dimension.Multiply<X, Y>
+  : never
+  : FactorDimension<Units, S>
+
+type FactorDimension<Units, S extends string> = S extends `${infer Symbol}^${infer N extends number}` ?
+  Symbol extends keyof Units ? Units[Symbol] extends Unit<infer E> ? Dimension.Pow<AsExponentsOf<E>, N> : never
+  : never
+  : S extends keyof Units ? Units[S] extends Unit<infer E> ? AsExponentsOf<E> : never
+  : never
 
 type AsExponentsOf<T> = T extends Dimension.Exponents ? T : never
 
@@ -3696,15 +3740,8 @@ const divideShifted = (x: Digits, k: number, y: Digits, mode: BigDecimal.Roundin
   // Zero divided is zero, at any distance: no power of ten is built for the divisor
   signDigits(x) === 0 ? 0 : k >= 0 ? divideDigits(shift(x, k), y, mode) : divideDigits(x, shift(y, -k), mode)
 
-const gcdDigits = (x: Digits, y: Digits): Digits => {
-  x = absDigits(x)
-  y = absDigits(y)
-  if (typeof x === "number" && typeof y === "number") {
-    while (y !== 0) [x, y] = [y, x % y]
-    return x
-  }
-  return demote(gcd(toBigInt(x), toBigInt(y)))
-}
+// Of two amounts, one at least a long integer (divideExactly reduces plain numbers in doubles)
+const gcdDigits = (x: Digits, y: Digits): Digits => demote(gcd(toBigInt(absDigits(x)), toBigInt(absDigits(y))))
 
 let quotientDigits: Digits = 0
 
@@ -3749,6 +3786,36 @@ const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome
 // The exact decimal quotient `x / y`, as `quotientDigits × 10^-k` with `k` returned,
 // or `undefined` when it does not terminate; `y` is not zero (every caller refuses a zero divisor first)
 const divideExactly = (x: Digits, y: Digits): number | undefined => {
+  if (typeof x === "number" && typeof y === "number") {
+    // Safe integers: reduced in doubles; the reduced divisor is ±2^a × 5^b when the quotient terminates, and the
+    // quotient is then the reduced dividend times 2^(k - a) × 5^(k - b), exact while it stays a safe integer
+    let g = Math.abs(x)
+    let b = Math.abs(y)
+    while (b !== 0) {
+      const t = g % b
+      g = b
+      b = t
+    }
+    let d = Math.abs(y) / g
+    let twos = 0
+    let fives = 0
+    while (d % 2 === 0) {
+      d /= 2
+      twos++
+    }
+    while (d % 5 === 0) {
+      d /= 5
+      fives++
+    }
+    if (d !== 1) return undefined
+    const k = Math.max(twos, fives)
+    const n = (y < 0 ? -x : x) / g
+    const m = n * 2 ** (k - twos) * 5 ** (k - fives)
+    quotientDigits = Number.isSafeInteger(m)
+      ? m + 0
+      : demote(BigInt(n) * BigInt(2) ** BigInt(k - twos) * BigInt(5) ** BigInt(k - fives))
+    return k
+  }
   const g = gcdDigits(x, y)
   let d = divideDigits(y, g, "to-zero")
   // A reduced fraction terminates when its denominator is 2^a × 5^b
@@ -7071,12 +7138,13 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
  *
  * **Details**
  *
- * A unit that one of the vocabulary's symbols or dimension names stands for
- * is written with it, symbols first; else a power of one symbol or two
- * symbols of different dimensions (`km/h^2`, `k€/seat`), the plainest. Any
- * other unit is written in the base unit of its dimension, with the
- * dimension's normal form, which needs every base dimension declared. Only
- * text the codec's own reader takes is written.
+ * The text depends on the value alone, never on the unit it was read or
+ * computed in: the codec's `unit` option chooses the unit, the base unit by
+ * default. A unit the codec names is written as named; a base unit with its
+ * symbol, else its dimension's normal form, which needs every base dimension
+ * declared; a compact unit with no symbol as a power of one symbol or two
+ * symbols of different dimensions (`ms^2`, `MV/m`), the plainest. Only text
+ * the codec's own reader takes is written.
  *
  * **Example** (Round-tripping through a vocabulary)
  *
