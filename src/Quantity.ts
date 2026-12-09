@@ -1278,9 +1278,9 @@ class Lexicon extends internal.Value {
   readonly largestScale: number
   // Built on first use: a codec pays only for what it does
   pattern: RegExp | undefined = undefined
-  writer: ((self: QuantityImpl) => string) | undefined = undefined
+  writer: Writer | undefined = undefined
   // The interpreted writer, kept apart so that a compiled writer can fall back on it
-  interpreted: ((self: QuantityImpl) => string) | undefined = undefined
+  interpreted: Writer | undefined = undefined
   // The units its writer chooses among by dimension, and those `compact` chooses among (choicesOf, compactChoices)
   choices: Map<Dimension.Dimension, Choices> | undefined = undefined
   compact: Map<Dimension.Dimension, Choices> | undefined = undefined
@@ -6704,8 +6704,9 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
   Error.stackTraceLimit = 0
   // A direct try: no closure or options object on the way
   try {
-    // A fraction read is written in the unit it was written in, and read back there: one writing is the fixed point
     const text = writeQuantity(lexicon, self)
+    // A value with no finite decimal in its unit, the writer's usual refusal, is returned rather than thrown
+    if (typeof text !== "string") return Result.fail(text)
     // Never a text the codec's own reader refuses for its length
     const maximum = lexicon.notation.read.maximumLength
     return text.length > maximum
@@ -6735,11 +6736,14 @@ const tokenOf = (lexicon: Lexicon, unit: Unit): string | undefined => {
 
 // The unit the notation writes `self` in
 
-const writeQuantity = (lexicon: Lexicon, self: Quantity): string =>
+// A writer gives the text, or its refusal of a value with no finite decimal in the unit written; it throws its other
+// refusals (a codec that cannot name the unit), which are of the codec rather than of the value
+type Writer = (self: QuantityImpl) => string | QuantityError
+
+const writeQuantity = (lexicon: Lexicon, self: Quantity): string | QuantityError =>
   (lexicon.writer ??= interpretedWriter(lexicon))(self as QuantityImpl)
 
-const interpretedWriter = (lexicon: Lexicon): (self: QuantityImpl) => string =>
-  lexicon.interpreted ??= makeWriter(lexicon)
+const interpretedWriter = (lexicon: Lexicon): Writer => lexicon.interpreted ??= makeWriter(lexicon)
 
 // A unit's identity as a key: units equal by `UnitEquivalence` have equal keys
 const unitKey = (unit: Unit): string =>
@@ -7042,7 +7046,7 @@ const choicesOf = (lexicon: Lexicon, dimension: Dimension.Dimension): Choices =>
 }
 
 // A writer assembled once per codec from the pieces its options need
-const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
+const makeWriter = (lexicon: Lexicon): Writer => {
   const notation = lexicon.notation
   const digitsOf = notation.group === ""
     ? plainAmount(notation.decimal)
@@ -7118,12 +7122,12 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
       } else if (notation.fractions) {
         amount = fractionOf(self, target)
       } else {
-        return invalid(
-          `${format(self)} has no finite decimal in ${
+        return new QuantityError({
+          message: `${format(self)} has no finite decimal in ${
             formatUnit(target)
           }: give a precision to round it, or write fractions`,
-          "non-terminating"
-        )
+          reason: "non-terminating"
+        })
       }
     }
     if (!usual) return layout(amount, written)
@@ -7196,11 +7200,11 @@ const compilerRuntime = {
   written: (lexicon: Lexicon, self: QuantityImpl): Written =>
     writtenOf(lexicon, choicesOf(lexicon, self.unit.dimension).rungs[0]),
   divide: (x: number, y: number, mode: BigDecimal.RoundingMode): number => divideDigits(x, y, mode) as number,
-  fallback: (lexicon: Lexicon, self: QuantityImpl): string => interpretedWriter(lexicon)(self)
+  fallback: (lexicon: Lexicon, self: QuantityImpl): string | QuantityError => interpretedWriter(lexicon)(self)
 }
 
 /** @internal */
-export type CompiledWriter = (runtime: typeof compilerRuntime, lexicon: Lexicon) => (self: QuantityImpl) => string
+export type CompiledWriter = (runtime: typeof compilerRuntime, lexicon: Lexicon) => Writer
 
 /**
  * What the compiler module needs of a codec: its notation, and where its writer goes.

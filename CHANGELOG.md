@@ -28,6 +28,7 @@ Agrees with every case and property of quantity-spec 0.8.0.
 
 - One unit chooser per codec, shared by interpreted and compiled writers: ladders about 25% faster, preferred units
   about 18%.
+- A value with no finite decimal in the unit written is refused without an exception: failed writes twice as fast.
 - `compact` finds its candidates once per codec and dimension (53 µs to under 1 µs a write).
 - Exact arithmetic: Lehmer's gcd, conversions reduced once per pair of units, small factors in doubles, terminating
   quotients in doubles (twice as fast).
