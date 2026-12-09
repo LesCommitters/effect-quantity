@@ -33,9 +33,6 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
   // significant digits (their scale is the amount's), or tens and coarser: the interpreter writes them
   if (precision !== undefined && ("significant" in precision || precision.scale < 0)) return undefined
   const literal = JSON.stringify
-  const chosen = notation.unit === "base"
-    ? "R.base(self.unit)"
-    : `R.preferred(lexicon, ${literal(notation.unit)}, self.unit)`
   const rounding = precision === undefined
     ? `let c = d, f = 0
       if (x > 0) { if (x > 15) return R.fallback(lexicon, self); c = d * R.powersOfTen[x]; if (!Number.isSafeInteger(c)) return R.fallback(lexicon, self) }
@@ -58,25 +55,18 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
     : `let i = w % 3 || 3
       out += t.slice(0, i)
       for (; i < w; i += 3) out += ${literal(group)} + t.slice(i, i + 3)`
-  return `const resolved = new Map()
+  return `const written = new Map()
   return function write(self) {
-    const chosen = ${chosen}
-    let e = resolved.get(chosen)
+    // The unit written and what follows the amount, found once per dimension
+    let e = written.get(self.unit.dimension)
     if (e === undefined) {
-      // A unit the codec names is written so (quantity-spec TW22, D73); any other is named by the vocabulary
-      const n = ${
-    typeof notation.unit === "object" ? `R.chosenToken(lexicon, ${literal(notation.unit)}, chosen)` : "undefined"
-  }
-      const r = n !== undefined ? [chosen, n] : R.resolve(lexicon, chosen)
-      const t = r[1]
-      // What follows the amount, joined once
-      e = [r[0], t === undefined ? "" : ${literal(notation.space)} + t]
-      if (resolved.size < 1024) resolved.set(chosen, e)
+      e = R.written(lexicon, self)
+      if (written.size < 1024) written.set(self.unit.dimension, e)
     }
     const d = self.digits
     // Units with a factor other than a power of ten convert exactly in the interpreted writer
-    if (typeof d !== "number" || !self.unit.decimal || !e[0].decimal) return R.fallback(lexicon, self)
-    const x = self.exponent + self.unit.scale - e[0].scale
+    if (typeof d !== "number" || !self.unit.decimal || !e.unit.decimal) return R.fallback(lexicon, self)
+    const x = self.exponent + self.unit.scale - e.unit.scale
     ${rounding}
     const negative = c < 0
     const m = negative ? -c : c
@@ -96,7 +86,7 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
     if (f > 0) out += ${
     literal(notation.decimal)
   } + (fraction >= R.powersOfTen[f - 1] ? \`\${fraction}\` : \`\${fraction}\`.padStart(f, "0"))
-    return out + e[1]
+    return out + e.tail
   }`
 }
 
