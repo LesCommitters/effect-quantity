@@ -581,7 +581,12 @@ describe("Quantity operations", () => {
       const fivePercent = Quantity.multiply(q("1000 €"), q("5 %"))
       strictEqual(Quantity.formatUnit(fivePercent.unit), "EUR×10^-2")
       strictEqual(Quantity.format(fivePercent), "50 EUR")
-      assertTrue(Equal.equals(Quantity.encode(Quantity.normalize(fivePercent), finance), Result.succeed("50 €")))
+      assertTrue(
+        Equal.equals(
+          Quantity.encode(Quantity.normalize(fivePercent), Quantity.codec(finance, { write: "fraction" })),
+          Result.succeed("50 €")
+        )
+      )
     })
 
     it("toCompact picks the largest vocabulary unit with an amount of at least one", () => {
@@ -612,7 +617,10 @@ describe("Quantity operations", () => {
   describe("sumByDimension", () => {
     it("totals each dimension in the unit it first appears in", () => {
       const totals = Quantity.sumByDimension([q("3 €"), q("2 seat"), q("1 k€"), q("1 seat")])
-      deepStrictEqual(totals.map((t) => Result.getOrThrow(Quantity.encode(t, finance))), ["1003 €", "3 seat"])
+      deepStrictEqual(
+        totals.map((t) => Result.getOrThrow(Quantity.encode(t, Quantity.codec(finance, { write: "fraction" })))),
+        ["1003 €", "3 seat"]
+      )
       deepStrictEqual(Quantity.sumByDimension([]), [])
     })
   })
@@ -707,6 +715,57 @@ describe("Quantity names of the numeric modules", () => {
     strictEqual(
       Quantity.format(Quantity.make(BigDecimal.fromBigInt(-7n), Quantity.makeUnit(Dimension.dimensionless, 30))),
       "-7000000000000000000000000000000"
+    )
+  })
+})
+
+// The rounding mode "unnecessary" (quantity-spec D79): the value where floor and ceil agree, else "inexact"; the
+// specification's own definition, held for every operation that rounds
+describe("rounding by unnecessary", () => {
+  const amount = fc.tuple(fc.bigInt({ min: -(10n ** 8n), max: 10n ** 8n }), fc.integer({ min: 0, max: 4 }))
+    .map(([digits, scale]) => BigDecimal.make(digits, scale))
+  const euros = (a: BigDecimal.BigDecimal) => Quantity.make(a, Quantity.makeUnit(EUR))
+  const nonzero = amount.filter((a) => !BigDecimal.isZero(a))
+  const same = (x: unknown, y: unknown) => typeof x === "string" || typeof y === "string" ? x === y : Equal.equals(x, y)
+  const unnecessary = <A>(f: (mode: Quantity.RoundingMode) => A): A | "inexact" => {
+    const floor = f("floor")
+    const ceil = f("ceil")
+    return typeof floor === "string" || same(floor, ceil) ? floor : "inexact"
+  }
+  const holds = (f: (mode: Quantity.RoundingMode) => unknown) => assertTrue(same(f("unnecessary"), unnecessary(f)))
+
+  it("round, prorate", () => {
+    fc.assert(fc.property(amount, nonzero, fc.integer({ min: 1, max: 9 }), (a, quantum, whole) => {
+      const step = euros(BigDecimal.abs(quantum))
+      holds((mode) => Quantity.round(euros(a), { quantum: step, mode }))
+      holds((mode) => Quantity.prorate(euros(a), { part: 1, whole, quantum: step, mode }))
+    }))
+  })
+
+  it("convertRounded, divideRounded, ratioRounded", () => {
+    const k = Quantity.makeUnit(EUR, 3)
+    fc.assert(fc.property(amount, nonzero, fc.integer({ min: -2, max: 3 }), (a, b, scale) => {
+      holds((mode) => Quantity.convertRounded(euros(a), k, { scale, mode }))
+      holds((mode) => Quantity.divideRounded(euros(a), euros(b), { scale, mode }))
+      holds((mode) => Quantity.ratioRounded(euros(a), euros(b), { scale, mode }))
+    }))
+  })
+
+  it("names the reason, and the value where nothing rounds", () => {
+    const cent = euros(BigDecimal.fromStringUnsafe("0.01"))
+    strictEqual<unknown>(
+      Quantity.round(euros(BigDecimal.fromStringUnsafe("2.345")), { quantum: cent, mode: "unnecessary" }),
+      "inexact"
+    )
+    const exact = Quantity.round(euros(BigDecimal.fromStringUnsafe("2.3")), { quantum: cent, mode: "unnecessary" })
+    assertTrue(typeof exact !== "string" && Quantity.format(exact) === "2.3 EUR")
+    // a reason of the operation comes before: the quantum is not positive
+    strictEqual<unknown>(
+      Quantity.round(euros(BigDecimal.fromStringUnsafe("2.345")), {
+        quantum: euros(BigDecimal.fromBigInt(0n)),
+        mode: "unnecessary"
+      }),
+      "out-of-domain"
     )
   })
 })

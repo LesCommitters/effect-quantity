@@ -111,12 +111,15 @@ describe("Quantity", () => {
       assertTrue(Result.isFailure(Quantity.decode(input, finance)), input)
     }
     // written from the value alone (quantity-spec D78): the base unit by default, a codec's units otherwise
-    const write = Quantity.encode(finance)
+    const write = Quantity.encode(Quantity.codec(finance, { write: "fraction" }))
     strictEqual(Result.getOrThrow(write(q("2 k€"))), "2000 €")
     strictEqual(Result.getOrThrow(write(q("2 k€"))), Result.getOrThrow(write(q("2000 €"))))
     // a composed symbol is known at runtime only
     const named = Quantity.encode(
-      Quantity.codec(finance, { unit: { EUR: "k€", "EUR·seat^-1": "k€/seat", "1": "bp" } } as Quantity.CodecOptions)
+      Quantity.codec(
+        finance,
+        { write: "fraction", unit: { EUR: "k€", "EUR·seat^-1": "k€/seat", "1": "bp" } } as Quantity.CodecOptions
+      )
     )
     strictEqual(Result.getOrThrow(named(q("2 k€"))), "2 k€")
     strictEqual(Result.getOrThrow(named(q("1.5 k€/seat"))), "1.5 k€/seat")
@@ -145,7 +148,7 @@ describe("Quantity", () => {
       )
     )
     fc.assert(fc.property(arb, (quantity) => {
-      const text = Result.getOrThrow(Quantity.encode(quantity, finance))
+      const text = Result.getOrThrow(Quantity.encode(quantity, Quantity.codec(finance, { write: "fraction" })))
       assertTrue(Equal.equals(Quantity.decodeUnsafe(text, finance), quantity), text)
     }))
   })

@@ -49,13 +49,43 @@ const VocabularyTypeId = "~effect/Quantity/Vocabulary"
  * every `Vocabulary` value is consistent. `units` holds each symbol's unit and
  * each dimension's base unit, typed for a literal definition.
  *
+ * A vocabulary reads (`decode`), but writes nothing by itself: how an amount
+ * with no finite decimal is written is a choice, so a codec states it
+ * (`codec(vocabulary, { write: "fraction" })`, quantity-spec D79).
+ *
  * @see {@link vocabulary} for the definition and its checks
  * @see {@link parseUnit} for the accepted syntax
  * @stability unstable
  * @category models
  * @since 0.1.0
  */
-export interface Vocabulary<Units extends UnitTable = any> extends Codec<Units, PlainMarks> {}
+export interface Vocabulary<Units extends UnitTable = any> extends Decoder<Units, PlainMarks> {
+  readonly dimensions: ReadonlyArray<string>
+}
+
+/**
+ * What a codec is made from, or merged: a vocabulary, which reads, or a
+ * codec, which reads and writes.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.3.0
+ */
+export type CodecBase<Units extends UnitTable = any, M extends Marks = any> = Decoder<Units, M> & {
+  readonly dimensions: ReadonlyArray<string>
+}
+
+/**
+ * What `merge` gives: a codec when either side writes, its `write` the
+ * merge's; else a vocabulary, which only reads.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.3.0
+ */
+export type Merged<S, T, Units extends UnitTable, M extends Marks> = S extends Encoder<any, any> ? Codec<Units, M>
+  : T extends Encoder<any, any> ? Codec<Units, M>
+  : Vocabulary<Units>
 
 /**
  * The tokens of a vocabulary and their units.
@@ -567,9 +597,9 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  * })
  *
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("12.5"), Billing.units["k€"])
- * // written from its value: in the base unit by default, in the unit a codec names otherwise
- * Quantity.encode(price, Billing) // => Result.succeed("12500 €")
- * Quantity.encode(price, Quantity.codec(Billing, { unit: { EUR: "k€" } })) // => Result.succeed("12.5 k€")
+ * // written by a codec, which states how (D79), from its value: in the base unit by default, or the one it names
+ * Quantity.encode(price, Quantity.codec(Billing, { write: "fraction" })) // => Result.succeed("12500 €")
+ * Quantity.encode(price, Quantity.codec(Billing, { unit: { EUR: "k€" }, write: "fraction" })) // => Result.succeed("12.5 k€")
  * Quantity.formatUnit(Billing.units.seat) // => "seat"
  * ```
  *
@@ -639,8 +669,8 @@ const factorText = (unit: Unit): string => {
 const sameNotation = (x: Notation, y: Notation): boolean =>
   x === y || (
     x.decimal === y.decimal && x.group === y.group && x.grouping === y.grouping && x.space === y.space &&
-    x.position === y.position && x.negative === y.negative && x.fractions === y.fractions &&
-    sameOptions(x.precision, y.precision) && sameOptions(x.unit, y.unit) && sameOptions(x.read, y.read)
+    x.position === y.position && x.negative === y.negative && sameOptions(x.unit, y.unit) &&
+    sameOptions(x.read, y.read)
   )
 
 // Options compared by their own fields, whatever their order; undefined fields are as absent ones
@@ -701,11 +731,16 @@ const mergeLexicons = (self: Lexicon, that: Lexicon): Lexicon => {
       fail(`${JSON.stringify(own)} and ${JSON.stringify(name)} both write ${unit}`)
     }
   }
-  const notation = sameNotation(self.notation, plain)
+  // Notations compared without their `write`; the one written by one side only is the merge's (quantity-spec D79)
+  const chosen = sameNotation(self.notation, plain)
     ? that.notation
     : sameNotation(that.notation, plain) || sameNotation(self.notation, that.notation)
     ? self.notation
     : fail("the two codecs write numbers differently")
+  const [ws, wt] = [self.notation.write, that.notation.write]
+  if (ws !== undefined && wt !== undefined && !sameOptions(ws, wt)) fail("the two codecs write amounts differently")
+  const write = ws ?? wt
+  const notation = chosen.write === write ? chosen : { ...chosen, write }
   const definition = definitionOf(self)
   for (const [dimension, symbols] of Object.entries(definitionOf(that))) {
     definition[dimension] = { ...definition[dimension], ...symbols }
@@ -763,19 +798,26 @@ type Conflicts<A, B> = string extends keyof A ? never : string extends keyof B ?
  * @since 0.1.0
  */
 export const merge: {
-  <B extends UnitTable, MB extends Marks>(
-    that: Codec<B, MB>
-  ): <A extends UnitTable, MA extends Marks>(
-    self: Codec<A, MA> & Problem<"symbols of other dimensions", Conflicts<A, B>> & MarksConflict<MA, MB>
-  ) => Result.Result<Codec<A & B, MergedMarks<MA, MB>>, QuantityError>
-  <A extends UnitTable, MA extends Marks, B extends UnitTable, MB extends Marks>(
-    self: Codec<A, MA>,
-    that: Codec<B, MB> & Problem<"symbols of other dimensions", Conflicts<A, B>> & MarksConflict<MA, MB>
-  ): Result.Result<Codec<A & B, MergedMarks<MA, MB>>, QuantityError>
+  <B extends UnitTable, MB extends Marks, T extends CodecBase<B, MB>>(
+    that: T & CodecBase<B, MB>
+  ): <A extends UnitTable, MA extends Marks, S extends CodecBase<A, MA>>(
+    self: S & CodecBase<A, MA> & Problem<"symbols of other dimensions", Conflicts<A, B>> & MarksConflict<MA, MB>
+  ) => Result.Result<Merged<S, T, A & B, MergedMarks<MA, MB>>, QuantityError>
+  <
+    A extends UnitTable,
+    MA extends Marks,
+    S extends CodecBase<A, MA>,
+    B extends UnitTable,
+    MB extends Marks,
+    T extends CodecBase<B, MB>
+  >(
+    self: S & CodecBase<A, MA>,
+    that: T & CodecBase<B, MB> & Problem<"symbols of other dimensions", Conflicts<A, B>> & MarksConflict<MA, MB>
+  ): Result.Result<Merged<S, T, A & B, MergedMarks<MA, MB>>, QuantityError>
 } = dual(
   2,
-  (self: Codec, that: Codec): Result.Result<Codec, QuantityError> =>
-    attempt(() => mergeLexicons(lexiconOf(self), lexiconOf(that)) as unknown as Codec)
+  (self: CodecBase, that: CodecBase): Result.Result<any, QuantityError> =>
+    attempt(() => mergeLexicons(lexiconOf(self), lexiconOf(that)))
 )
 
 // The marks of a merge: those of a side that is not plain, else plain

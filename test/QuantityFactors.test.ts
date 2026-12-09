@@ -237,7 +237,7 @@ describe("Quantity vocabularies with factors", () => {
   })
 
   it("reads and writes units with factors exactly", () => {
-    const exactly = Quantity.codec(Travel, { fractions: true })
+    const exactly = Quantity.codec(Travel, { write: "fraction" })
     fc.assert(fc.property(decimal, fc.constantFrom("m", "km", "mi", "ft", "min", "h", "third"), (amount, token) => {
       const text = `${BigDecimal.format(amount)} ${token}`
       const q = Quantity.decodeUnsafe(text, Travel)
@@ -249,14 +249,18 @@ describe("Quantity vocabularies with factors", () => {
     assertTrue(Quantity.equals(Quantity.decodeUnsafe("1 mi", Travel), Quantity.decodeUnsafe("5280 ft", Travel)))
   })
 
-  it("fails rather than rounds, unless a precision is given", () => {
-    const inHours = Quantity.codec(Travel, { unit: { s: "h" } })
+  it("writes exactly, or rounds as the codec states (D79)", () => {
     const minute = Quantity.decodeUnsafe("1 min", Travel)
-    strictEqual(Quantity.encode(minute, inHours)._tag, "Failure")
-    strictEqual(Quantity.encode(Quantity.decodeUnsafe("90 min", Travel), inHours)._tag, "Success")
-    const rounded = Quantity.codec(Travel, { unit: { s: "h" }, precision: { scale: 3, mode: "half-even" } })
-    const written = Quantity.encode(minute, rounded)
-    assertTrue(written._tag === "Success" && written.success === "0.017 h")
+    const inHours = Quantity.codec(Travel, { write: "fraction", unit: { s: "h" } })
+    strictEqual(Result.getOrThrow(Quantity.encode(minute, inHours)), "1/60 h")
+    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("90 min", Travel), inHours)), "1.5 h")
+    const rounded = Quantity.codec(Travel, { unit: { s: "h" }, write: { scale: 3, mode: "half-even" } })
+    strictEqual(Result.getOrThrow(Quantity.encode(minute, rounded)), "0.017 h")
+    // "unnecessary" rounds nothing: what a precision would round is refused
+    const exactly = Quantity.codec(Travel, { unit: { s: "h" }, write: { scale: 3, mode: "unnecessary" } })
+    const refused = Quantity.encode(minute, exactly)
+    assertTrue(Result.isFailure(refused) && refused.failure.reason === "inexact")
+    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("90 min", Travel), exactly)), "1.500 h")
   })
 
   it("refuses factors that are not positive decimals or fractions", () => {
@@ -272,20 +276,20 @@ describe("Quantity vocabularies with factors", () => {
 
 describe("Quantity fractions in text", () => {
   const Travel = Quantity.vocabulary({ m: { km: 3, mi: "1609.344" }, s: { min: "60", h: "3600" } })
-  const inHours = Quantity.codec(Travel, { unit: { s: "h", m: "mi" }, fractions: true })
-  const exact = Quantity.codec(Travel, { unit: { s: "h", m: "mi" } })
+  const inHours = Quantity.codec(Travel, { unit: { s: "h", m: "mi" }, write: "fraction" })
   const token = fc.constantFrom("m", "km", "mi", "s", "min", "h")
   const read = (text: string) => Quantity.decodeUnsafe(text, Travel)
 
   it("writes any value exactly, as a fraction when it has no finite decimal, and reads it back", () => {
-    fc.assert(fc.property(decimal, token, (amount, unit) => {
-      const q = read(`${BigDecimal.format(amount)} ${unit}`)
+    fc.assert(fc.property(decimal, token, (amount, symbol) => {
+      const q = read(`${BigDecimal.format(amount)} ${symbol}`)
       const written = Quantity.encode(q, inHours)
       assertTrue(Result.isSuccess(written))
       if (Result.isSuccess(written)) {
         assertTrue(Quantity.equals(Quantity.decodeUnsafe(written.success, inHours), q))
-        // a fraction exactly when the decimal writer has to fail
-        strictEqual(written.success.includes("/"), Result.isFailure(Quantity.encode(q, exact)))
+        // a fraction exactly when the unit written holds no finite decimal of the value
+        const unit = Travel.units[["s", "min", "h"].includes(symbol) ? "h" : "mi"]
+        strictEqual(written.success.includes("/"), Quantity.convert(q, unit as never) === "non-terminating")
       }
     }))
     strictEqual(Result.getOrThrow(Quantity.encode(read("1 min"), inHours)), "1/60 h")
@@ -296,9 +300,12 @@ describe("Quantity fractions in text", () => {
   it("reads fractions only when asked, and exactly", () => {
     assertTrue(Quantity.equals(Quantity.decodeUnsafe("1/60 h", inHours), read("1 min")))
     assertTrue(Quantity.equals(Quantity.decodeUnsafe("5/2 km", inHours), read("2500 m")))
-    const reader = Quantity.codec(Travel, { read: { fractions: true } })
+    const reader = Quantity.decoder(Travel, { read: { fractions: true } })
     assertTrue(Quantity.equals(Quantity.decodeUnsafe("1/3 h", reader), read("20 min")))
-    assertTrue(Result.isFailure(Quantity.decode("1/60 h", Quantity.codec(Travel, {}))))
+    assertTrue(Result.isFailure(Quantity.decode("1/60 h", Quantity.decoder(Travel, {}))))
+    // a codec reads the fractions it writes, and only then: one rounding every dimension does not
+    const rounding = Quantity.codec(Travel, { write: { scale: 3, mode: "half-even" } })
+    assertTrue(Result.isFailure(Quantity.decode("1/60 h", rounding)))
     assertTrue(Result.isFailure(Quantity.decode("1/0 h", inHours)))
     assertTrue(Result.isFailure(Quantity.decode("1/2/3 h", inHours)))
   })
@@ -320,9 +327,14 @@ describe("Quantity vocabularies with derived dimensions", () => {
     assertTrue(Quantity.equals(read("1.5 kN"), read("1500 kg·m/s^2")))
     assertTrue(Quantity.equals(read("36 kmh"), read("10 m/s")))
     assertTrue(Quantity.equals(read("90 km/h"), read("25 m/s")))
-    strictEqual(Result.getOrThrow(Quantity.encode(read("2.5 L"), Physics)), "0.0025 m^3")
     strictEqual(
-      Result.getOrThrow(Quantity.encode(read("2.5 L"), Quantity.codec(Physics, { unit: { "m^3": "L" } }))),
+      Result.getOrThrow(Quantity.encode(read("2.5 L"), Quantity.codec(Physics, { write: "fraction" }))),
+      "0.0025 m^3"
+    )
+    strictEqual(
+      Result.getOrThrow(
+        Quantity.encode(read("2.5 L"), Quantity.codec(Physics, { write: "fraction", unit: { "m^3": "L" } }))
+      ),
       "2.5 L"
     )
     // typed by the dimension parsed from the key
@@ -353,7 +365,7 @@ describe("Quantity compound amounts with factors", () => {
     m: { km: 3, yd: "0.9144", ft: "0.3048", in: "0.0254" },
     s: { h: "3600", min: "60" }
   })
-  const compound = Quantity.codec(Imperial, { read: { compound: true } })
+  const compound = Quantity.codec(Imperial, { write: "fraction", read: { compound: true } })
   const read = (text: string) => Quantity.decodeUnsafe(text, Imperial)
   const units = ["km", "m", "yd", "ft", "in"] as const
   const value: Record<string, number> = { km: 1000, m: 1, yd: 0.9144, ft: 0.3048, in: 0.0254 }
@@ -386,10 +398,11 @@ describe("Quantity reads what people write, and nothing ambiguous", () => {
     kg: {},
     "kg·m^2·s^-3": { W: 0, kW: 3 }
   })
-  const lenient = Quantity.codec(V, {})
-  const strict = Quantity.codec(V, { read: Quantity.readings.strict })
-  const fractions = Quantity.codec(V, { fractions: true })
-  const products = Quantity.codec(V, { read: { spaceProduct: true } })
+  // reading only: a codec writing fractions reads them, a decoder reads as it is told
+  const lenient = Quantity.decoder(V, {})
+  const strict = Quantity.decoder(V, { read: Quantity.readings.strict })
+  const fractions = Quantity.codec(V, { write: "fraction" })
+  const products = Quantity.decoder(V, { read: { spaceProduct: true } })
   const ok = (text: string, codec: Quantity.Decoder) => Result.isSuccess(Quantity.decode(text, codec))
   const same = (a: string, b: string, codec: Quantity.Decoder = fractions) =>
     assertTrue(Quantity.equals(Quantity.decodeUnsafe(a, codec), Quantity.decodeUnsafe(b, codec)))
@@ -440,14 +453,14 @@ describe("Quantity reads what people write, and nothing ambiguous", () => {
 
   it("reads the micro sign and the Greek mu alike, and an en dash as a minus", () => {
     same("5 μm", "5 µm", lenient)
-    const micro = Quantity.codec(V, { unit: { m: "µm" } })
+    const micro = Quantity.codec(V, { write: "fraction", unit: { m: "µm" } })
     strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("5 μm", lenient), micro)), "5 µm")
     same("–5 m", "-5 m", lenient)
     assertFalse(ok("–5 m", strict))
   })
 
   it("reads a whole part only before a proper fraction: digits grouped by spaces are no mixed number", () => {
-    const fr = Quantity.codec(QuantitySI.vocabulary, { ...Quantity.notations.fr, fractions: true })
+    const fr = Quantity.codec(QuantitySI.vocabulary, { ...Quantity.notations.fr, write: "fraction" })
     for (const input of ["10 000/3 m", "2 500/3 m", "1 5/3 m", "1 0/3 m"]) {
       assertTrue(Result.isFailure(Quantity.decode(input, fr)), input)
     }
@@ -459,7 +472,7 @@ describe("Quantity reads what people write, and nothing ambiguous", () => {
 
   it("reads one fraction, its denominator alone: never decimals, groups, an exponent or a second fraction after it", () => {
     for (const notation of [Quantity.notations.en, Quantity.notations.fr, Quantity.notations.de]) {
-      const codec = Quantity.codec(QuantitySI.vocabulary, { ...notation, fractions: true })
+      const codec = Quantity.codec(QuantitySI.vocabulary, { ...notation, write: "fraction" })
       for (
         const input of ["1/3.5 m", "1/3,5 m", "1/3 000 m", "1/3e2 m", "3 4/5 6/7 m", "1 2/3 4/5", "1/3¾ m", "1/3½ m"]
       ) {
@@ -471,8 +484,8 @@ describe("Quantity reads what people write, and nothing ambiguous", () => {
       }
     }
     const before = Quantity.codec(QuantitySI.vocabulary, {
+      write: "fraction",
       position: "before",
-      fractions: true,
       read: { spaceProduct: true }
     })
     strictEqual(Quantity.format(Quantity.decodeUnsafe("m 1 ⅓", before)), "4/3 m")

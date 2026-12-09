@@ -51,7 +51,7 @@ describe("Quantity corner cases", () => {
 
   it("never reads a prototype property as a choice or a unit", () => {
     const W = Quantity.vocabulary({ EUR: { "k€": 3 }, constructor: {}, toString: {} })
-    const p = Quantity.codec(W, { unit: { EUR: "k€" } })
+    const p = Quantity.codec(W, { write: "fraction", unit: { EUR: "k€" } })
     strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("2 constructor", W), p)), "2 constructor")
     assertTrue(Result.isFailure(Quantity.decode("1 hasOwnProperty", V)))
   })

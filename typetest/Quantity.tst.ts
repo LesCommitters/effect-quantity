@@ -196,7 +196,9 @@ describe("Quantity.vocabulary", () => {
     const Money = Quantity.vocabulary({ USD: { "$": 0, "US$": 0 } })
     expect(Money.units["$"]).type.toBe<Quantity.Unit<{ readonly USD: 1 }>>()
     expect(Money.units["US$"]).type.toBe<Quantity.Unit<{ readonly USD: 1 }>>()
-    expect(Quantity.codec(Money, { unit: { USD: "US$" } })).type.toBeAssignableTo<Quantity.Vocabulary>()
+    expect(Quantity.codec(Money, { write: "fraction", unit: { USD: "US$" } })).type.toBeAssignableTo<
+      Quantity.Vocabulary
+    >()
   })
 
   it("rejects inconsistent literal definitions at compile time", () => {
@@ -286,8 +288,11 @@ describe("Quantity.codec", () => {
   const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {} })
 
   it("keeps the vocabulary's units, in either position", () => {
-    expect(Quantity.codec(Billing, Quantity.notations.fr).units["k€"]).type.toBe<Quantity.Unit<{ readonly EUR: 1 }>>()
-    expect(pipe(Billing, Quantity.codec({ ...Quantity.notations.de, unit: "compact" })).units["€"]).type.toBe<
+    expect(Quantity.codec(Billing, { ...Quantity.notations.fr, write: "fraction" }).units["k€"]).type.toBe<
+      Quantity.Unit<{ readonly EUR: 1 }>
+    >()
+    expect(pipe(Billing, Quantity.codec({ ...Quantity.notations.de, write: "fraction", unit: "compact" })).units["€"])
+      .type.toBe<
       Quantity.Unit<{ readonly EUR: 1 }>
     >()
   })
@@ -298,10 +303,15 @@ describe("Quantity.codec", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: "M€" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: "seat" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { precision: { scale: 2 } })
-    expect(Quantity.codec).type.toBeCallableWith(Billing, { decimal: ",", group: ".", unit: { EUR: "k€" } })
+    expect(Quantity.codec).type.toBeCallableWith(Billing, {
+      write: "fraction",
+      decimal: ",",
+      group: ".",
+      unit: { EUR: "k€" }
+    })
     // a derived dimension's key is checked against its symbol's dimension
     const Volumes = Quantity.vocabulary({ m: { km: 3 }, s: {}, "m^3": { L: -3 }, "m·s^-1": { kmh: "5/18" } })
-    expect(Quantity.codec).type.toBeCallableWith(Volumes, { unit: { "m^3": "L", "m·s^-1": "kmh" } })
+    expect(Quantity.codec).type.toBeCallableWith(Volumes, { write: "fraction", unit: { "m^3": "L", "m·s^-1": "kmh" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m^3": "km" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m·s^-1": "L" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { m: "L" } })
@@ -309,11 +319,17 @@ describe("Quantity.codec", () => {
 
   it("takes a unit written of symbols, checked against its dimension", () => {
     const Motion = Quantity.vocabulary({ m: { km: 3 }, s: { h: "3600" }, "m^3": { L: -3 } })
-    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": "km/h" } })
-    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": "km·h^-1", "m^3": "km^3" } })
-    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-2": "km/h^2", m: ["m", "km"] } })
-    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m^2·s": "m^2/s^-1" } })
-    expect(Quantity.codec).type.toBeCallableWith(Motion, { unit: { "m·s^-1": ["m/s", "km/h"] } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { write: "fraction", unit: { "m·s^-1": "km/h" } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, {
+      write: "fraction",
+      unit: { "m·s^-1": "km·h^-1", "m^3": "km^3" }
+    })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, {
+      write: "fraction",
+      unit: { "m·s^-2": "km/h^2", m: ["m", "km"] }
+    })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { write: "fraction", unit: { "m^2·s": "m^2/s^-1" } })
+    expect(Quantity.codec).type.toBeCallableWith(Motion, { write: "fraction", unit: { "m·s^-1": ["m/s", "km/h"] } })
     // of another dimension, of a symbol the vocabulary lacks, or written so the type does not read it
     expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-1": "km/h^2" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Motion, { unit: { "m·s^-1": "mi/h" } })
@@ -339,13 +355,55 @@ describe("Quantity.merge", () => {
     expect(Quantity.merge).type.not.toBeCallableWith(Finance, Distances)
     expect(Quantity.merge).type.toBeCallableWith(Finance, Finance)
   })
+
+  it("names inexact only when the rounding mode may be unnecessary (D79)", () => {
+    const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+    const price = Quantity.make(BigDecimal.fromBigInt(5n), EUR)
+    expect(Quantity.round(price, { quantum: price, mode: "half-even" })).type.toBe<
+      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1 }>, "out-of-domain">
+    >()
+    expect(Quantity.round(price, { quantum: price, mode: "unnecessary" })).type.toBe<
+      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1 }>, "out-of-domain" | "inexact">
+    >()
+    const mode: Quantity.RoundingMode = JSON.parse("\"floor\"")
+    expect(Quantity.convertRounded(price, EUR, { scale: 2, mode })).type.toBe<
+      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1 }>, "out-of-domain" | "out-of-range" | "inexact">
+    >()
+    expect(Quantity.ratioRounded(price, price, { scale: 2, mode: "floor" })).type.toBe<
+      Quantity.Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
+    >()
+    expect(Quantity.round).type.not.toBeCallableWith(price, { quantum: price, mode: "sideways" })
+  })
+
+  it("writes only as a codec states (D79)", () => {
+    const amount = Quantity.make(BigDecimal.fromBigInt(5n), Finance.units["€"])
+    // a vocabulary reads, and writes nothing
+    expect(Quantity.encode).type.not.toBeCallableWith(amount, Finance)
+    expect(Quantity.decode).type.toBeCallableWith("5 €", Finance)
+    expect(Quantity.toCompact).type.toBeCallableWith(amount, Finance)
+    // a codec of a vocabulary states its write; one refined from a codec keeps its own
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, {})
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { decimal: "," })
+    expect(Quantity.encoder).type.not.toBeCallableWith(Finance, { unit: "compact" })
+    expect(Quantity.decoder).type.toBeCallableWith(Finance, { decimal: "," })
+    const exact = Quantity.codec(Finance, { write: "fraction" })
+    expect(Quantity.encode).type.toBeCallableWith(amount, exact)
+    expect(Quantity.codec).type.toBeCallableWith(exact, { decimal: "," })
+    expect(Quantity.codec(exact, { unit: "compact" })).type.toBe<
+      Quantity.Codec<typeof Finance.units, Quantity.PlainMarks>
+    >()
+    // a merge writes when either side does, as it does
+    expect(Result.getOrThrow(Quantity.merge(Finance, Finance))).type.toBe<Quantity.Vocabulary<typeof Finance.units>>()
+    expect(Result.getOrThrow(Quantity.merge(Finance, exact))).type.toBeAssignableTo<Quantity.Codec>()
+    expect(Result.getOrThrow(Quantity.merge(exact, Finance))).type.toBeAssignableTo<Quantity.Codec>()
+  })
 })
 
 describe("Quantity encoders and decoders", () => {
   const Finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
   const Trade = Quantity.vocabulary({ EUR: { "€": 0 }, seat: {} })
   const de = { decimal: ",", group: "." } as const
-  const write = Quantity.encoder(Finance, { ...de, precision: { scale: 2, mode: "half-even" } })
+  const write = Quantity.encoder(Finance, { ...de, write: { scale: 2, mode: "half-even" } })
   const read = Quantity.decoder(Finance, { ...de, read: Quantity.readings.strict })
 
   it("separates writing from reading", () => {
@@ -362,23 +420,30 @@ describe("Quantity encoders and decoders", () => {
   it("writes only the dimensions of its units", () => {
     expect(Quantity.encode).type.not.toBeCallableWith(metres, write)
     expect(Quantity.encode).type.not.toBeCallableWith(Quantity.multiply(euros, seats), write)
-    expect(Quantity.encode).type.toBeCallableWith(Quantity.multiply(euros, seats), Trade)
+    expect(Quantity.encode).type.toBeCallableWith(
+      Quantity.multiply(euros, seats),
+      Quantity.codec(Trade, { write: "fraction" })
+    )
     // a quantity read at runtime is checked when written
     expect(Quantity.encode).type.toBeCallableWith(parsed, write)
   })
 
   it("is contravariant in what an encoder writes, covariant in what a decoder reads", () => {
     // an encoder of more dimensions stands for one of fewer, not the other way
-    expect(Trade).type.toBeAssignableTo<Quantity.Encoder<"EUR">>()
-    expect(Finance).type.not.toBeAssignableTo<Quantity.Encoder<"EUR" | "seat">>()
+    const trade = Quantity.codec(Trade, { write: "fraction" })
+    expect(trade).type.toBeAssignableTo<Quantity.Encoder<"EUR">>()
+    expect(Quantity.codec(Finance, { write: "fraction" })).type.not.toBeAssignableTo<Quantity.Encoder<"EUR" | "seat">>()
     // a decoder of fewer units stands for one of more, not the other way
     expect(Finance).type.toBeAssignableTo<Quantity.Decoder<{ readonly "€": Quantity.Unit<{ readonly EUR: 1 }> }>>()
     expect(Finance).type.not.toBeAssignableTo<Quantity.Decoder<typeof Trade.units>>()
     // the unparameterized types take any of them
     expect(write).type.toBeAssignableTo<Quantity.Encoder>()
     expect(read).type.toBeAssignableTo<Quantity.Decoder>()
-    expect(Trade).type.toBeAssignableTo<Quantity.Codec>()
+    expect(trade).type.toBeAssignableTo<Quantity.Codec>()
     expect(Trade).type.toBeAssignableTo<Quantity.Vocabulary>()
+    // a vocabulary reads, and writes nothing (D79)
+    expect(Trade).type.not.toBeAssignableTo<Quantity.Codec>()
+    expect(Trade).type.not.toBeAssignableTo<Quantity.Encoder>()
   })
 
   it("pairs an encoder and a decoder only when what one writes the other reads", () => {
@@ -389,9 +454,12 @@ describe("Quantity encoders and decoders", () => {
     >()
     // different marks
     expect(Quantity.codec).type.not.toBeCallableWith(write, Quantity.decoder(Finance, { decimal: "," }))
-    expect(Quantity.codec).type.not.toBeCallableWith(Quantity.encoder(Finance, { position: "before" }), read)
+    expect(Quantity.codec).type.not.toBeCallableWith(
+      Quantity.encoder(Finance, { write: "fraction", position: "before" }),
+      read
+    )
     // a dimension written and not read
-    const tradeWriter = Quantity.encoder(Trade, de)
+    const tradeWriter = Quantity.encoder(Trade, { ...de, write: "fraction" })
     expect(Quantity.codec).type.not.toBeCallableWith(tradeWriter, read)
     expect(Quantity.codec).type.toBeCallableWith(write, Quantity.decoder(Trade, de))
     // marks known only at runtime cannot be checked: build both from one codec
@@ -400,20 +468,28 @@ describe("Quantity encoders and decoders", () => {
   })
 
   it("refuses at compile time every option that could fail when built", () => {
-    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { precision: { scale: 2, minimum: 3, mode: "floor" } })
-    expect(Quantity.codec).type.toBeCallableWith(Finance, { precision: { scale: 3, minimum: 2, mode: "floor" } })
-    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { precision: { scale: 1.5, mode: "floor" } })
-    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { precision: { "m s": { scale: 2, mode: "floor" } } })
-    expect(Quantity.codec).type.toBeCallableWith(Finance, { precision: { EUR: { scale: 2, mode: "floor" } } })
-    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { read: { maximumExponent: -1 } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { write: { scale: 2, minimum: 3, mode: "floor" } })
+    expect(Quantity.codec).type.toBeCallableWith(Finance, { write: { scale: 3, minimum: 2, mode: "floor" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { write: { scale: 1.5, mode: "floor" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, {
+      write: { "m s": { scale: 2, mode: "floor" }, "*": "fraction" }
+    })
+    expect(Quantity.codec).type.toBeCallableWith(Finance, {
+      write: { EUR: { scale: 2, mode: "floor" }, "*": "fraction" }
+    })
+    // a write per dimension states `*` for the others (D79)
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { write: { EUR: { scale: 2, mode: "floor" } } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { write: "decimal" })
+    expect(Quantity.codec).type.not.toBeCallableWith(Finance, { write: "fraction", read: { maximumExponent: -1 } })
     const bound: number = 10
     expect(Quantity.codec).type.not.toBeCallableWith(Finance, { read: { maximumLength: bound } })
     const typo = { scientific: true, hexadecimal: true }
     expect(Quantity.codec).type.not.toBeCallableWith(Finance, { read: typo })
     // in pipelines, checked against the base's units
-    expect(pipe(Finance, Quantity.codec({ precision: { EUR: { scale: 2, mode: "floor" } } }))).type.toBeAssignableTo<
-      Quantity.Codec
-    >()
+    expect(pipe(Finance, Quantity.codec({ write: { EUR: { scale: 2, mode: "floor" }, "*": "fraction" } }))).type
+      .toBeAssignableTo<
+        Quantity.Codec
+      >()
     // options known only at runtime go through makeCodec, which returns a Result
     expect(Quantity.makeCodec(Finance, { read: { maximumLength: bound } })).type.toBeAssignableTo<
       Result.Result<Quantity.Codec, Quantity.QuantityError>
@@ -471,9 +547,15 @@ describe("Quantity.merge of codecs", () => {
   const Finance = Quantity.vocabulary({ EUR: { "€": 0 } })
   const Physics = Quantity.vocabulary({ m: { km: 3 } })
   it("refuses at compile time two codecs that write numbers differently", () => {
-    const fr = Quantity.codec(Finance, Quantity.notations.fr)
-    expect(Quantity.merge).type.not.toBeCallableWith(fr, Quantity.codec(Physics, Quantity.notations.de))
-    expect(Quantity.merge).type.toBeCallableWith(fr, Quantity.codec(Physics, Quantity.notations.fr))
+    const fr = Quantity.codec(Finance, { ...Quantity.notations.fr, write: "fraction" })
+    expect(Quantity.merge).type.not.toBeCallableWith(
+      fr,
+      Quantity.codec(Physics, { ...Quantity.notations.de, write: "fraction" })
+    )
+    expect(Quantity.merge).type.toBeCallableWith(
+      fr,
+      Quantity.codec(Physics, { ...Quantity.notations.fr, write: "fraction" })
+    )
     expect(Quantity.merge).type.toBeCallableWith(fr, Physics)
   })
 })
@@ -484,8 +566,8 @@ describe("Quantity reading in any case", () => {
   it("does not compile for symbols that differ only by case", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Prefixes, { read: { anyCase: true } })
     expect(Quantity.decoder).type.not.toBeCallableWith(Prefixes, { read: { anyCase: true } })
-    expect(Quantity.codec).type.toBeCallableWith(Prefixes, { read: { anyCase: false } })
-    expect(Quantity.codec).type.toBeCallableWith(Plain, { read: { anyCase: true } })
+    expect(Quantity.codec).type.toBeCallableWith(Prefixes, { write: "fraction", read: { anyCase: false } })
+    expect(Quantity.codec).type.toBeCallableWith(Plain, { write: "fraction", read: { anyCase: true } })
     expect(Quantity.makeCodec).type.toBeCallableWith(Prefixes, { read: { anyCase: true } })
   })
 })
@@ -550,7 +632,7 @@ describe("pow", () => {
 describe("a unit chosen per value: a ladder", () => {
   const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {} })
   it("a list of the vocabulary's symbols", () => {
-    expect(Quantity.codec).type.toBeCallableWith(Billing, { unit: { EUR: ["€", "k€"] } })
+    expect(Quantity.codec).type.toBeCallableWith(Billing, { write: "fraction", unit: { EUR: ["€", "k€"] } })
   })
   it("a symbol the vocabulary lacks is refused", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: ["€", "M€"] } })

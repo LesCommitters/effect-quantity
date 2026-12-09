@@ -22,14 +22,18 @@ const isPrecision = (value: unknown): value is Quantity.Precision =>
 // The source of a writer specialized to a notation, or undefined where only the interpreter applies.
 // Only validated constants are inlined: separators and modes come from fixed lists, tokens stay at runtime.
 const writerSource = (notation: Quantity.Notation): string | undefined => {
-  const precision = notation.precision
+  // One write for every dimension (D79): exact, a fraction where no decimal is finite, or one precision
+  const write = notation.write
+  if (write === undefined || (write !== "fraction" && !isPrecision(write))) return undefined
+  const precision = write === "fraction" ? undefined : write
+  // "unnecessary" refuses what it would round: the interpreter writes it
+  if (precision !== undefined && precision.mode === "unnecessary") return undefined
   if (notation.unit === "compact" || notation.grouping === "indian") return undefined
   // A ladder of units chosen per value (quantity-spec D73): the interpreter writes it
   if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => Array.isArray(entry))) {
     return undefined
   }
   if (notation.position === "before" || notation.negative === "parentheses") return undefined
-  if (precision !== undefined && !isPrecision(precision)) return undefined
   // significant digits (their scale is the amount's), or tens and coarser: the interpreter writes them
   if (precision !== undefined && ("significant" in precision || precision.scale < 0)) return undefined
   const literal = JSON.stringify
@@ -115,7 +119,7 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
  * import { Quantity, QuantityCompiler } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const invoice = Quantity.codec(Billing, { ...Quantity.notations.de, precision: { scale: 2, mode: "half-even" } })
+ * const invoice = Quantity.codec(Billing, { ...Quantity.notations.de, write: { scale: 2, mode: "half-even" } })
  * QuantityCompiler.compile(invoice)
  *
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])

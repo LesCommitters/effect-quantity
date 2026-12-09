@@ -86,9 +86,26 @@ const readingOf = (read: unknown) =>
   read === "strict" ? Quantity.readings.strict : read === "lenient" || read === undefined ? undefined : read
 const codecs = new Map<string, Quantity.Codec>()
 const codecOptions = new Map<string, any>()
+// units-golden's `fractions` and `precision`, withdrawn for `write` (D79), read as the specification reads them: a
+// precision for every dimension it names and fractions for the others; a codec stating neither writes nothing
+const migrated = (options: any): any => {
+  if (typeof options !== "object" || options === null) return options
+  const { fractions, precision, write, ...rest } = options
+  const w = write !== undefined && write !== null
+    ? write
+    : typeof precision === "object" && precision !== null
+    ? "scale" in precision || "significant" in precision ? precision : { ...precision, "*": "fraction" }
+    : fractions === true
+    ? "fraction"
+    : undefined
+  return w === undefined ? rest : { ...rest, write: w }
+}
 // the codecs vendored from units-golden and the specification's own, one rule each: a name is in one file only
 const codecEntries = [
-  ...Object.entries<any>(json("spec/codecs.json")),
+  ...Object.entries<any>(json("spec/codecs.json")).map(([name, e]) =>
+    [name, name === "about" ? e : { ...e, options: migrated(e.options) }] as [string, any]
+  ),
+  // the specification's own codecs as they are: an option they state that is none is their refusal (D80)
   ...Object.entries<any>(json("spec/codec-rules.json"))
 ]
   .filter(([name]) => name !== "about")
@@ -131,10 +148,21 @@ const makeOf = (
   const v = vocabularyOfEntry(entry.vocabulary) ?? given
   decoding = vocabularyOfEntry(entry.decoderVocabulary) ?? (decoding === given ? v : decoding)
   const options = how(optionsOfEntry(entry))
-  if (entry.pair === undefined) return Quantity.makeCodec(v, { ...options, read: readingOf(options.read) })
+  // a codec stating no write reads, and writes nothing (D79): the library's decoder
+  if (entry.pair === undefined) {
+    const made = { ...options, read: readingOf(options.read) }
+    // checked as any codec is (makeCodec), its write aside
+    if (options.write !== undefined) return Quantity.makeCodec(v, made)
+    return Result.map(Quantity.makeCodec(v, { ...made, write: "fraction" }), () => Quantity.decoder(v, made))
+  }
   try {
     const { read, ...writing } = options
     const marks = Object.fromEntries(markKeys.filter((k) => k in writing).map((k) => [k, writing[k]]))
+    // a pair whose writer states no write reads as its decoder, and writes nothing (D79)
+    if (writing.write === undefined) {
+      Result.getOrThrow(Quantity.makeCodec(v, { ...writing, write: "fraction" }))
+      return Result.succeed(Quantity.decoder(decoding, { ...marks, read: readingOf(read) } as any))
+    }
     return Result.succeed(
       Quantity.codec(
         Quantity.encoder(v, writing) as any,
@@ -154,10 +182,27 @@ for (const [name, entry] of codecEntries) {
   if (Result.isSuccess(made)) codecs.set(name, made.success as Quantity.Codec)
   codecOptions.set(name, optionsOfEntry(entry))
 }
+// The codec a case writes with: the one it names, its `options` filling what that codec does not state (D79); made
+// once for each codec and options
+const caseCodecs = new Map<string, Quantity.Codec>()
+const caseCodec = (name: string, options: any): Quantity.Codec => {
+  const codec = codecs.get(name)!
+  if (options === undefined) return codec
+  const stated = optionsOfEntry(entryOf(name))
+  const fill = Object.fromEntries(Object.entries(options).filter(([k]) => stated[k] === undefined))
+  if (Object.keys(fill).length === 0) return codec
+  const key = `${name} ${JSON.stringify(fill)}`
+  let made = caseCodecs.get(key)
+  if (made === undefined) {
+    made = Result.getOrThrow(Quantity.makeCodec(codec as any, fill as any)) as Quantity.Codec
+    caseCodecs.set(key, made)
+  }
+  return made
+}
 // Every codec's writing is the specification's whatever writes it: each codec has twins, built below, and every
 // encode case is written by all of them, to the same text or reason
 const vocabularyAgain = Result.getOrThrow(Quantity.makeVocabulary(definition as Quantity.VocabularyDefinition)) as any
-const plainBase = Result.getOrThrow(Quantity.makeCodec(vocabulary, {})) as Quantity.Codec
+const plainBase = Quantity.decoder(vocabulary, {})
 // a symbol preferred is the ladder of that one symbol (D73)
 const laddering = (options: any) =>
   typeof options.unit === "object"
@@ -189,9 +234,14 @@ const twinBuilders: ReadonlyArray<readonly [string, (entry: Entry) => Quantity.C
   ["laddered", (entry) => compiled(Result.getOrThrow(makeOf(vocabulary, entry, laddering)) as Quantity.Codec)]
 ]
 const twins = new Map(twinBuilders.map(([how]) => [how, new Map<string, Quantity.Codec>()]))
+// Twins of every codec that writes; one stating no write is twinned writing as its cases do, "fraction" (D79)
+const writingEntry = (entry: Entry): Entry => {
+  const options = optionsOfEntry(entry)
+  return options.write !== undefined ? entry : { ...entry, pair: undefined, options: { ...options, write: "fraction" } }
+}
 for (const [name, entry] of codecEntries) {
   if (entry.valid === false) continue
-  for (const [how, build] of twinBuilders) twins.get(how)!.set(name, build(entry))
+  for (const [how, build] of twinBuilders) twins.get(how)!.set(name, build(writingEntry(entry)))
 }
 const installedTwins = twins.get("installed") ?? new Map<string, Quantity.Codec>()
 const directory = mkdtempSync(fileURLToPath(new URL("../.quantity-spec-aot-", import.meta.url)))
@@ -211,10 +261,11 @@ try {
 const compilations = { support: 0, violations: [] as Array<string> }
 
 // Arguments: the plain codec's amounts, in the specification's unit grammar (a space multiplies too; `p/q u`)
-const plainOptions = json("spec/codecs.json").plain.options
+const plainOptions = migrated(json("spec/codecs.json").plain.options)
 const argCodec = Result.getOrThrow(
   Quantity.makeCodec(vocabulary, {
     ...plainOptions,
+    write: "fraction",
     read: { ...Quantity.readings.lenient, spaceProduct: true, fractions: true }
   })
 ) as Quantity.Codec
@@ -225,7 +276,7 @@ const generated = (g: any): unknown => {
   const minimum = g.minimum === undefined ? undefined : argOf(g.minimum)
   const maximum = g.maximum === undefined ? undefined : argOf(g.maximum)
   const unit = g.unit === undefined ? undefined : unitExpr(g.unit)
-  const codec = g.codec === undefined ? undefined : codecs.get(g.codec)!
+  const codec = g.codec === undefined ? undefined : caseCodec(g.codec, g.options)
   // a range of two bounds as the library states one, a bound alone by its own check
   const filters = minimum !== undefined && maximum !== undefined
     ? [
@@ -287,6 +338,7 @@ const generated = (g: any): unknown => {
   }
   const range: Record<string, unknown> = {}
   if (g.codec !== undefined) range.codec = g.codec
+  if (g.options !== undefined) range.options = g.options
   if (maximum !== undefined) range.exclusiveMaximum = g.exclusiveMaximum === true
   if (minimum !== undefined) range.exclusiveMinimum = g.exclusiveMinimum === true
   if (maximum !== undefined) range.maximum = valueOf(maximum)
@@ -312,10 +364,12 @@ const symbolsOf = (definitions: ReadonlyArray<unknown>): Set<string> => {
 // A vocabulary observed: each symbol read, as its unit's canonical text, and the symbol each unit a codec chooses
 // without naming it is written with (TV4, D78): the base unit and the powers of ten, one of it written by the compact
 // codec (the unit with an amount of one), keys sorted as the specification writes them
-const vocabularyOf = (vocabulary: Quantity.Codec<any, any>, symbols: Set<string>) => {
+const vocabularyOf = (vocabulary: Quantity.CodecBase, symbols: Set<string>) => {
   const units: Record<string, string> = {}
   const writes: Record<string, string> = {}
-  const codec = Result.getOrThrow(Quantity.makeCodec(vocabulary as any, { ...plainOptions, unit: "compact" }))
+  const codec = Result.getOrThrow(
+    Quantity.makeCodec(vocabulary as any, { ...plainOptions, write: "fraction", unit: "compact" })
+  )
   for (const symbol of symbols) {
     const unit = Result.getOrThrow(Quantity.parseUnit(symbol, vocabulary as any))
     units[symbol] = Quantity.formatUnit(unit)
@@ -335,6 +389,7 @@ const vocabularyOf = (vocabulary: Quantity.Codec<any, any>, symbols: Set<string>
 const writtenIn = (q: Quantity.Quantity, symbol: string, options: object = {}): unknown => {
   const codec = Quantity.makeCodec(vocabulary, {
     ...plainOptions,
+    write: "fraction",
     ...options,
     unit: { [Dimension.format(q.unit.dimension) || "1"]: symbol }
   })
@@ -471,9 +526,10 @@ const modes = new Set([
   "half-to-zero",
   "half-from-zero",
   "half-even",
-  "half-odd"
+  "half-odd",
+  "unnecessary"
 ])
-const modeOf = (c: any): BigDecimal.RoundingMode => {
+const modeOf = (c: any): Quantity.RoundingMode => {
   if (!modes.has(c.mode)) {
     // a mode that is none is refused by the library even where the result is exact: a defect of the caller's type,
     // which the specification names malformed
@@ -991,7 +1047,7 @@ const writeOf = (c: any): unknown => {
     }
     if (!("quantity" in t)) return "refused"
     if (c.policy === "compact") {
-      const k = Quantity.encode(t.quantity as any, codecs.get("compact")! as any)
+      const k = Quantity.encode(t.quantity as any, caseCodec("compact", { write: "fraction" }) as any)
       return Result.isSuccess(k) ? { text: k.success } : "refused"
     }
     if (symbol !== undefined && scales.has(symbol)) return "refused"
@@ -1015,7 +1071,9 @@ const writeOf = (c: any): unknown => {
 // quantity through a codec of the vocabulary that reads fractions, a point through QuantityPoint.parse
 const textOps = new Set(["write", "compact", "canonicalText", "pointText"])
 const rereads = { support: 0, violations: [] as Array<string> }
-const readBack = Result.getOrThrow(Quantity.makeCodec(vocabulary, { ...plainOptions, read: { fractions: true } }))
+const readBack = Result.getOrThrow(
+  Quantity.makeCodec(vocabulary, { write: "fraction", ...plainOptions, read: { fractions: true } })
+)
 const reread = (c: any, got: unknown): void => {
   if (!textOps.has(c.op) || got === null || typeof got !== "object") return
   const g = got as { readonly text?: string; readonly texts?: ReadonlyArray<string> }
@@ -1080,7 +1138,11 @@ const mergeCodecsOf = (c: any, a: Quantity.Vocabulary<any>, b: Quantity.Vocabula
   if (Result.isFailure(made[0]) || Result.isFailure(made[1])) return "malformed"
   const merged = Quantity.merge(made[0].success as any, made[1].success as any)
   if (Result.isFailure(merged)) return "malformed"
-  const codec = merged.success as Quantity.Codec
+  // the probe is a decimal, written alike by any write: written so where neither codec states one (D79)
+  const writing = c.codecs.some((k: string) => optionsOfEntry(entryOf(k)).write !== undefined)
+  const codec = (writing ? merged.success : Result.getOrThrow(
+    Quantity.makeCodec(merged.success as any, { write: "fraction" })
+  )) as Quantity.Codec
   const bases = (c.args as Array<Array<[string, unknown]>>).flatMap((d) => d.map(([name]) => name))
     .filter((n) => n !== "1" && !n.includes("·") && !n.includes("^")).sort()
   const base = bases[0]
@@ -1100,8 +1162,12 @@ const mergeCodecsOf = (c: any, a: Quantity.Vocabulary<any>, b: Quantity.Vocabula
 // A case of op encode: the quantity read by the plain codec, written by the case's codec; refused, the reason the
 // library names (TW20, TW25)
 const encodeOf = (c: any): unknown => {
-  const codec = codecs.get(c.codec)
-  if (codec === undefined) throw new Error(`no codec ${c.codec}`)
+  if (codecs.get(c.codec) === undefined) throw new Error(`no codec ${c.codec}`)
+  // a codec writes as it states, or as the case's options state where it states nothing (D79); one stating neither
+  // writes nothing, as the library decides: no encoder is made of it, and encoding with it is refused
+  const write = statedWrite(c.codec, c.options)
+  if (write === undefined) return unwritten(c)
+  const codec = caseCodec(c.codec, c.options)
   // a quantity's text, or its text held in another unit (an orbit), read by the codec the case names in `from`, else
   // the plain one; or an operation's outcome (quantity-spec D72): written from its value alone (D78)
   const reading = (t: string) => Result.getOrThrow(Quantity.decode(t, codecs.get(c.from ?? "plain")! as any))
@@ -1113,14 +1179,16 @@ const encodeOf = (c: any): unknown => {
     Result.isSuccess(w) ? w.success : `failure ${w.failure.reason}`
   for (const [how, byCodec] of twins) {
     compilations.support++
-    const twin = outcome(Quantity.encode(q as any, byCodec.get(c.codec)! as any))
+    const own = optionsOfEntry(entryOf(c.codec)).write !== undefined
+    const twinCodec = own || write === "fraction" ? byCodec.get(c.codec)! : caseCodec(c.codec, c.options)
+    const twin = outcome(Quantity.encode(q as any, twinCodec as any))
     if (twin !== outcome(r)) compilations.violations.push(`${c.about} ${how}: ${twin}, interpreted ${outcome(r)}`)
   }
   if (Result.isFailure(r)) return r.failure.reason ?? "unnamed"
   // encodings-reread (TW21): read back by the codec, the value itself where no precision rounds, written the same
   encodings.support++
   const back = Quantity.decode(r.success, codec as any)
-  const exact = codecOptions.get(c.codec)?.precision === undefined
+  const exact = writeIn(write, (q as Quantity.Quantity).unit.dimension) === "fraction"
   if (Result.isFailure(back)) encodings.violations.push(`${c.about}: ${r.success} not read back`)
   else if (exact && !Quantity.equals(back.success as any, q as any)) {
     encodings.violations.push(`${c.about}: ${r.success} reads another value`)
@@ -1133,6 +1201,30 @@ const encodeOf = (c: any): unknown => {
   return { text: r.success }
 }
 const encodings = { support: 0, violations: [] as Array<string> }
+
+// An encode by a codec stating no write: malformed when the library refuses both to make an encoder of it and to
+// encode with it (a value typed away: a failure naming no writer's reason), else what it did
+const unwritten = (c: any): unknown => {
+  const reader = codecs.get(c.codec)!
+  const made = Quantity.makeCodec(reader as any, {})
+  if (Result.isSuccess(made)) return "an encoder made of a codec stating no write"
+  try {
+    const r = Quantity.encode(Quantity.decodeUnsafe(c.args[0], codecs.get("plain")! as any) as any, reader as any)
+    // refused as a defect of the caller, with no writer's reason: malformed
+    return Result.isSuccess(r) ? { text: r.success } : r.failure.reason ?? "malformed"
+  } catch (e) {
+    return Quantity.isQuantityError(e) ? "malformed" : `threw ${String(e)}`
+  }
+}
+
+// What a codec writes with (D79): its own write, else the case's
+const statedWrite = (name: string, options: any): unknown => optionsOfEntry(entryOf(name)).write ?? options?.write
+// A write for a dimension: a whole one, or the dimension's, or `*`'s
+const writeIn = (write: any, dimension: Dimension.Dimension): unknown => {
+  if (write === "fraction" || typeof write?.mode === "string") return write
+  const key = Dimension.format(dimension) || "1"
+  return Object.hasOwn(write, key) ? write[key] : write["*"]
+}
 
 const operate = (c: any): unknown => {
   if (c.op === "read") return readOf(c)
@@ -1166,7 +1258,7 @@ const operate = (c: any): unknown => {
     if (!Dimension.equals(u.dimension, dimension)) return "refused"
     if (!Quantity.isDefined(r)) return r
     // fractions: the codec writes the value in the unit asked, as a reduced fraction when no decimal holds it
-    if (c.write === "fractions") return writtenIn(r, symbol, { fractions: true })
+    if (c.write === "fractions") return writtenIn(r, symbol, { write: "fraction" })
     const y = Quantity.convert(r, u as any)
     lastRaw = y
     if (!Quantity.isDefined(y)) return y
@@ -1385,7 +1477,7 @@ const operate = (c: any): unknown => {
       // the compact unit of the vocabulary, held by toCompact: the very unit the compact codec writes in, named by
       // it (a codec writes values, not held units: D78); held in it, written alike by a codec naming it
       const held = Quantity.toCompact(a, vocabulary)
-      const k = Quantity.encode(a as any, codecs.get("compact")! as any)
+      const k = Quantity.encode(a as any, caseCodec("compact", { write: "fraction" }) as any)
       if (!Result.isSuccess(k)) return "refused"
       const token = k.success.slice(k.success.indexOf(" ") + 1)
       const named = Quantity.parseUnit(token, vocabulary)
@@ -1395,8 +1487,10 @@ const operate = (c: any): unknown => {
     }
     case "roundTrip": {
       // written by the codec, then read by it: the same value, or refused
-      const codec = codecs.get(c.codec)
-      if (codec === undefined) throw new Error(`no codec ${c.codec}`)
+      if (codecs.get(c.codec) === undefined) throw new Error(`no codec ${c.codec}`)
+      // an observer (the specification's outcome is the value, a refusal allowed): written exactly where neither the
+      // codec nor the case states a write
+      const codec = caseCodec(c.codec, { write: "fraction", ...c.options })
       const t = Quantity.encode(a as any, codec as any)
       if (Result.isFailure(t)) return "refused"
       const back = Quantity.decode(t.success, codec as any)

@@ -1,5 +1,4 @@
 // Quantity, internal: codec. The public module is src/Quantity.ts, which re-exports what it states
-import type * as BigDecimal from "effect/BigDecimal"
 import { dual } from "effect/Function"
 import * as Result from "effect/Result"
 import * as Dimension from "../../Dimension.ts"
@@ -14,6 +13,7 @@ import {
   type QuantityImpl$ as QuantityImpl,
   roundedIn$ as roundedIn,
   type Rounding,
+  type RoundingMode,
   signDigits$ as signDigits,
   tenTo$ as tenTo,
   type Unit,
@@ -23,6 +23,7 @@ import {
 import {
   caseCollision$ as caseCollision,
   type Codec,
+  type CodecBase,
   type Decoder,
   dimensionlessKey$ as dimensionlessKey,
   type DimensionOfKey,
@@ -38,7 +39,7 @@ import {
 } from "./vocabulary.ts"
 
 // ---------------------------------------------------------------------------
-// Codecs: notations, precision and reading options
+// Codecs: notations, writes and reading options
 // ---------------------------------------------------------------------------
 
 const spaceSeparators = [" ", "\u00A0", "\u202F", "\u2009"] as const
@@ -47,7 +48,20 @@ const groupSeparators = ["", ...spaceSeparators, ".", ",", "'", "’"] as const
 
 const unitSeparators = ["", " ", "\u00A0", "\u202F"] as const
 
-const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
+// The options of a codec: `CodecOptions`'s keys
+const optionKeys: ReadonlyArray<string> = [
+  "decimal",
+  "group",
+  "grouping",
+  "space",
+  "position",
+  "negative",
+  "write",
+  "unit",
+  "read"
+] satisfies ReadonlyArray<keyof CodecOptions>
+
+const roundingModes: ReadonlyArray<RoundingMode> = [
   "ceil",
   "floor",
   "to-zero",
@@ -57,11 +71,15 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
   "half-to-zero",
   "half-from-zero",
   "half-even",
-  "half-odd"
+  "half-odd",
+  "unnecessary"
 ]
 
 /**
- * How a codec writes and reads quantities; every field is optional.
+ * How a codec writes and reads quantities; every field is optional but
+ * `write`, which a codec of a vocabulary states (a codec refined from a codec
+ * keeps its own). A key that is none of these is refused, never ignored
+ * (quantity-spec D80).
  *
  * **Details**
  *
@@ -76,10 +94,16 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  *   digit (`m^2`) cannot be written before: `encode` fails.
  * - `negative`: how negative amounts are written: `"minus"` (the default) or
  *   `"parentheses"`, as accountants do (`(12.50 €)`).
- * - `precision`: when set, writing rounds to `scale` decimal places by
- *   `mode`, then keeps at least `minimum` of them (all, by default); one
- *   precision for every dimension, or one per dimension, keyed as in `unit`.
- *   Dimensions without one are written exactly.
+ * - `write`: how an amount is written when it has no finite decimal in the
+ *   unit written (quantity-spec D79); there is no default. `"fraction"`
+ *   writes every amount exactly: a decimal where one is finite, else a
+ *   reduced fraction of integers (`1/60 h`, `125/36 m·s^-1`), which the codec
+ *   reads back. A `Precision` rounds every amount as it states: `scale`
+ *   decimal places by `mode`, keeping at least `minimum` of them (all, by
+ *   default), or `significant` digits; the mode `"unnecessary"` rounds
+ *   nothing and fails with `"inexact"` where rounding would change the
+ *   amount. Or one per dimension, keyed as in `unit`, with `"*"` for every
+ *   dimension not named: `{ EUR: { scale: 2, mode: "half-even" }, "*": "fraction" }`.
  * - `unit`: which unit to write in, chosen from the value alone (never from
  *   how it was read or computed: quantity-spec D78): `"base"` (the default,
  *   the dimension's base unit), `"compact"` (as `toCompact`), or a unit to
@@ -90,10 +114,6 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  *   symbol, else its dimension's normal form (`m·s^-2`); a compact unit the
  *   vocabulary has no symbol for, as a power, product or quotient of its
  *   symbols (`5 ms^2`, `10 MV/m`), the plainest first.
- * - `fractions`: an amount with no finite decimal in the unit written, and
- *   no precision to round it, is written as an exact fraction of integers
- *   (`1/60 h`, `-5/18 m/s`) rather than failing; the codec reads such
- *   fractions back. Off by default: writing then fails rather than round.
  *
  * **Example** (Minutes written in hours, exactly)
  *
@@ -104,8 +124,11 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  * const Time = Quantity.vocabulary({ s: { min: "60", h: "3600" } })
  * const minute = Quantity.decodeUnsafe("1 min", Time)
  *
- * Result.isFailure(Quantity.encode(minute, Quantity.codec(Time, { unit: { s: "h" } }))) // => true
- * Quantity.encode(minute, Quantity.codec(Time, { unit: { s: "h" }, fractions: true })) // => Result.succeed("1/60 h")
+ * const exactly = Quantity.codec(Time, { unit: { s: "h" }, write: "fraction" })
+ * const rounded = Quantity.codec(Time, { unit: { s: "h" }, write: { scale: 3, mode: "half-even" } })
+ *
+ * Quantity.encode(minute, exactly) // => Result.succeed("1/60 h")
+ * Quantity.encode(minute, rounded) // => Result.succeed("0.017 h")
  * ```
  *
  * @stability unstable
@@ -119,16 +142,30 @@ export interface CodecOptions<Units = UnitTable> {
   readonly space?: typeof unitSeparators[number] | undefined
   readonly position?: "after" | "before" | undefined
   readonly negative?: "minus" | "parentheses" | undefined
-  readonly precision?: Precision | { readonly [dimension: string]: Precision } | undefined
+  readonly write?: Write | undefined
   readonly unit?:
     | "compact"
     | "base"
     // A unit per dimension, or a ladder of them (quantity-spec D73): a symbol, or one written of symbols (`km/h`)
     | { readonly [dimension: string]: UnitText<Units> | ReadonlyArray<UnitText<Units>> }
     | undefined
-  readonly fractions?: boolean | undefined
   readonly read?: ReadOptions | undefined
 }
+
+/**
+ * How a codec writes an amount with no finite decimal in the unit written
+ * (quantity-spec D79): `"fraction"`, exactly, or a `Precision`, rounded as it
+ * states; or one per dimension, keyed as in `unit`, with `"*"` for every
+ * dimension not named.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.3.0
+ */
+export type Write =
+  | "fraction"
+  | Precision
+  | { readonly "*": "fraction" | Precision; readonly [dimension: string]: "fraction" | Precision }
 
 /**
  * The options of an encoder: a codec's options but `read`.
@@ -188,14 +225,16 @@ export type DecoderOptions = Pick<CodecOptions, keyof Marks | "read">
  * - `fractions`: an amount written as a fraction of integers, `1/60 h`,
  *   read exactly as `1` of the unit divided by `60`, also as a mixed number
  *   (`1 1/2 h`) or with a fraction character (`½ h`, `1½ h`); always read
- *   when the codec writes fractions. Off in both predefined readings.
+ *   when the codec writes fractions (its `write` is `"fraction"` for some
+ *   dimension). Off in both predefined readings.
  * - `spaceProduct`: a space between units as their product, as the SI
  *   allows: `9.81 m s^-2`, `5 kW h`. Off in both predefined readings, since
  *   it also reads a repeated symbol (`5 € €`) as a product.
  * - `excessDecimals`: what to do with more decimals than the codec's
  *   precision writes for the dimension, in the unit written: `"keep"` them
  *   (exact, the default), `"reject"` the text, or `"round"` them by the
- *   precision's mode.
+ *   precision's mode; a precision by `"unnecessary"` rounds nothing, so it
+ *   rejects them.
  * - `maximumExponent`: the largest exponent, in absolute value, read in
  *   `e` or `×10` form; larger ones fail rather than build huge numbers.
  * - `maximumLength`: the longest text read, in characters.
@@ -239,7 +278,7 @@ export interface ReadOptions {
  * import { BigDecimal, Result } from "effect"
  * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  *
- * const three = Quantity.codec(QuantitySI.vocabulary, { precision: { significant: 3, mode: "half-even" } })
+ * const three = Quantity.codec(QuantitySI.vocabulary, { write: { significant: 3, mode: "half-even" } })
  * const write = (s: string) =>
  *   Result.getOrThrow(Quantity.encode(Quantity.make(BigDecimal.fromStringUnsafe(s), QuantitySI.units.m), three))
  * write("12345") // => "12300 m"
@@ -278,7 +317,7 @@ export interface Decimals extends Rounding {
  */
 export interface SignificantDigits {
   readonly significant: number
-  readonly mode: BigDecimal.RoundingMode
+  readonly mode: RoundingMode
 }
 
 export type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], undefined> }
@@ -297,7 +336,7 @@ export type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions
  * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const strict = Quantity.codec(Billing, { read: Quantity.readings.strict })
+ * const strict = Quantity.decoder(Billing, { read: Quantity.readings.strict })
  *
  * Result.isSuccess(Quantity.decode("5 €", strict)) // => true
  * Result.isSuccess(Quantity.decode("5e3 €", strict)) // => false
@@ -361,8 +400,8 @@ export const readings: {
 }
 
 /**
- * Predefined notations, to use as codec options or to extend with custom
- * ones such as a `precision`.
+ * Predefined notations, to extend with the options a codec states: its
+ * `write`, always, and any other, as `{ ...notations.fr, write: "fraction" }`.
  *
  * **Details**
  *
@@ -388,7 +427,7 @@ export const readings: {
  * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const invoice = Quantity.codec(Billing, { ...Quantity.notations.fr, precision: { scale: 2, mode: "half-even" } })
+ * const invoice = Quantity.codec(Billing, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } })
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])
  *
  * Quantity.encode(total, invoice) // => Result.succeed("1\u202F234,50 €")
@@ -418,7 +457,9 @@ export const notations = {
  * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
  * import { Result } from "effect"
  *
- * const codec = Result.getOrThrow(Quantity.makeCodec(QuantitySI.vocabulary, { unit: { m: ["mm", "m", "km"] } }))
+ * const codec = Result.getOrThrow(
+ *   Quantity.makeCodec(QuantitySI.vocabulary, { unit: { m: ["mm", "m", "km"] }, write: "fraction" })
+ * )
  * const write = (text: string) => Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe(text, codec), codec))
  *
  * write("0.25 m") // => "250 mm"
@@ -440,9 +481,9 @@ export interface Notation {
   readonly space: string
   readonly position: "after" | "before"
   readonly negative: "minus" | "parentheses"
-  readonly precision: Precision | { readonly [dimension: string]: Precision } | undefined
+  // How it writes an amount with no finite decimal (D79); none for a vocabulary or a decoder, which write nothing
+  readonly write: Write | undefined
   readonly unit: "compact" | "base" | UnitChoice
-  readonly fractions: boolean
   readonly read: Reading
 }
 
@@ -453,9 +494,8 @@ const plain: Notation = {
   space: " ",
   position: "after",
   negative: "minus",
-  precision: undefined,
+  write: undefined,
   unit: "base",
-  fractions: false,
   read: readings.lenient
 }
 
@@ -486,12 +526,25 @@ const decimalsIn = (precision: Precision, self: QuantityImpl, unit: UnitImpl): D
   return { scale: digitCount(roundedIn(self, unit, scale, mode)) > n ? scale - 1 : scale, mode }
 }
 
+// How a notation writes a dimension (D79): `"fraction"`, a precision, or nothing for one that only reads
+const writeFor = (notation: Notation, dimension: Dimension.Dimension): "fraction" | Precision | undefined => {
+  const write = notation.write
+  if (write === undefined || write === "fraction" || isPrecision(write)) return write
+  const key = dimensionKey(dimension)
+  return Object.hasOwn(write, key) ? write[key] : write["*"]
+}
+
 // The precision a notation writes a dimension with, if any
 const precisionFor = (notation: Notation, dimension: Dimension.Dimension): Precision | undefined => {
-  const precision = notation.precision
-  if (precision === undefined || isPrecision(precision)) return precision
-  const key = dimensionKey(dimension)
-  return Object.hasOwn(precision, key) ? precision[key] : undefined
+  const write = writeFor(notation, dimension)
+  return write === "fraction" ? undefined : write
+}
+
+// Whether a notation writes fractions, for some dimension: then it reads them (a codec reads what it writes)
+const writesFractions = (notation: Notation): boolean => {
+  const write = notation.write
+  return write === "fraction" ||
+    (write !== undefined && !isPrecision(write) && Object.values(write).some((w) => w === "fraction"))
 }
 
 // The fields that are set, so that an explicit `undefined` keeps the default
@@ -509,12 +562,10 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
     space: options.space ?? base.space,
     position: options.position ?? base.position,
     negative: options.negative ?? base.negative,
-    precision: options.precision ?? base.precision,
+    write: options.write ?? base.write,
     unit: options.unit ?? base.unit,
-    fractions: options.fractions ?? base.fractions,
     read: { ...base.read, ...definedOf(options.read ?? {}) } as Reading
   }
-  if (typeof notation.fractions !== "boolean") fail(`invalid fractions ${JSON.stringify(notation.fractions)}`)
   for (const [key, value] of Object.entries(notation.read)) {
     const bound = key === "maximumExponent" || key === "maximumLength"
     if (!(key in readings.lenient)) fail(`unknown reading option ${JSON.stringify(key)}`)
@@ -570,17 +621,35 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
       fail(`a compact unit rounds to whole units or finer, not to a precision of scale ${precision.scale}`)
     }
   }
-  const precision = notation.precision
-  if (isPrecision(precision)) checkPrecision(precision)
-  else if (precision !== undefined) {
-    for (const [key, value] of Object.entries(precision)) {
+  // Only the options there are, as for a reading (quantity-spec D80): another key is refused, never ignored. The
+  // ones withdrawn for `write` (D79) say so, since ignoring them would write otherwise than asked
+  for (const key of Object.keys(options)) {
+    if (optionKeys.includes(key)) continue
+    fail(
+      key === "fractions" || key === "precision"
+        ? `${key} is withdrawn: write states it ("fraction", or a precision)`
+        : `unknown option ${JSON.stringify(key)}`
+    )
+  }
+  // D79: `"fraction"`, a precision, or one per dimension with `"*"` for the others
+  const write = notation.write
+  const checkWrite = (value: unknown, of: string): void => {
+    if (value === "fraction") return
+    if (!isPrecision(value)) fail(`invalid write${of}: ${JSON.stringify(value)}, neither "fraction" nor a precision`)
+    checkPrecision(value as Precision)
+  }
+  if (write === undefined || write === "fraction" || isPrecision(write)) {
+    if (write !== undefined) checkWrite(write, "")
+  } else if (typeof write !== "object" || write === null) fail(`invalid write ${JSON.stringify(write)}`)
+  else {
+    if (!Object.hasOwn(write, "*")) fail(`a write per dimension states "*" for the dimensions it does not name`)
+    for (const [key, value] of Object.entries(write)) {
       // Keys are written as dimensions are, so that writing finds them
-      const parsed = key === dimensionlessKey ? undefined : Dimension.parse(key)
+      const parsed = key === dimensionlessKey || key === "*" ? undefined : Dimension.parse(key)
       if (parsed !== undefined && (Result.isFailure(parsed) || Dimension.format(parsed.success) !== key)) {
-        fail(`invalid dimension ${JSON.stringify(key)} in precision`)
+        fail(`invalid dimension ${JSON.stringify(key)} in write`)
       }
-      if (!isPrecision(value)) fail(`invalid precision for ${JSON.stringify(key)}`)
-      checkPrecision(value)
+      checkWrite(value, ` for ${JSON.stringify(key)}`)
     }
   }
   const unit = notation.unit
@@ -642,6 +711,13 @@ type BadPrecision<P> = P extends { readonly mode: unknown } ?
       : never)
   : { [K in keyof P]: BadPrecision<P[K]> }[keyof P]
 
+// A write's problems: its precisions', and a per-dimension write without `*` (D79)
+type BadWrite<P> = P extends "fraction" ? never
+  : P extends { readonly mode: unknown } ? BadPrecision<P>
+  :
+    | ("*" extends keyof P ? never : "no \"*\" for the dimensions it does not name")
+    | { [K in keyof P]: P[K] extends "fraction" ? never : BadPrecision<P[K]> }[keyof P]
+
 // Whether a natural literal is at most an integer literal, counted up to 64
 type Count<N extends number, T extends Array<0> = []> = T["length"] extends N ? T
   : T["length"] extends 64 ? never
@@ -651,7 +727,7 @@ type AtMost<M extends number, S extends number> = `${S}` extends `-${string}` ? 
   : Count<S> extends [...Count<M>, ...Array<0>] ? true
   : false
 
-// What `precision` and `unit` say of dimensions must be about the vocabulary's: checked against its units
+// What `write` and `unit` say of dimensions must be about the vocabulary's: checked against its units
 // Symbols that differ only by letter case: a codec reading units in any case could not tell them apart
 type CaseCollisions<Units> = {
   [K in keyof Units & string]: {
@@ -675,9 +751,9 @@ type UnitsCheck<Units, O> =
     O extends { readonly unit: infer P } ? P extends string ? never : UnreadPreferences<Units, P> : never
   >
   & Problem<
-    "precision for a dimension not of the vocabulary: build the codec with makeCodec",
-    O extends { readonly precision: infer P } ? P extends { readonly mode: unknown } | undefined ? never
-      : Exclude<keyof P, DimensionsOf<Units> | typeof dimensionlessKey>
+    "write for a dimension not of the vocabulary: build the codec with makeCodec",
+    O extends { readonly write: infer P } ? P extends { readonly mode: unknown } | "fraction" | undefined ? never
+      : Exclude<keyof P, DimensionsOf<Units> | typeof dimensionlessKey | "*">
       : never
   >
 
@@ -751,8 +827,8 @@ export type CodecCheck<Units, O> =
     O extends { readonly group: infer G } ? Extract<G, Decimal<O>> : never
   >
   & Problem<
-    "precision: build the codec with makeCodec",
-    O extends { readonly precision: infer P } ? BadPrecision<Exclude<P, undefined>> : never
+    "write: build the codec with makeCodec",
+    O extends { readonly write: infer P } ? BadWrite<Exclude<P, undefined>> : never
   >
   & Problem<
     "reading bound: build the codec with makeCodec",
@@ -769,13 +845,15 @@ export type CodecCheck<Units, O> =
 
 /**
  * Derives a codec from a vocabulary or a codec: the same units, written and
- * read with its own separators, precision, and choice of unit.
+ * read with its own separators, `write`, and choice of unit.
  *
  * **Details**
  *
  * Options given replace those of the base, the others are kept. A vocabulary
- * is itself a codec, with plain marks; `encode`, `decode`, and
- * `QuantitySchema.QuantityFromString` take any codec. Reading
+ * reads with plain marks and writes nothing: a codec of it states its
+ * `write` (quantity-spec D79), which one refined from a codec keeps.
+ * `encode`, `decode`, and `QuantitySchema.QuantityFromString` take any
+ * codec; `decode` takes a vocabulary too. Reading
  * is exact and accepts the variants a person types: any space as a space
  * separator, `'` or `’`, the signs `-`, `−`, and `+`, exponents written `e3`,
  * `×10^3`, or `×10³`, extra spaces, and a unit written without a space.
@@ -784,9 +862,9 @@ export type CodecCheck<Units, O> =
  *
  * **Gotchas**
  *
- * With a `precision`, writing rounds, so reading back gives the rounded
- * value. Options that could be inconsistent, known only at runtime, do not
- * compile: `makeCodec` takes them.
+ * With a precision as its `write`, writing rounds, so reading back gives the
+ * rounded value. Options that could be inconsistent, known only at runtime,
+ * do not compile: `makeCodec` takes them.
  *
  * Given an encoder and a decoder, `codec` pairs them: it writes as the
  * encoder and reads as the decoder. They must have the same marks, known at
@@ -803,7 +881,7 @@ export type CodecCheck<Units, O> =
  * const invoice = Quantity.codec(Billing, {
  *   decimal: ",",
  *   group: " ",
- *   precision: { scale: 2, mode: "half-even" }
+ *   write: { scale: 2, mode: "half-even" }
  * })
  *
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])
@@ -824,20 +902,30 @@ export const codec: {
   ): Codec<Units, ME>
   <const O extends CodecOptions<any>>(
     options: O & CodecCheck<UnitTable, O>
-  ): <Units extends UnitTable, M extends Marks>(
-    base: Codec<Units, M> & UnitsCheck<Units, O>
+  ): <Units extends UnitTable, M extends Marks, B extends CodecBase<Units, M>>(
+    base: B & CodecBase<Units, M> & UnitsCheck<Units, O> & WriteCheck<B, O>
   ) => Codec<Units, MarksOf<M, O>>
-  <Units extends UnitTable, M extends Marks, const O extends CodecOptions<Units>>(
-    base: Codec<Units, M>,
-    options: O & CodecCheck<Units, O>
+  <Units extends UnitTable, M extends Marks, B extends CodecBase<Units, M>, const O extends CodecOptions<Units>>(
+    base: B & CodecBase<Units, M>,
+    options: O & CodecCheck<Units, O> & WriteCheck<B, O>
   ): Codec<Units, MarksOf<M, O>>
 } = dual(
   (args) => isVocabulary(args[0]),
-  (base: Codec, options: CodecOptions | Decoder): Codec =>
+  (base: CodecBase, options: CodecOptions | Decoder): Codec =>
     (isVocabulary(options)
       ? pairLexicons(lexiconOf(base), lexiconOf(options))
-      : buildCodec(lexiconOf(base), options as CodecOptions)) as unknown as Codec
+      : writing(buildCodec(lexiconOf(base), options as CodecOptions))) as unknown as Codec
 )
+
+// A codec writes as it states (D79): of a vocabulary, which writes nothing, its options state `write`. Options
+// typed only at runtime (a `write` that may be undefined) are checked when the codec is made
+type WriteCheck<B, O> = B extends Encoder<any, any> ? unknown
+  : "write" extends keyof O ? [O["write" & keyof O]] extends [undefined] ? WriteMissing : unknown
+  : WriteMissing
+type WriteMissing = Problem<
+  "a codec states how it writes: write \"fraction\" or a precision (quantity-spec D79)",
+  "write"
+>
 
 // An encoder and a decoder that compose: the same marks, known at compile time, and every dimension written is read
 type Pairable<D extends string, R extends string, ME extends Marks, MD extends Marks> =
@@ -886,7 +974,7 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
  * import { Quantity } from "@lescommitters/effect-quantity"
  *
  * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
- * const us = Quantity.encoder(Money, { group: ",", space: "", position: "before" })
+ * const us = Quantity.encoder(Money, { group: ",", space: "", position: "before", write: "fraction" })
  *
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("-1234.5"), Money.units["$"])
  * Quantity.encode(price, us) // => Result.succeed("-$1,234.5")
@@ -900,16 +988,17 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
 export const encoder: {
   <const O extends EncoderOptions<any>>(
     options: O & CodecCheck<UnitTable, O>
-  ): <Units extends UnitTable, M extends Marks>(
-    base: Codec<Units, M> & UnitsCheck<Units, O>
+  ): <Units extends UnitTable, M extends Marks, B extends CodecBase<Units, M>>(
+    base: B & CodecBase<Units, M> & UnitsCheck<Units, O> & WriteCheck<B, O>
   ) => Encoder<EncodedDimensions<Units>, MarksOf<M, O>>
-  <Units extends UnitTable, M extends Marks, const O extends EncoderOptions<Units>>(
-    base: Codec<Units, M>,
-    options: O & CodecCheck<Units, O>
+  <Units extends UnitTable, M extends Marks, B extends CodecBase<Units, M>, const O extends EncoderOptions<Units>>(
+    base: B & CodecBase<Units, M>,
+    options: O & CodecCheck<Units, O> & WriteCheck<B, O>
   ): Encoder<EncodedDimensions<Units>, MarksOf<M, O>>
 } = dual(
   (args) => isVocabulary(args[0]),
-  (base: Encoder, options: EncoderOptions): Encoder => buildCodec(lexiconOf(base), options) as unknown as Encoder
+  (base: CodecBase, options: EncoderOptions): Encoder =>
+    writing(buildCodec(lexiconOf(base), options)) as unknown as Encoder
 )
 
 /**
@@ -944,9 +1033,9 @@ export const encoder: {
 export const decoder: {
   <const O extends DecoderOptions>(
     options: O & CodecCheck<UnitTable, O>
-  ): <Units extends UnitTable, M extends Marks>(base: Codec<Units, M>) => Decoder<Units, MarksOf<M, O>>
+  ): <Units extends UnitTable, M extends Marks>(base: CodecBase<Units, M>) => Decoder<Units, MarksOf<M, O>>
   <Units extends UnitTable, M extends Marks, const O extends DecoderOptions>(
-    base: Codec<Units, M>,
+    base: CodecBase<Units, M>,
     options: O & CodecCheck<Units, O>
   ): Decoder<Units, MarksOf<M, O>>
 } = dual(
@@ -967,7 +1056,7 @@ export const decoder: {
  * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
  * const scale: number = JSON.parse("2.5")
  *
- * Result.isFailure(Quantity.makeCodec(Money, { precision: { scale, mode: "half-even" } })) // => true
+ * Result.isFailure(Quantity.makeCodec(Money, { write: { scale, mode: "half-even" } })) // => true
  * ```
  *
  * @see {@link codec} for options checked at compile time
@@ -976,10 +1065,16 @@ export const decoder: {
  * @since 0.1.0
  */
 export const makeCodec = <Units extends UnitTable, M extends Marks>(
-  base: Codec<Units, M>,
+  base: CodecBase<Units, M>,
   options: CodecOptions<Units>
 ): Result.Result<Codec<Units, Marks>, QuantityError> =>
-  attempt(() => buildCodec(lexiconOf(base), options as CodecOptions) as unknown as Codec<Units, Marks>)
+  attempt(() => writing(buildCodec(lexiconOf(base), options as CodecOptions)) as unknown as Codec<Units, Marks>)
+
+// A codec or an encoder writes as it states (D79): one made of a vocabulary without `write` is refused
+const writing = (lexicon: Lexicon): Lexicon =>
+  lexicon.notation.write === undefined
+    ? invalid(`Invalid Codec: a codec states how it writes: write "fraction" or a precision (quantity-spec D79)`)
+    : lexicon
 
 // What other internal modules use of this one. They import these aliases, never the declarations: V8 reads an
 // exported binding through a checked module cell on every use, even inside its own module, and on hot paths that
@@ -992,3 +1087,4 @@ export const plain$ = plain
 export const dimensionKey$ = dimensionKey
 export const decimalsIn$ = decimalsIn
 export const precisionFor$ = precisionFor
+export const writesFractions$ = writesFractions

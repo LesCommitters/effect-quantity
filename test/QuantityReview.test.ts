@@ -9,7 +9,9 @@ const written = (r: Result.Result<string, Quantity.QuantityError>) =>
 describe("Quantity review findings", () => {
   it("compound reading keeps the forms read without it", () => {
     const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-    const codec = Result.getOrThrow(Quantity.makeCodec(Money, { read: { compound: true, unitBefore: true } }))
+    const codec = Result.getOrThrow(
+      Quantity.makeCodec(Money, { write: "fraction", read: { compound: true, unitBefore: true } })
+    )
     for (const text of ["€ 12.50", "-€ 12.50", "1.5 × 10^3 €"]) {
       assertTrue(Result.isSuccess(Quantity.decode(text, codec)), text)
     }
@@ -17,7 +19,7 @@ describe("Quantity review findings", () => {
 
   it("a compiled writer writes the symbol chosen, as the interpreted one does", () => {
     const Money = Quantity.vocabulary({ USD: { "$": 0, "US$": 0 } })
-    const make = () => Result.getOrThrow(Quantity.makeCodec(Money, { unit: { USD: "US$" } }))
+    const make = () => Result.getOrThrow(Quantity.makeCodec(Money, { write: "fraction", unit: { USD: "US$" } }))
     const interpreted = make()
     const compiled = make()
     QuantityCompiler.compile(compiled)
@@ -27,7 +29,7 @@ describe("Quantity review findings", () => {
 
   it("a compiled writer keeps the integer digits with a negative minimum precision", () => {
     const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-    const options = { group: ",", precision: { scale: 2, mode: "half-even", minimum: -2 } } as const
+    const options = { group: ",", write: { scale: 2, mode: "half-even", minimum: -2 } } as const
     const interpreted = Quantity.makeCodec(Money, options)
     const compiled = Quantity.makeCodec(Money, options)
     if (Result.isFailure(interpreted) || Result.isFailure(compiled)) return // refused: nothing to compile
@@ -41,22 +43,23 @@ describe("Quantity review findings", () => {
     const Narrow = Quantity.vocabulary({ EUR: { "€": 0 } })
     const q = Quantity.make(BigDecimal.fromBigInt(5n), Wide.units["€"])
     // preferring a symbol the decoder lacks
-    const prefers = Quantity.codec(Wide, { unit: { EUR: "k€" } })
+    const prefers = Quantity.codec(Wide, { write: "fraction", unit: { EUR: "k€" } })
     const pair = Quantity.codec(prefers, Narrow)
     const text = Quantity.encode(q, pair)
     assertTrue(Result.isFailure(text) || Result.isSuccess(Quantity.decode(text.success, pair)))
     // writing a symbol the decoder lacks
     const bare = Quantity.vocabulary({ EUR: {} })
-    const pair2 = Quantity.codec(Narrow, bare)
+    const narrow = Quantity.codec(Narrow, { write: "fraction" })
+    const pair2 = Quantity.codec(narrow, bare)
     const text2 = Quantity.encode(q, pair2)
     assertTrue(Result.isFailure(text2) || Result.isSuccess(Quantity.decode(text2.success, pair2)), written(text2))
   })
 
   it("merges codecs whose precisions differ only in key order", () => {
     const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-    const a = Result.getOrThrow(Quantity.makeCodec(Money, { precision: { scale: 2, mode: "half-even" } }))
+    const a = Result.getOrThrow(Quantity.makeCodec(Money, { write: { scale: 2, mode: "half-even" } }))
     const b = Result.getOrThrow(
-      Quantity.makeCodec(Quantity.vocabulary({ m: {} }), { precision: { mode: "half-even", scale: 2 } })
+      Quantity.makeCodec(Quantity.vocabulary({ m: {} }), { write: { mode: "half-even", scale: 2 } })
     )
     assertTrue(Result.isSuccess(Quantity.merge(a, b)))
   })

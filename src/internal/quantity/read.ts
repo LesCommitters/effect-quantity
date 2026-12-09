@@ -8,7 +8,8 @@ import {
   type Notation,
   precisionFor$ as precisionFor,
   type Reading,
-  spaceSeparators$ as spaceSeparators
+  spaceSeparators$ as spaceSeparators,
+  writesFractions$ as writesFractions
 } from "./codec.ts"
 import {
   absDigits$ as absDigits,
@@ -115,7 +116,10 @@ const withinPrecision = (lexicon: Lexicon, self: QuantityImpl): Quantity => {
   if (given === undefined || signDigits(self.digits) === 0) return self
   const precision = decimalsIn(given, self, self.unit as UnitImpl)
   if (strip(self.digits, self.exponent) >= -precision.scale) return self
-  if (excess === "reject") return invalid(`more than ${precision.scale} decimals`, "excessDecimals")
+  // "unnecessary" asks for no rounding: excess decimals are refused, as "reject" refuses them (D79)
+  if (excess === "reject" || precision.mode === "unnecessary") {
+    return invalid(`more than ${precision.scale} decimals`, "excessDecimals")
+  }
   const digits = divideShifted(self.digits, self.exponent + precision.scale, 1, precision.mode)
   return unchecked(self.unit, digits, -precision.scale)
 }
@@ -368,7 +372,7 @@ const readSingle = (lexicon: Lexicon, input: string): Quantity => {
     read.unitBefore || read.parentheses || notation.position === "before" || notation.negative === "parentheses"
       ? rearranged(notation, input)
       : input
-  if (read.fractions || notation.fractions) {
+  if (read.fractions || writesFractions(notation)) {
     const fraction = readFraction(lexicon, input) ?? (text === input ? undefined : readFraction(lexicon, text))
     if (fraction !== undefined) return fraction
   }
@@ -664,7 +668,7 @@ const readingReason = (lexicon: Lexicon, input: string, reason: QuantityError["r
   const own = (flag: string) =>
     (read as Record<string, unknown>)[flag] === true ||
     (flag === "parentheses" && notation.negative === "parentheses") ||
-    (flag === "unitBefore" && notation.position === "before") || (flag === "fractions" && notation.fractions)
+    (flag === "unitBefore" && notation.position === "before") || (flag === "fractions" && writesFractions(notation))
   const missing = readingFlags.filter((flag) => !own(flag))
   const all = readsWith(lexicon, input, missing)
   if (all !== true) {

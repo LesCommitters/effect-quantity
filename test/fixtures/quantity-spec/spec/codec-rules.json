@@ -1,5 +1,5 @@
 {
-  "about": "The specification's own codecs, beside those vendored from units-golden (spec/codecs.json, never edited here): one invalid codec per rule a codec's options obey (D64, `codecProblem`), and valid ones on the rarer members of the options' domains, which the round trips run. A codec's `valid` is checked against the oracle's decision; a name is in one file only.",
+  "about": "The specification's own codecs, beside those vendored from units-golden (spec/codecs.json, never edited here): one invalid codec per rule a codec's options obey (D64, `codecProblem`), a codec's writing stated by its `write` (D79), and valid ones on the rarer members of the options' domains, which the round trips run. A codec's `valid` is checked against the oracle's decision; a name is in one file only.",
   "thinGroup": {
     "features": [
       "marks"
@@ -17,7 +17,10 @@
       "preferred"
     ],
     "options": {
-      "precision": {
+      "unit": {
+        "m": "km"
+      },
+      "write": {
         "m": {
           "scale": 3,
           "mode": "half-even",
@@ -26,10 +29,8 @@
         "1": {
           "scale": 2,
           "mode": "half-even"
-        }
-      },
-      "unit": {
-        "m": "km"
+        },
+        "*": "fraction"
       }
     }
   },
@@ -97,15 +98,6 @@
     },
     "valid": false
   },
-  "badFractions": {
-    "features": [
-      "fractions"
-    ],
-    "options": {
-      "fractions": "yes"
-    },
-    "valid": false
-  },
   "badReadName": {
     "features": [
       "lenient"
@@ -164,7 +156,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "scale": 1.5,
         "mode": "half-even"
       }
@@ -176,7 +168,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "scale": 2,
         "mode": "bankers"
       }
@@ -188,7 +180,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "scale": 2,
         "mode": "half-even",
         "minimum": 3
@@ -201,11 +193,12 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "s·m": {
           "scale": 2,
           "mode": "half-even"
-        }
+        },
+        "*": "fraction"
       }
     },
     "valid": false
@@ -260,8 +253,9 @@
       "precision"
     ],
     "options": {
-      "precision": {
-        "m": "high"
+      "write": {
+        "m": "high",
+        "*": "fraction"
       }
     },
     "valid": false
@@ -285,7 +279,8 @@
     "options": {
       "read": {
         "unitless": false
-      }
+      },
+      "write": "fraction"
     }
   },
   "explicitPlain": {
@@ -304,7 +299,7 @@
       "lenient"
     ],
     "options": {
-      "precision": {
+      "write": {
         "scale": 2,
         "mode": "half-even",
         "minimum": 1
@@ -325,7 +320,7 @@
       "lenient"
     ],
     "options": {
-      "precision": {
+      "write": {
         "scale": -1,
         "mode": "half-even"
       }
@@ -338,7 +333,7 @@
     "options": {
       "decimal": ".",
       "group": ",",
-      "precision": {
+      "write": {
         "scale": -1,
         "mode": "half-even"
       }
@@ -350,7 +345,8 @@
     ],
     "options": {
       "position": "before",
-      "space": ""
+      "space": "",
+      "write": "fraction"
     }
   },
   "beforeStrict": {
@@ -371,7 +367,8 @@
       "group": ",",
       "read": {
         "maximumLength": 12
-      }
+      },
+      "write": "fraction"
     }
   },
   "inStrict": {
@@ -388,12 +385,12 @@
       "lenient"
     ],
     "options": {
-      "precision": {
-        "scale": 2,
-        "mode": "half-even"
-      },
       "read": {
         "excessDecimals": "round"
+      },
+      "write": {
+        "scale": 2,
+        "mode": "half-even"
       }
     }
   },
@@ -402,12 +399,12 @@
       "lenient"
     ],
     "options": {
-      "precision": {
-        "scale": 2,
-        "mode": "half-even"
-      },
       "read": {
         "excessDecimals": "keep"
+      },
+      "write": {
+        "scale": 2,
+        "mode": "half-even"
       }
     }
   },
@@ -418,7 +415,8 @@
     "options": {
       "unit": {
         "1": "%"
-      }
+      },
+      "write": "fraction"
     }
   },
   "lowExponent": {
@@ -428,7 +426,8 @@
     "options": {
       "read": {
         "maximumExponent": 20
-      }
+      },
+      "write": "fraction"
     }
   },
   "ladder": {
@@ -443,7 +442,8 @@
           "m",
           "km"
         ]
-      }
+      },
+      "write": "fraction"
     }
   },
   "ladderRounded": {
@@ -460,7 +460,7 @@
           "km"
         ]
       },
-      "precision": {
+      "write": {
         "scale": 1,
         "mode": "half-even"
       }
@@ -479,7 +479,8 @@
           "yd",
           "mi"
         ]
-      }
+      },
+      "write": "fraction"
     }
   },
   "ladderImperialFractions": {
@@ -497,7 +498,7 @@
           "mi"
         ]
       },
-      "fractions": true
+      "write": "fraction"
     }
   },
   "ladderTimes": {
@@ -517,7 +518,8 @@
           "m",
           "km"
         ]
-      }
+      },
+      "write": "fraction"
     }
   },
   "ladderEmpty": {
@@ -616,7 +618,8 @@
     "options": {
       "read": {
         "maximumExponent": 20000
-      }
+      },
+      "write": "fraction"
     }
   },
   "ladderLitres": {
@@ -629,7 +632,8 @@
         "m^3": [
           "l"
         ]
-      }
+      },
+      "write": "fraction"
     }
   },
   "compactTenths": {
@@ -639,7 +643,7 @@
     ],
     "options": {
       "unit": "compact",
-      "precision": {
+      "write": {
         "scale": 1,
         "mode": "half-even"
       }
@@ -653,7 +657,8 @@
     "options": {
       "unit": {
         "m": "km"
-      }
+      },
+      "write": "fraction"
     }
   },
   "metresOnly": {
@@ -661,7 +666,9 @@
       "lenient",
       "vocabularies"
     ],
-    "options": {},
+    "options": {
+      "write": "fraction"
+    },
     "vocabulary": [
       [
         "m",
@@ -787,7 +794,8 @@
         "m": [
           "km"
         ]
-      }
+      },
+      "write": "fraction"
     }
   },
   "pairLadderLacks": {
@@ -818,7 +826,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 3,
         "mode": "half-even"
       }
@@ -830,7 +838,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 1,
         "mode": "from-zero"
       }
@@ -844,7 +852,7 @@
     ],
     "options": {
       "unit": "compact",
-      "precision": {
+      "write": {
         "significant": 3,
         "mode": "half-even"
       }
@@ -864,7 +872,7 @@
           "km"
         ]
       },
-      "precision": {
+      "write": {
         "significant": 3,
         "mode": "half-even"
       }
@@ -876,7 +884,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "m": {
           "significant": 2,
           "mode": "half-even"
@@ -884,7 +892,8 @@
         "1": {
           "scale": 2,
           "mode": "half-even"
-        }
+        },
+        "*": "fraction"
       }
     }
   },
@@ -893,7 +902,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 0,
         "mode": "half-even"
       }
@@ -910,7 +919,7 @@
       "unit": {
         "s": "h"
       },
-      "precision": {
+      "write": {
         "significant": 3,
         "mode": "half-even"
       }
@@ -921,7 +930,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 3,
         "mode": "up"
       }
@@ -936,7 +945,8 @@
     "options": {
       "unit": {
         "m": "mm·h/s"
-      }
+      },
+      "write": "fraction"
     }
   },
   "compactBig": {
@@ -946,7 +956,8 @@
       "unit-choice"
     ],
     "options": {
-      "unit": "compact"
+      "unit": "compact",
+      "write": "fraction"
     },
     "vocabulary": [
       [
@@ -971,7 +982,8 @@
       "unit": "compact",
       "read": {
         "maximumExponent": 1000
-      }
+      },
+      "write": "fraction"
     },
     "vocabulary": [
       [
@@ -990,7 +1002,7 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 3,
         "scale": 2,
         "mode": "half-even"
@@ -1003,10 +1015,91 @@
       "precision"
     ],
     "options": {
-      "precision": {
+      "write": {
         "significant": 2.5,
         "mode": "half-even"
       }
+    },
+    "valid": false
+  },
+  "badWrite": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": "decimal"
+    },
+    "valid": false
+  },
+  "writeNoFallback": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": {
+        "m": {
+          "scale": 2,
+          "mode": "half-even"
+        }
+      }
+    },
+    "valid": false
+  },
+  "writeFallbackOnly": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": {
+        "*": "fraction"
+      }
+    }
+  },
+  "centsExactly": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": {
+        "scale": 2,
+        "mode": "unnecessary"
+      }
+    }
+  },
+  "centsExactlyRounding": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": {
+        "scale": 2,
+        "mode": "unnecessary"
+      },
+      "read": {
+        "excessDecimals": "round"
+      }
+    }
+  },
+  "precisionWithdrawn": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": "fraction",
+      "precision": {
+        "scale": 2,
+        "mode": "half-even"
+      }
+    },
+    "valid": false
+  },
+  "unknownOption": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "write": "fraction",
+      "colour": "red"
     },
     "valid": false
   }

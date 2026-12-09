@@ -27,10 +27,12 @@
  * that differ by a power of ten always succeeds; other factors can leave an
  * amount with no finite decimal (1 minute is 1/60 hour), so `convert` returns
  * `"non-terminating"` there, and `convertRounded`, `round`, or a codec's
- * `precision` round explicitly. A quotient or a negative power is always exact:
+ * precision round explicitly, the mode `"unnecessary"` refusing what would
+ * round (`"inexact"`). A quotient or a negative power is always exact:
  * what has no finite decimal stays in its unit's factor (`1 km ÷ 3 min` is
  * `1 km/min×1/3`, exactly `20 km/h`). Operations not defined for every input return
- * their value or the reason they have none (`Outcome`), allocating nothing. Writers fail rather than round when no precision is given.
+ * their value or the reason they have none (`Outcome`), allocating nothing. A codec states how it writes an amount
+ * with no finite decimal: exactly, as a fraction (`1/60 h`), or rounded by a precision it names.
  *
  * Adding or subtracting quantities in two units of one dimension gives a
  * result in the first operand's unit when every amount of the second
@@ -81,7 +83,8 @@ export {
   type ReadOptions,
   type SignificantDigits,
   type UnitChoice,
-  type UnitText
+  type UnitText,
+  type Write
 } from "./internal/quantity/codec.ts"
 export { type CompiledWriter, compilerAccess } from "./internal/quantity/compiler.ts"
 export {
@@ -111,6 +114,7 @@ export {
   formatUnit,
   hasDimension,
   hash,
+  type InexactBy,
   invertUnit,
   isDefined,
   isGreaterThan,
@@ -153,6 +157,7 @@ export {
   remainder,
   round,
   type Rounding,
+  type RoundingMode,
   type Scalar,
   type Scale,
   sign,
@@ -178,6 +183,7 @@ export {
 export { decode, decodeUnsafe, parseUnit, parseUnitUnsafe } from "./internal/quantity/read.ts"
 export {
   type Codec,
+  type CodecBase,
   type Decoded,
   type Decoder,
   type DimensionsOf,
@@ -186,6 +192,7 @@ export {
   makeVocabulary,
   type Marks,
   merge,
+  type Merged,
   type PlainMarks,
   type UnitTable,
   type Vocabulary,

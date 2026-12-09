@@ -18,15 +18,16 @@ const Money = Quantity.vocabulary({
 })
 const { "€": eur, "$": usd, "¥": jpy } = Money.units
 
-// Each market writes as it writes; precision is per currency, as minor units are
+// Each market writes as it writes; precision is per currency, as minor units are, other dimensions exactly
 const minorUnits = {
   EUR: { scale: 2, mode: "half-even" },
   USD: { scale: 2, mode: "half-even" },
-  JPY: { scale: 0, mode: "half-even" }
+  JPY: { scale: 0, mode: "half-even" },
+  "*": "fraction"
 } as const
-const france = Quantity.codec(Money, { ...Quantity.notations.fr, precision: minorUnits })
-const us = Quantity.codec(Money, { group: ",", space: "", position: "before", precision: minorUnits })
-const japan = Quantity.codec(Money, { group: ",", space: "", position: "before", precision: minorUnits })
+const france = Quantity.codec(Money, { ...Quantity.notations.fr, write: minorUnits })
+const us = Quantity.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
+const japan = Quantity.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
 // What people type, read strictly: no exponents, no stray signs
 const typed = Quantity.decoder(Money, { ...Quantity.notations.fr, read: Quantity.readings.strict })
 

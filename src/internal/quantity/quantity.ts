@@ -28,6 +28,7 @@ import {
 } from "./codec.ts"
 import { isDigitCode$ as isDigitCode, maximumUnitExponent$ as maximumUnitExponent, parseUnit } from "./read.ts"
 import {
+  type Decoder,
   dimensionlessKey$ as dimensionlessKey,
   type Encoder,
   type Lexicon$ as Lexicon,
@@ -93,10 +94,48 @@ type Factor<N> = IntegerLiteral<N, "use timesNumber", "use timesBigDecimal">
  * @category models
  * @since 0.1.0
  */
-export interface Rounding {
+export interface Rounding<M extends RoundingMode = RoundingMode> {
   readonly scale: number
-  readonly mode: BigDecimal.RoundingMode
+  readonly mode: M
 }
+
+/**
+ * How a rounding chooses between the two multiples around a value: one of
+ * `BigDecimal`'s modes, or `"unnecessary"`, which rounds nothing: the value
+ * when it is already a multiple, else `"inexact"` (quantity-spec D79). The
+ * operation's outcome names `"inexact"` only when its mode may be
+ * `"unnecessary"`.
+ *
+ * **Example** (Cents, exactly or not at all)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ *
+ * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
+ * const exactly = (amount: string) =>
+ *   Quantity.round(Quantity.make(BigDecimal.fromStringUnsafe(amount), EUR), { quantum: cent, mode: "unnecessary" })
+ *
+ * Quantity.format(exactly("2.30") as Quantity.Quantity) // => "2.3 EUR"
+ * exactly("2.345") // => "inexact"
+ * ```
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.3.0
+ */
+export type RoundingMode = BigDecimal.RoundingMode | "unnecessary"
+
+/**
+ * The reason a rounding by the mode `M` adds to its outcome: `"inexact"`
+ * when `M` may be `"unnecessary"`, none otherwise.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.3.0
+ */
+export type InexactBy<M> = "unnecessary" extends M ? "inexact" : never
 
 /**
  * Why an operation has no result, named by its meaning.
@@ -110,6 +149,7 @@ export interface Rounding {
  * - `"out-of-domain"`: an argument outside the operation's domain (a
  *   quantum or unit factor that is not positive, negative ratios, bounds out
  *   of order).
+ * - `"inexact"`: a rounding by `"unnecessary"` that would change the value.
  * - `"out-of-range"`: the result exceeds what a quantity holds (a scale past
  *   the safe integers).
  *
@@ -117,7 +157,7 @@ export interface Rounding {
  * @category models
  * @since 0.1.0
  */
-export type Undefined = "division-by-zero" | "non-terminating" | "out-of-domain" | "out-of-range"
+export type Undefined = "division-by-zero" | "non-terminating" | "out-of-domain" | "inexact" | "out-of-range"
 
 /**
  * The result of an operation that is not defined for every input: the value,
@@ -201,7 +241,7 @@ interface Results<A extends Exponents> {
 // Options of an operation, by name; `C` is the compile-time check put on their quantities
 interface Options<B extends Exponents, C = unknown> {
   readonly range: { readonly minimum: Quantity<B> & C; readonly maximum: Quantity<B> & C }
-  readonly round: { readonly quantum: Quantity<B> & C; readonly mode: BigDecimal.RoundingMode }
+  readonly round: { readonly quantum: Quantity<B> & C; readonly mode: RoundingMode }
   readonly allocate: { readonly ratios: ReadonlyArray<number | bigint>; readonly quantum: Quantity<B> & C }
   readonly split: { readonly parts: number; readonly quantum: Quantity<B> & C }
   readonly partition: { readonly breakpoints: ReadonlyArray<Quantity<B> & C> }
@@ -209,7 +249,7 @@ interface Options<B extends Exponents, C = unknown> {
     readonly part: Scalar
     readonly whole: Scalar
     readonly quantum: Quantity<B> & C
-    readonly mode: BigDecimal.RoundingMode
+    readonly mode: RoundingMode
   }
 }
 
@@ -260,6 +300,22 @@ type WithConvention<R extends keyof Results<Exponents>> = {
     that: Quantity<B>,
     options?: DivisionOptions
   ): Results<A>[R]
+}
+
+// A dual operation rounding by the mode of its options: `"inexact"` among its reasons when that mode may be
+// `"unnecessary"`
+type WithMode<O extends "round" | "prorate", R extends keyof Results<Exponents>> = {
+  <B extends Exponents, M extends RoundingMode>(
+    options: Options<B>[O] & { readonly mode: M }
+  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R] | InexactBy<M>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
+    self: Quantity<A>,
+    options: Options<B, SameAs<A, B>>[O] & { readonly mode: M }
+  ): Results<A>[R] | InexactBy<M>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
+    self: Quantity<A> & SameAs<B, A>,
+    options: Options<B>[O] & { readonly mode: M }
+  ): Results<A>[R] | InexactBy<M>
 }
 
 // A dual operation on a quantity and options holding quantities of its dimension
@@ -443,8 +499,8 @@ export type ReadingReason =
 
 /**
  * Why a quantity is not written by a codec (quantity-spec TW20, TW25):
- * `"non-terminating"` when its amount has no finite decimal in the unit
- * written and the codec neither rounds nor writes fractions; `"out-of-range"`
+ * `"inexact"` when its precision's mode is `"unnecessary"` and the amount is
+ * not one of its decimals in the unit written; `"out-of-range"`
  * when the text would be longer than the codec reads, or holds an exponent
  * past what it reads; `"unreadable"` when the only text it could write is
  * one its reader would not read back to the value: a unit ending in a digit
@@ -454,7 +510,7 @@ export type ReadingReason =
  * @category models
  * @since 0.1.0
  */
-export type WritingReason = "non-terminating" | "out-of-range" | "unreadable"
+export type WritingReason = "inexact" | "out-of-range" | "unreadable"
 
 /**
  * Checks whether a value is a `QuantityError`.
@@ -1108,15 +1164,22 @@ const isOdd = (d: Digits): boolean => typeof d === "number" ? d % 2 !== 0 : d % 
 
 // Whether a truncated quotient moves one step away from zero under `mode`, given the
 // direction of the exact quotient and how its remainder compares with one half
-const isRoundingMode = (mode: unknown): mode is BigDecimal.RoundingMode => roundingModes.includes(mode as any)
+const isRoundingMode = (mode: unknown): mode is RoundingMode => roundingModes.includes(mode as any)
 
 // Refuses an unknown mode, even where the result happens to be exact
-const checkMode = (mode: BigDecimal.RoundingMode): void => {
+const checkMode = (mode: RoundingMode): void => {
   if (!isRoundingMode(mode)) invalid(`invalid rounding mode ${JSON.stringify(mode)}`)
 }
 
-const roundsAway = (mode: BigDecimal.RoundingMode, direction: -1 | 1, half: -1 | 0 | 1, q: Digits): boolean => {
+// Set when `"unnecessary"` meets a value that is not a multiple: a rounding operation clears it, rounds, and is
+// `"inexact"` when it is set. Reached only with a nonzero remainder, so other modes never touch it
+let inexact = false
+
+const roundsAway = (mode: RoundingMode, direction: -1 | 1, half: -1 | 0 | 1, q: Digits): boolean => {
   switch (mode) {
+    case "unnecessary":
+      inexact = true
+      return false
     case "to-zero":
       return false
     case "from-zero":
@@ -1144,7 +1207,7 @@ const roundsAway = (mode: BigDecimal.RoundingMode, direction: -1 | 1, half: -1 |
 }
 
 // The integer quotient `x / y` rounded by `mode`; `y` is not zero
-const divideDigits = (x: Digits, y: Digits, mode: BigDecimal.RoundingMode): Digits => {
+const divideDigits = (x: Digits, y: Digits, mode: RoundingMode): Digits => {
   let q: Digits
   let r: Digits
   let half: -1 | 0 | 1
@@ -1172,7 +1235,7 @@ const divideDigits = (x: Digits, y: Digits, mode: BigDecimal.RoundingMode): Digi
 }
 
 // Divides `x × 10^k` by `y`, rounded by `mode`; `y` is not zero
-const divideShifted = (x: Digits, k: number, y: Digits, mode: BigDecimal.RoundingMode): Digits =>
+const divideShifted = (x: Digits, k: number, y: Digits, mode: RoundingMode): Digits =>
   // Zero divided is zero, at any distance: no power of ten is built for the divisor
   signDigits(x) === 0 ? 0 : k >= 0 ? divideDigits(shift(x, k), y, mode) : divideDigits(x, shift(y, -k), mode)
 
@@ -1862,24 +1925,32 @@ export const convert: {
  * @since 0.1.0
  */
 export const convertRounded: {
-  <B extends Exponents>(
+  <B extends Exponents, M extends RoundingMode>(
     unit: Unit<B>,
-    rounding: Rounding
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<Quantity<A>, "out-of-domain" | "out-of-range">
-  <A extends Exponents, B extends Exponents>(
+    rounding: Rounding<M>
+  ): <A extends Exponents>(
+    self: Quantity<A> & SameAs<B, A>
+  ) => Outcome<Quantity<A>, "out-of-domain" | "out-of-range" | InexactBy<M>>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A> & SameAs<B, A>,
     unit: Unit<B>,
-    rounding: Rounding
-  ): Outcome<Quantity<A>, "out-of-domain" | "out-of-range">
+    rounding: Rounding<M>
+  ): Outcome<Quantity<A>, "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
-  (self: QuantityImpl, unit: Unit, rounding: Rounding): Outcome<Quantity, "out-of-domain" | "out-of-range"> => {
+  (
+    self: QuantityImpl,
+    unit: Unit,
+    rounding: Rounding
+  ): Outcome<Quantity, "out-of-domain" | "out-of-range" | "inexact"> => {
     assertSameDimension(self.unit, unit)
     checkMode(rounding.mode)
     // A scale is a count of decimals, within the digits an exact alignment holds: refused as divideRounded refuses it
     if (!Number.isInteger(rounding.scale)) return "out-of-domain"
     if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) return "out-of-range"
-    return unchecked(unit, roundedIn(self, unit as UnitImpl, rounding.scale, rounding.mode), -rounding.scale || 0)
+    inexact = false
+    const digits = roundedIn(self, unit as UnitImpl, rounding.scale, rounding.mode)
+    return inexact ? "inexact" : unchecked(unit, digits, -rounding.scale || 0)
   }
 )
 
@@ -1896,7 +1967,7 @@ const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
 }
 
 // The digits of `self` in `unit`, rounded to `scale` decimals
-const roundedIn = (self: QuantityImpl, unit: UnitImpl, scale: number, mode: BigDecimal.RoundingMode): Digits => {
+const roundedIn = (self: QuantityImpl, unit: UnitImpl, scale: number, mode: RoundingMode): Digits => {
   const from = self.unit as UnitImpl
   const k = self.exponent + from.scale - unit.scale + scale
   if (from.decimal && unit.decimal) return divideShifted(self.digits, k, 1, mode)
@@ -2217,24 +2288,24 @@ export const pow: {
  * @since 0.1.0
  */
 export const divideRounded: {
-  <B extends Exponents>(
+  <B extends Exponents, M extends RoundingMode>(
     that: Quantity<B>,
-    rounding: Rounding & { readonly unit?: Unit | undefined }
+    rounding: Rounding<M> & { readonly unit?: Unit | undefined }
   ): <A extends Exponents>(
     self: Quantity<A>
-  ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range">
-  <A extends Exponents, B extends Exponents>(
+  ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A>,
     that: Quantity<B>,
-    rounding: Rounding & { readonly unit?: Unit<Dimension.Divide<A, B>> | undefined }
-  ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range">
+    rounding: Rounding<M> & { readonly unit?: Unit<Dimension.Divide<A, B>> | undefined }
+  ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
     rounding: Rounding & { readonly unit?: Unit | undefined }
-  ): Outcome<Quantity, "division-by-zero" | "out-of-domain" | "out-of-range"> => {
+  ): Outcome<Quantity, "division-by-zero" | "out-of-domain" | "out-of-range" | "inexact"> => {
     const scale = rounding.scale
     const quotient = divideUnit(self.unit, that.unit)
     // With no unit asked, decimals of the base unit of the quotient's dimension: a rounding of the values alone, not
@@ -2246,9 +2317,10 @@ export const divideRounded: {
     if (!Number.isInteger(scale)) return "out-of-domain"
     if (signDigits(that.digits) === 0) return "division-by-zero"
     if (!Number.isSafeInteger(scale)) return "out-of-range"
+    inexact = false
     if (unit === undefined || unit === quotient) {
       const digits = divideShifted(self.digits, self.exponent - that.exponent + scale, that.digits, rounding.mode)
-      return unchecked(quotient, digits, -scale || 0)
+      return inexact ? "inexact" : unchecked(quotient, digits, -scale || 0)
     }
     // The exact quotient in the unit asked, rounded once: its factor over the quotient's moves into the digits
     const from = quotient as UnitImpl
@@ -2260,7 +2332,7 @@ export const divideRounded: {
       multiplyDigits(that.digits, demote(from.denominator * to.numerator)),
       rounding.mode
     )
-    return unchecked(unit, digits, -scale || 0)
+    return inexact ? "inexact" : unchecked(unit, digits, -scale || 0)
   }
 )
 
@@ -2533,36 +2605,38 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
  * @since 0.1.0
  */
 export const ratioRounded: {
-  <B extends Exponents>(
+  <B extends Exponents, M extends RoundingMode>(
     that: Quantity<B>,
-    rounding: Rounding
+    rounding: Rounding<M>
   ): <A extends Exponents>(
     self: Quantity<A> & SameAs<B, A>
-  ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
-  <A extends Exponents, B extends Exponents>(
+  ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A>,
     that: Quantity<B> & SameAs<A, B>,
-    rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
-  <A extends Exponents, B extends Exponents>(
+    rounding: Rounding<M>
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A> & SameAs<B, A>,
     that: Quantity<B>,
-    rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">
+    rounding: Rounding<M>
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
     rounding: Rounding
-  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range"> => {
+  ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | "inexact"> => {
     const scale = rounding.scale
     const gap = unalignedIn(self, that)
     checkMode(rounding.mode)
     if (!Number.isInteger(scale)) return "out-of-domain"
     if (signDigits(unalignedY) === 0) return "division-by-zero"
     if (!Number.isSafeInteger(scale)) return "out-of-range"
-    return BigDecimal.make(toBigInt(divideShifted(unalignedX, gap + scale, unalignedY, rounding.mode)), scale)
+    inexact = false
+    const digits = divideShifted(unalignedX, gap + scale, unalignedY, rounding.mode)
+    return inexact ? "inexact" : BigDecimal.make(toBigInt(digits), scale)
   }
 )
 
@@ -2782,14 +2856,16 @@ export const remainder: WithConvention<"remainder"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const round: WithOptions<"round", "rounded"> = dual(
+export const round: WithMode<"round", "rounded"> = dual(
   2,
-  (self: QuantityImpl, options: { readonly quantum: Quantity; readonly mode: BigDecimal.RoundingMode }) => {
+  (self: QuantityImpl, options: { readonly quantum: Quantity; readonly mode: RoundingMode }) => {
     const e = alignQuantum(self, options.quantum as QuantityImpl)
     if (e === undefined) return "out-of-domain"
     const quantum = alignedY
     checkMode(options.mode)
-    return unchecked(alignedUnit, multiplyDigits(divideDigits(alignedX, quantum, options.mode), quantum), e)
+    inexact = false
+    const digits = divideDigits(alignedX, quantum, options.mode)
+    return inexact ? "inexact" : unchecked(alignedUnit, multiplyDigits(digits, quantum), e)
   }
 )
 
@@ -3144,7 +3220,7 @@ export const partition: WithOptions<"partition", "partitioned"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const prorate: WithOptions<"prorate", "prorated"> = dual(
+export const prorate: WithMode<"prorate", "prorated"> = dual(
   2,
   (
     self: QuantityImpl,
@@ -3152,9 +3228,9 @@ export const prorate: WithOptions<"prorate", "prorated"> = dual(
       readonly part: Scalar
       readonly whole: Scalar
       readonly quantum: Quantity
-      readonly mode: BigDecimal.RoundingMode
+      readonly mode: RoundingMode
     }
-  ): Outcome<Quantity, "division-by-zero" | "out-of-domain"> => {
+  ): Outcome<Quantity, "division-by-zero" | "out-of-domain" | "inexact"> => {
     // The reasons in their order: a mismatch of dimensions, a parameter outside the domain, a zero whole
     const e = alignQuantum(self, options.quantum as QuantityImpl)
     const x = alignedX
@@ -3167,8 +3243,9 @@ export const prorate: WithOptions<"prorate", "prorated"> = dual(
     if (e === undefined || pe === undefined || we === undefined) return "out-of-domain"
     if (signDigits(wd) === 0) return "division-by-zero"
     checkMode(options.mode)
+    inexact = false
     const k = divideShifted(multiplyDigits(x, pd), pe - we, multiplyDigits(step, wd), options.mode)
-    return unchecked(unit, multiplyDigits(k, step), e)
+    return inexact ? "inexact" : unchecked(unit, multiplyDigits(k, step), e)
   }
 )
 
@@ -3849,7 +3926,7 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  *
  * Quantity.UnitEquivalence(Quantity.toCompact(amount, vocabulary).unit, vocabulary.units["k€"]) // => true
  * // a codec writes the value alone: `compact` writes it so
- * Quantity.encode(amount, Quantity.codec(vocabulary, { unit: "compact" })) // => Result.succeed("1.5 k€")
+ * Quantity.encode(amount, Quantity.codec(vocabulary, { unit: "compact", write: "fraction" })) // => Result.succeed("1.5 k€")
  * ```
  *
  * @stability unstable
@@ -3857,9 +3934,9 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  * @since 0.1.0
  */
 export const toCompact: {
-  (encoder: Encoder): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
-  <D extends Exponents>(self: Quantity<D>, encoder: Encoder): Quantity<D>
-} = dual(2, (self: QuantityImpl, vocabulary: Encoder): Quantity => {
+  (vocabulary: Encoder | Decoder): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
+  <D extends Exponents>(self: Quantity<D>, vocabulary: Encoder | Decoder): Quantity<D>
+} = dual(2, (self: QuantityImpl, vocabulary: Encoder | Decoder): Quantity => {
   const unit = compactUnit(lexiconOf(vocabulary), self)
   return unit === undefined ? normalize(self) : inUnit(self, unit)
 })
@@ -4484,6 +4561,13 @@ const choicesOf = (lexicon: Lexicon, dimension: Dimension.Dimension): Choices =>
 // A writer assembled once per codec from the pieces its options need
 const makeWriter = (lexicon: Lexicon): Writer => {
   const notation = lexicon.notation
+  // A vocabulary or a decoder writes nothing: how an amount with no finite decimal is written is the codec's to
+  // state (quantity-spec D79); types refuse one, this is for a value typed away
+  if (notation.write === undefined) {
+    invalid(
+      `a vocabulary writes nothing: make a codec stating its write, "fraction" or a precision (quantity-spec D79)`
+    )
+  }
   const digitsOf = notation.group === ""
     ? plainAmount(notation.decimal)
     : (digits: Digits, exponent: number) => writeAmount(digits, exponent, notation)
@@ -4549,22 +4633,24 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     const from = self.unit as UnitImpl
     const decimals = precision === undefined ? undefined : decimalsIn(precision, self, target)
     let amount: string
+    inexact = false
     if (from.decimal && target.decimal) amount = amountOf(self.digits, exponentIn(self, target), decimals)
     else {
       const e = convertDigits(self.digits, self.exponent, from, target)
       if (e !== undefined) amount = amountOf(convertedDigits, e, decimals)
       else if (decimals !== undefined) {
         amount = amountOf(roundedIn(self, target, decimals.scale, decimals.mode), -decimals.scale, decimals)
-      } else if (notation.fractions) {
-        amount = fractionOf(self, target)
       } else {
-        return new QuantityError({
-          message: `${format(self)} has no finite decimal in ${
-            formatUnit(target)
-          }: give a precision to round it, or write fractions`,
-          reason: "non-terminating"
-        })
+        // No precision for the dimension: its write is "fraction" (D79), every codec stating one
+        amount = fractionOf(self, target)
       }
+    }
+    // A precision by "unnecessary" writes a value only as it is (D79)
+    if (inexact) {
+      return new QuantityError({
+        message: `${format(self)} is not a multiple of ${decimals!.scale} decimals in ${formatUnit(target)}: it rounds`,
+        reason: "inexact"
+      })
     }
     if (!usual) return layout(amount, written)
     return written === undefined ? amount : amount + tail
@@ -4596,8 +4682,9 @@ const makeWriter = (lexicon: Lexicon): Writer => {
  *
  * const price = Quantity.decodeUnsafe("1.5 k€/seat", vocabulary)
  * // the base unit by default: the text depends on the value alone
- * Result.getOrThrow(Quantity.encode(price, vocabulary)) // => "1500 EUR·seat^-1"
- * const inKilo = Quantity.codec(vocabulary, { unit: { EUR: "k€" } })
+ * const exactly = Quantity.codec(vocabulary, { write: "fraction" })
+ * Result.getOrThrow(Quantity.encode(price, exactly)) // => "1500 EUR·seat^-1"
+ * const inKilo = Quantity.codec(vocabulary, { unit: { EUR: "k€" }, write: "fraction" })
  * Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("2000 EUR", vocabulary), inKilo)) // => "2 k€"
  * ```
  *

@@ -417,6 +417,7 @@ describe("Quantity reading, against an independent reader", () => {
       fc.property(case_, ([input, n]) => {
         // Options drawn at runtime: makeCodec checks them
         const profile = Result.getOrThrow(Quantity.makeCodec(Billing, {
+          write: "fraction",
           decimal: n.decimal,
           group: n.group as any,
           grouping: n.grouping,
@@ -465,7 +466,11 @@ describe("Quantity reading, against an independent reader", () => {
   })
 
   it("reads adversarial texts in linear time", () => {
-    const profile = Quantity.codec(Billing, { ...Quantity.notations.fr, read: { maximumLength: 1_000_000 } })
+    const profile = Quantity.codec(Billing, {
+      ...Quantity.notations.fr,
+      write: "fraction",
+      read: { maximumLength: 1_000_000 }
+    })
     // Growth, not a time budget, so that a slower machine does not fail it: four times the text, at most eight
     // times the time (a quadratic reader takes sixteen), with room for timer noise; the best of three runs
     const time = (input: string): number => {
@@ -497,7 +502,8 @@ describe("Quantity reading, against an independent reader", () => {
 
   it("writes every unit built of up to three symbols, in any notation, so that it reads back, compiled or not", () => {
     const symbols = Object.keys(QuantitySI.units)
-    const layouts: ReadonlyArray<Quantity.CodecOptions> = [
+    // every amount written exactly (D79): a decimal, else a fraction
+    const notations: ReadonlyArray<Quantity.CodecOptions> = [
       {},
       Quantity.notations.fr,
       Quantity.notations.de,
@@ -506,10 +512,10 @@ describe("Quantity reading, against an independent reader", () => {
       { ...Quantity.notations.in, negative: "parentheses" },
       { unit: "compact" },
       { unit: "base" },
-      { fractions: true },
       { ...Quantity.notations.fr, unit: { "m·s^-1": "km/h" } as never },
-      { ...Quantity.notations.de, fractions: true, position: "before", negative: "parentheses" }
+      { ...Quantity.notations.de, position: "before", negative: "parentheses" }
     ]
+    const layouts = notations.map((options): Quantity.CodecOptions => ({ ...options, write: "fraction" }))
     const pairs = layouts.map((options) => {
       const plain = Quantity.codec(QuantitySI.vocabulary, options)
       const compiled = Quantity.codec(QuantitySI.vocabulary, options)
@@ -536,7 +542,7 @@ describe("Quantity reading, against an independent reader", () => {
               (Result.isFailure(written) || written.success === (again as typeof written).success),
             `${text} (layout ${layout}): plain and compiled differ`
           )
-          // a quantity with no finite decimal in any unit the codec can name is refused, never rounded
+          // only a text past the codec's length is refused: every amount has an exact text
           if (Result.isFailure(written)) return
           const back = Quantity.decode(written.success, plain)
           assertTrue(
@@ -551,15 +557,14 @@ describe("Quantity reading, against an independent reader", () => {
 
   it("writes and reads back every quantity a codec's schema arbitrary generates, compiled or not", async () => {
     const layouts: ReadonlyArray<Quantity.CodecOptions> = [
-      {},
-      Quantity.notations.fr,
-      Quantity.notations.de,
-      { ...Quantity.notations.en, position: "before", negative: "parentheses" },
-      { ...Quantity.notations.ch, space: "" },
-      Quantity.notations.in,
-      { fractions: true },
-      { ...Quantity.notations.si, fractions: true, position: "before" },
-      { precision: { scale: 3, mode: "half-even" } }
+      { write: "fraction" },
+      { ...Quantity.notations.fr, write: "fraction" },
+      { ...Quantity.notations.de, write: "fraction" },
+      { ...Quantity.notations.en, write: "fraction", position: "before", negative: "parentheses" },
+      { ...Quantity.notations.ch, write: "fraction", space: "" },
+      { ...Quantity.notations.in, write: "fraction" },
+      { ...Quantity.notations.si, write: "fraction", position: "before" },
+      { write: { scale: 3, mode: "half-even" } }
     ]
     for (const options of layouts) {
       const codec = Quantity.codec(QuantitySI.vocabulary, options)
@@ -575,7 +580,7 @@ describe("Quantity reading, against an independent reader", () => {
           if (Result.getOrThrow(Quantity.encode(x, compiled)) !== text) return false
           const back = decode(text)
           // a precision rounds what it writes: the text then reads back as the rounded amount
-          return options.precision !== undefined || Equal.equals(back, x)
+          return options.write !== "fraction" || Equal.equals(back, x)
         },
         { runs: Number(process.env.QUANTITY_RUNS ?? 2000) }
       ))
