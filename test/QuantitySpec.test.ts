@@ -330,6 +330,19 @@ const vocabularyOf = (vocabulary: Quantity.Codec<any, any>, symbols: Set<string>
   return { units: sorted(units), writes: sorted(writes) }
 }
 
+// A value written by a codec naming `symbol` for its dimension, the one way a unit is chosen for a value (a codec
+// writes values, not held units: D78); refused when the codec cannot be made or writes no text
+const writtenIn = (q: Quantity.Quantity, symbol: string, options: object = {}): unknown => {
+  const codec = Quantity.makeCodec(vocabulary, {
+    ...plainOptions,
+    ...options,
+    unit: { [Dimension.format(q.unit.dimension) || "1"]: symbol }
+  })
+  if (Result.isFailure(codec)) return "refused"
+  const t = Quantity.encode(q as any, codec.success as any)
+  return Result.isSuccess(t) ? { text: t.success } : "refused"
+}
+
 const gcd = (a: bigint, b: bigint): bigint => {
   a = a < 0n ? -a : a
   b = b < 0n ? -b : b
@@ -966,14 +979,7 @@ const sameOutcome = (xs: ReadonlyArray<unknown>): unknown =>
 const writeOf = (c: any): unknown => {
   const inUnit = (q: Quantity.Quantity, symbol: string): unknown => {
     const y = Quantity.convert(q, unitOf(symbol) as any)
-    if (!Quantity.isDefined(y)) return y
-    const codec = Quantity.makeCodec(vocabulary, {
-      ...plainOptions,
-      unit: { [Dimension.format(y.unit.dimension)]: symbol }
-    })
-    if (Result.isFailure(codec)) throw new Error(`no codec writing in ${symbol}`)
-    const t = Quantity.encode(y as any, codec.success as any)
-    return Result.isSuccess(t) ? { text: t.success } : "refused"
+    return Quantity.isDefined(y) ? writtenIn(y, symbol) : y
   }
   const one = (arg: any, symbol: string | undefined): unknown => {
     const t = termOf(arg)
@@ -1160,28 +1166,12 @@ const operate = (c: any): unknown => {
     if (!Dimension.equals(u.dimension, dimension)) return "refused"
     if (!Quantity.isDefined(r)) return r
     // fractions: the codec writes the value in the unit asked, as a reduced fraction when no decimal holds it
-    if (c.write === "fractions") {
-      const codec = Quantity.makeCodec(vocabulary, {
-        ...plainOptions,
-        fractions: true,
-        unit: { [Dimension.format(r.unit.dimension)]: symbol }
-      })
-      const t = Result.isSuccess(codec) ? Quantity.encode(r as any, codec.success as any) : (codec as any)
-      return Result.isSuccess(t) ? { text: t.success } : "refused"
-    }
+    if (c.write === "fractions") return writtenIn(r, symbol, { fractions: true })
     const y = Quantity.convert(r, u as any)
     lastRaw = y
     if (!Quantity.isDefined(y)) return y
     if (c.write === undefined) return valueOf(y)
-    // written in the unit asked, named by a codec (a codec writes values, not held units: D78)
-    const codec = Quantity.makeCodec(vocabulary, {
-      ...plainOptions,
-      unit: { [Dimension.format(y.unit.dimension)]: symbol }
-    })
-    const t: Result.Result<string, unknown> = Result.isSuccess(codec) ?
-      Quantity.encode(y as any, codec.success as any) :
-      (codec as any)
-    return Result.isSuccess(t) ? { text: t.success } : "refused"
+    return writtenIn(y, symbol)
   }
   switch (c.op) {
     case "sum":
@@ -1400,15 +1390,8 @@ const operate = (c: any): unknown => {
       const token = k.success.slice(k.success.indexOf(" ") + 1)
       const named = Quantity.parseUnit(token, vocabulary)
       if (!Result.isSuccess(named) || !Quantity.UnitEquivalence(named.success, held.unit)) return "ways-disagree"
-      const t = Quantity.encode(
-        held as any,
-        Result.getOrThrow(Quantity.makeCodec(vocabulary, {
-          ...plainOptions,
-          unit: { [Dimension.format(held.unit.dimension) || "1"]: token }
-        })) as any
-      )
-      if (!Result.isSuccess(t)) return "refused"
-      return sameOutcome([{ text: t.success }, { text: k.success }])
+      const t = writtenIn(held, token)
+      return t === "refused" ? t : sameOutcome([t, { text: k.success }])
     }
     case "roundTrip": {
       // written by the codec, then read by it: the same value, or refused
