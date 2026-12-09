@@ -21,7 +21,13 @@ const time = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), h)
 
 const speed = Quantity.divide(distance, time) // a quantity, or "division-by-zero"
 if (Quantity.isDefined(speed)) {
-  Quantity.encode(speed, QuantitySI.vocabulary) // Result.succeed("80 km/h"), exactly
+  // a codec states how it writes what has no finite decimal: exactly, or rounded as it says
+  const exactly = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
+  const inKmh = Quantity.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" }, write: "fraction" })
+  const cents = Quantity.codec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-even" } })
+  Quantity.encode(speed, exactly) // Result.succeed("200/9 m·s^-1"): the base unit, exactly
+  Quantity.encode(speed, inKmh) // Result.succeed("80 km/h")
+  Quantity.encode(speed, cents) // Result.succeed("22.22 m·s^-1")
 }
 ```
 
@@ -104,7 +110,28 @@ publishing (no npm token is stored), with provenance.
 Unstable: the API may change between minor versions until 1.0. Developed as a standalone library first, to be proposed
 for integration into Effect once it has proven itself in use.
 
-### Migrating: a codec writes the value, never the unit it was held in
+### Migrating to 0.3.0: a codec states how it writes
+
+Some values have no finite decimal in the unit written (80 km/h is 200/9 m/s). Writing them is a choice, so a codec
+states it, with no default: `write: "fraction"` writes every value exactly (a decimal where one is finite, else a
+reduced fraction that the codec reads back), a precision rounds every value as it says, and one per dimension needs
+`"*"` for the dimensions it does not name. A vocabulary reads, and writes nothing.
+
+| 0.2                                                       | 0.3                                                                    |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `encode(q, vocabulary)`                                   | `encode(q, codec(vocabulary, { write: "fraction" }))`                  |
+| `codec(vocabulary, {})`, refusing what has no decimal     | `{ write: "fraction" }`, or a precision with the mode `"unnecessary"`  |
+| `{ fractions: true }`                                     | `{ write: "fraction" }`                                                |
+| `{ precision: { scale: 2, mode: "half-even" } }`          | `{ write: { scale: 2, mode: "half-even" } }`                           |
+| `{ precision: { EUR: { scale: 2, mode: "half-even" } } }` | `{ write: { EUR: { scale: 2, mode: "half-even" }, "*": "fraction" } }` |
+| `codec(vocabulary, notations.fr)`                         | `codec(vocabulary, { ...notations.fr, write: "fraction" })`            |
+| a codec only for reading                                  | `decoder(vocabulary, { read: … })`, or `decode` with the vocabulary    |
+
+`fractions` and `precision` are refused when given at runtime, rather than ignored. The rounding mode `"unnecessary"`
+rounds nothing: `round`, `prorate`, `convertRounded`, `divideRounded`, `ratioRounded` and a codec's precision give
+`"inexact"` where rounding would change the value.
+
+### Migrating to 0.2.0: a codec writes the value, never the unit it was held in
 
 A quantity is a value: `1 km` and `1000 m` are equal, so they are written alike. The unit option `"as-is"` is gone,
 and the default is now `"base"`:

@@ -8,13 +8,13 @@ const Finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, "1": { "%": 
 const Physics = Quantity.vocabulary({ m: { km: 3 }, s: {} })
 const Rates = Quantity.vocabulary({ "1": { "%": -2, bp: -4 } })
 
-const merged = (self: Quantity.Codec, that: Quantity.Codec) => Result.getOrThrow(Quantity.merge(self, that))
+const merged = (self: Quantity.CodecBase, that: Quantity.CodecBase) => Result.getOrThrow(Quantity.merge(self, that))
 const failure = (result: Result.Result<unknown, Quantity.QuantityError>) => {
   assertTrue(Result.isFailure(result))
   return result.failure.message
 }
 // Two vocabularies are the same when they read and write the same tokens
-const same = (a: Quantity.Codec, b: Quantity.Codec) =>
+const same = (a: Quantity.CodecBase, b: Quantity.CodecBase) =>
   JSON.stringify([...a.dimensions].sort()) === JSON.stringify([...b.dimensions].sort()) &&
   Object.keys(a.units).length === Object.keys(b.units).length &&
   Object.entries(a.units).every(([token, unit]) => b.units[token] !== undefined && Equal.equals(unit, b.units[token]))
@@ -53,18 +53,25 @@ describe("Quantity.merge", () => {
   })
 
   it("keeps a codec's notation, and refuses two different notations", () => {
-    const fr = Quantity.codec(Finance, Quantity.notations.fr)
-    const both = merged(fr, Physics)
+    const fr = Quantity.codec(Finance, { ...Quantity.notations.fr, write: "fraction" })
+    const both = Result.getOrThrow(Quantity.merge(fr, Physics))
     strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("1234.5 km", Physics), both)), "1 234 500 m")
     assertTrue(same(merged(Physics, fr), both))
     // with marks known at compile time this does not compile; built at runtime, it fails
-    const en = Result.getOrThrow(Quantity.makeCodec(Physics, Quantity.notations.en))
+    const en = Result.getOrThrow(Quantity.makeCodec(Physics, { ...Quantity.notations.en, write: "fraction" }))
     strictEqual(failure(Quantity.merge(fr, en)), "Invalid Vocabulary: the two codecs write numbers differently")
-    assertTrue(Result.isSuccess(Quantity.merge(fr, Quantity.codec(Physics, Quantity.notations.fr))))
+    assertTrue(
+      Result.isSuccess(Quantity.merge(fr, Quantity.codec(Physics, { ...Quantity.notations.fr, write: "fraction" })))
+    )
     // the same separators, grouped differently
-    const indian = Result.getOrThrow(Quantity.makeCodec(Physics, Quantity.notations.in))
+    const indian = Result.getOrThrow(Quantity.makeCodec(Physics, { ...Quantity.notations.in, write: "fraction" }))
     strictEqual(
-      failure(Quantity.merge(indian, Result.getOrThrow(Quantity.makeCodec(Finance, Quantity.notations.en)))),
+      failure(
+        Quantity.merge(
+          indian,
+          Result.getOrThrow(Quantity.makeCodec(Finance, { ...Quantity.notations.en, write: "fraction" }))
+        )
+      ),
       "Invalid Vocabulary: the two codecs write numbers differently"
     )
   })
@@ -80,10 +87,10 @@ describe("Quantity.merge", () => {
       Quantity.makeVocabulary({ EUR: { "k€": 6 } }).pipe(Result.getOrThrow)
     ]
     const vocabulary = fc.constantFrom(...pool)
-    const both = (a: Quantity.Codec, b: Quantity.Codec) => Quantity.merge(a, b)
+    const both = (a: Quantity.CodecBase, b: Quantity.CodecBase) => Quantity.merge(a, b)
     const agree = (
-      x: Result.Result<Quantity.Codec, Quantity.QuantityError>,
-      y: Result.Result<Quantity.Codec, Quantity.QuantityError>
+      x: Result.Result<Quantity.CodecBase, Quantity.QuantityError>,
+      y: Result.Result<Quantity.CodecBase, Quantity.QuantityError>
     ) => Result.isSuccess(x) ? Result.isSuccess(y) && same(x.success, y.success) : Result.isFailure(y)
 
     it("is commutative, idempotent, with the empty vocabulary as identity", () => {

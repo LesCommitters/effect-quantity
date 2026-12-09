@@ -3,6 +3,35 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.3.0
+
+Agrees with every case and property of quantity-spec 0.9.0.
+
+### Breaking
+
+- A codec states how it writes a value with no finite decimal in the unit written (quantity-spec D79), with no
+  default: `write: "fraction"` (exactly: a decimal where one is finite, else a reduced fraction, read back), a
+  precision, or one per dimension with `"*"` for the others. It replaces `fractions` and `precision`, which are
+  refused at runtime rather than ignored, as is any option a codec has not (quantity-spec D80). A codec or encoder of a vocabulary without `write` does not compile, and
+  fails when made from options known only at runtime. See the README's migration section.
+- A vocabulary reads and writes nothing: it is a `Decoder`, no longer an `Encoder`; `encode` takes a codec.
+- `WritingReason` drops `"non-terminating"`: every codec writes what has no finite decimal as it states.
+
+### Added
+
+- The rounding mode `"unnecessary"`, for `round`, `prorate`, `convertRounded`, `divideRounded`, `ratioRounded` and a
+  codec's precision: the value when rounding would not change it, else `"inexact"`, named in the outcome's type only
+  when the mode may be `"unnecessary"` (`RoundingMode`, `InexactBy`). A codec rounding so refuses the excess decimals
+  its reading would round.
+- `merge` keeps the `write` one side states, refuses two different ones, and gives a vocabulary when neither writes
+  (`Merged`, `CodecBase`).
+- `toCompact` takes a vocabulary.
+
+### Removed
+
+- The units-golden runner and its copy: that dataset is archived, superseded by quantity-spec, whose suite this
+  library runs and which carries its cases.
+
 ## 0.2.0
 
 Agrees with every case and property of quantity-spec 0.8.0.

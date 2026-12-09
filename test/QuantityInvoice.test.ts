@@ -12,7 +12,7 @@ import { defined } from "./utils/outcome.ts"
 const Billing = Quantity.vocabulary({ EUR: { "€": 0 }, seat: {}, "1": { "%": -2 } })
 const french = Quantity.codec(Billing, {
   ...Quantity.notations.fr,
-  precision: { EUR: { scale: 2, mode: "half-even" } }
+  write: { EUR: { scale: 2, mode: "half-even" }, "*": "fraction" }
 })
 
 // Each field read from text and refined to its dimension: from here on, types carry the dimensions

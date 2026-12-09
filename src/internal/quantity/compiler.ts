@@ -1,5 +1,4 @@
 // Quantity, internal: compiler. The public module is src/Quantity.ts, which re-exports what it states
-import type * as BigDecimal from "effect/BigDecimal"
 import type { Notation } from "./codec.ts"
 import {
   choicesOf$ as choicesOf,
@@ -8,6 +7,7 @@ import {
   powersOfTen$ as powersOfTen,
   type QuantityError,
   type QuantityImpl$ as QuantityImpl,
+  type RoundingMode,
   type Writer,
   type Written,
   writtenOf$ as writtenOf
@@ -24,7 +24,7 @@ const compilerRuntime = {
   // The unit a codec of one unit per dimension writes a value in, and what follows the amount (choicesOf)
   written: (lexicon: Lexicon, self: QuantityImpl): Written =>
     writtenOf(lexicon, choicesOf(lexicon, self.unit.dimension).rungs[0]),
-  divide: (x: number, y: number, mode: BigDecimal.RoundingMode): number => divideDigits(x, y, mode) as number,
+  divide: (x: number, y: number, mode: RoundingMode): number => divideDigits(x, y, mode) as number,
   fallback: (lexicon: Lexicon, self: QuantityImpl): string | QuantityError => interpretedWriter(lexicon)(self)
 }
 

@@ -19,8 +19,7 @@
     "**/*.tsbuildinfo",
     "**/CHANGELOG.md",
     // vendored conformance data, pinned by hash: kept byte for byte as released
-    "test/fixtures/quantity-spec/**",
-    "test/fixtures/units-golden/**"
+    "test/fixtures/quantity-spec/**"
   ],
   "plugins": [
     "https://plugins.dprint.dev/typescript-0.93.4.wasm",

@@ -16,13 +16,13 @@ const options = fc.record({
   group: fc.constantFrom("", " ", " ", ".", ",", "'"),
   space: fc.constantFrom(" ", "", " "),
   unit: fc.constantFrom("base", { EUR: "k€" }),
-  precision: fc.option(
+  write: fc.oneof(
+    fc.constant("fraction" as const),
     fc.record({
       scale: fc.integer({ min: 0, max: 6 }),
       mode: fc.constantFrom("half-even", "floor", "ceil", "half-from-zero", "to-zero"),
       minimum: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined })
-    }).filter((p) => p.minimum === undefined || p.minimum <= p.scale),
-    { nil: undefined }
+    }).filter((p) => p.minimum === undefined || p.minimum <= p.scale)
   )
 }).filter((o) => o.group !== o.decimal) as fc.Arbitrary<Quantity.CodecOptions>
 
@@ -53,14 +53,14 @@ describe("Quantity compiled profiles", () => {
 
   it("installs ahead-of-time modules that write the same", async () => {
     const profiles = [
-      Quantity.codec(V, { ...Quantity.notations.fr, precision: { scale: 2, mode: "half-even" } }),
-      Quantity.codec(V, { unit: "compact" }),
-      Quantity.codec(V, Quantity.notations.en)
+      Quantity.codec(V, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } }),
+      Quantity.codec(V, { write: "fraction", unit: "compact" }),
+      Quantity.codec(V, { ...Quantity.notations.en, write: "fraction" })
     ]
     const twins = [
-      Quantity.codec(V, { ...Quantity.notations.fr, precision: { scale: 2, mode: "half-even" } }),
-      Quantity.codec(V, { unit: "compact" }),
-      Quantity.codec(V, Quantity.notations.en)
+      Quantity.codec(V, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } }),
+      Quantity.codec(V, { write: "fraction", unit: "compact" }),
+      Quantity.codec(V, { ...Quantity.notations.en, write: "fraction" })
     ]
     const source = QuantityCompiler.compileModule(profiles)
     assertTrue(!source.includes("eval") && !source.includes("Function("), "no dynamic code in the module")
@@ -79,21 +79,21 @@ describe("Quantity compiled profiles", () => {
   })
 
   it("refuses an install that does not match the module", () => {
-    const source = QuantityCompiler.compileModule([Quantity.codec(V, Quantity.notations.de)])
+    const source = QuantityCompiler.compileModule([Quantity.codec(V, { ...Quantity.notations.de, write: "fraction" })])
     assertTrue(source.length > 0)
     // never throws: the wrong number of profiles is a failure
     assertTrue(Result.isFailure(QuantityCompiler.installCompiled([], [undefined], [])))
   })
 
   it("keeps Indian grouping interpreted", () => {
-    const p = Quantity.codec(V, Quantity.notations.in)
+    const p = Quantity.codec(V, { ...Quantity.notations.in, write: "fraction" })
     QuantityCompiler.compile(p)
     strictEqual(write(Quantity.decodeUnsafe("1234567.5 €", V), p), "12,34,567.5 €")
   })
 
   it("keeps interpreting where dynamic code is refused", () => {
     const original = globalThis.Function
-    const p = Quantity.codec(V, Quantity.notations.fr)
+    const p = Quantity.codec(V, { ...Quantity.notations.fr, write: "fraction" })
     try {
       ;(globalThis as any).Function = function() {
         throw new EvalError("refused by policy")
@@ -111,11 +111,11 @@ describe("Quantity compiled writers, installed", () => {
   it("installs generated code for the options it covers", () => {
     for (
       const options of [
-        {},
-        { decimal: ",", group: "." },
-        { ...Quantity.notations.fr, precision: { scale: 2, mode: "half-even" } },
-        { group: ",", precision: { scale: 3, minimum: 1, mode: "floor" } },
-        { unit: "base" }
+        { write: "fraction" },
+        { decimal: ",", group: ".", write: "fraction" },
+        { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } },
+        { group: ",", write: { scale: 3, minimum: 1, mode: "floor" } },
+        { unit: "base", write: "fraction" }
       ] as const
     ) {
       const codec = Quantity.codec(V, options as any)

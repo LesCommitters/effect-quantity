@@ -45,7 +45,9 @@ describe("QuantitySchema", () => {
   it("QuantityFromString", async () => {
     // the arbitrary draws the base dimensions A, kg, m, s, and EUR
     const vocabulary = Quantity.vocabulary({ A: {}, kg: {}, m: {}, s: {}, EUR: { "k€": 3 }, seat: {} })
-    const asserts = new TestSchema.Asserts(QuantitySchema.QuantityFromString(vocabulary))
+    const asserts = new TestSchema.Asserts(
+      QuantitySchema.QuantityFromString(Quantity.codec(vocabulary, { write: "fraction" }))
+    )
     await asserts.verifyRoundTrip()
     await asserts.decoding().succeed(
       "1.5 k€/seat",
@@ -122,7 +124,9 @@ describe("QuantitySchema", () => {
     // factors every amount of which has a finite decimal in the base unit: the plain codec writes them, exactly
     // (the names it draws: A, kg, m, s, EUR)
     const plain = Result.getOrThrow(
-      Quantity.makeCodec(Result.getOrThrow(Quantity.merge(QuantitySI.vocabulary, Quantity.vocabulary({ EUR: {} }))), {})
+      Quantity.makeCodec(Result.getOrThrow(Quantity.merge(QuantitySI.vocabulary, Quantity.vocabulary({ EUR: {} }))), {
+        write: "fraction"
+      })
     ) as any
     for (const q of sample<Quantity.Quantity>(QuantitySchema.Quantity, 200)) {
       assertTrue(Result.isSuccess(Quantity.encode(q as any, plain)))
