@@ -60,7 +60,7 @@ describe("Quantity codecs", () => {
     it("writes plain digits, never an exponent", () => {
       strictEqual(write(euros("50000000000"), Billing), "50000000000 €")
       strictEqual(write(euros("0.000001"), Billing), "0.000001 €")
-      strictEqual(write(euros("-1.5", 3), Billing), "-1.5 k€")
+      strictEqual(write(euros("-1.5", 3), Billing), "-1500 €")
     })
   })
 
@@ -104,22 +104,22 @@ describe("Quantity codecs", () => {
       strictEqual(write(euros("2.345"), cents), "2,34 €")
       strictEqual(write(euros("2"), cents), "2,00 €")
       strictEqual(write(euros("1234.5"), cents), "1 234,50 €")
-      strictEqual(write(euros("1.5", 3), cents), "1,50 k€")
+      strictEqual(write(euros("1.5", 3), cents), "1 500,00 €")
     })
 
-    it("chooses the unit: as written, compact, base, or preferred", () => {
+    it("chooses the unit from the value: base by default, compact, or preferred", () => {
       const compact = Quantity.codec(Billing, { unit: "compact" })
       const base = Quantity.codec(Billing, { unit: "base" })
       const kilo = Quantity.codec(Billing, { unit: { EUR: "k€" } })
       strictEqual(write(euros("1500"), compact), "1.5 k€")
       strictEqual(write(euros("1.5", 3), base), "1500 €")
       strictEqual(write(euros("250"), kilo), "0.25 k€")
-      // other dimensions are written as they are
+      // other dimensions are written in their base unit
       strictEqual(write(Quantity.decodeUnsafe("3 seat", Billing), kilo), "3 seat")
     })
 
     it("sets the space between amount and unit", () => {
-      const tight = Quantity.codec(Billing, { space: "" })
+      const tight = Quantity.codec(Billing, { space: "", unit: { "1": "%" } })
       strictEqual(write(Quantity.decodeUnsafe("5 %", Billing), tight), "5%")
       reads("5%", tight, Quantity.decodeUnsafe("5 %", Billing))
       reads("5 %", tight, Quantity.decodeUnsafe("5 %", Billing))
@@ -176,7 +176,8 @@ describe("Quantity codecs", () => {
       const cents = Quantity.codec(Billing, { decimal: ",", group: ".", precision: rounding })
       fc.assert(fc.property(quantity, (x) => {
         const back = Quantity.decodeUnsafe(write(x, cents), cents)
-        const quantum = Quantity.make(BigDecimal.make(1n, 2), x.unit)
+        // rounded in the unit written: the base unit, by default
+        const quantum = Quantity.make(BigDecimal.make(1n, 2), Quantity.normalize(x).unit)
         assertTrue(Equal.equals(back, defined(Quantity.round(x, { quantum, mode: rounding.mode }))))
       }))
     })
@@ -282,7 +283,8 @@ describe("Quantity codecs", () => {
 
     it("sets a precision per dimension, writing the others exactly", () => {
       const p = Quantity.codec(V, {
-        precision: { EUR: { scale: 2, mode: "half-even" }, m: { scale: 3, mode: "floor" } }
+        precision: { EUR: { scale: 2, mode: "half-even" }, m: { scale: 3, mode: "floor" } },
+        unit: { "1": "%" }
       })
       strictEqual(write(euros("2.345"), p), "2.34 €")
       strictEqual(write(meters("1.23456"), p), "1.234 m")
@@ -574,8 +576,8 @@ describe("Quantity reading options anyCase and compound", () => {
   it("reads units in any case when asked", () => {
     const codec = read({ anyCase: true })
     strictEqual(text("12 eur", codec), "12 EUR")
-    strictEqual(text("3 KM", codec), "3 km")
-    strictEqual(text("3 K€", codec), "3 k€")
+    strictEqual(text("3 KM", codec), "3000 m")
+    strictEqual(text("3 K€", codec), "3000 EUR")
     assertTrue(Result.isFailure(Quantity.decode("12 eur", read({}))))
   })
 
@@ -595,11 +597,11 @@ describe("Quantity reading options anyCase and compound", () => {
   it("reads a compound amount as the exact sum of its parts in the last unit", () => {
     const codec = read({ compound: true })
     strictEqual(text("1 km 200 m", codec), "1200 m")
-    strictEqual(text("1 km 2 m 5 cm", codec), "100205 cm")
+    strictEqual(text("1 km 2 m 5 cm", codec), "1002.05 m")
     strictEqual(text("-1 km 200 m", codec), "-1200 m")
     strictEqual(text("-0 km 200 m", codec), "-200 m")
     strictEqual(text("1.5 km 20 m", codec), "1520 m")
-    strictEqual(text("12 km", codec), "12 km")
+    strictEqual(text("12 km", codec), "12000 m")
     for (const bad of ["200 m 1 km", "1 m 2 m", "1 km 2 EUR", "1 km 200"]) {
       assertTrue(Result.isFailure(Quantity.decode(bad, codec)), bad)
     }

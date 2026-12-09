@@ -585,8 +585,15 @@ describe("Quantity operations", () => {
     })
 
     it("toCompact picks the largest vocabulary unit with an amount of at least one", () => {
-      const compact = (x: Quantity.Quantity) =>
-        Result.getOrThrow(Quantity.encode(Quantity.toCompact(x, finance), finance))
+      // the unit toCompact holds, named by the vocabulary's symbol for it (a codec writes values, not held units)
+      const compact = (x: Quantity.Quantity) => {
+        const c = Quantity.toCompact(x, finance)
+        const symbol =
+          Object.entries<Quantity.Unit>(finance.units as any).find(([k, u]) =>
+            k !== Dimension.format(u.dimension) && Quantity.UnitEquivalence(u, c.unit)
+          )![0]
+        return `${BigDecimal.format(c.amount)} ${symbol}`
+      }
       strictEqual(compact(euros("1500")), "1.5 k€")
       strictEqual(compact(euros("999")), "999 €")
       strictEqual(compact(euros("0.5", 3)), "500 €")

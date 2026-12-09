@@ -811,5 +811,203 @@
         ]
       ]
     ]
+  },
+  "significant3": {
+    "features": [
+      "lenient",
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 3,
+        "mode": "half-even"
+      }
+    }
+  },
+  "significant1FromZero": {
+    "features": [
+      "lenient",
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 1,
+        "mode": "from-zero"
+      }
+    }
+  },
+  "significantCompact": {
+    "features": [
+      "lenient",
+      "precision",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": "compact",
+      "precision": {
+        "significant": 3,
+        "mode": "half-even"
+      }
+    }
+  },
+  "significantLadder": {
+    "features": [
+      "lenient",
+      "precision",
+      "preferred"
+    ],
+    "options": {
+      "unit": {
+        "m": [
+          "mm",
+          "m",
+          "km"
+        ]
+      },
+      "precision": {
+        "significant": 3,
+        "mode": "half-even"
+      }
+    }
+  },
+  "significantPerDimension": {
+    "features": [
+      "lenient",
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "m": {
+          "significant": 2,
+          "mode": "half-even"
+        },
+        "1": {
+          "scale": 2,
+          "mode": "half-even"
+        }
+      }
+    }
+  },
+  "significantZero": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 0,
+        "mode": "half-even"
+      }
+    },
+    "valid": false
+  },
+  "significantHours": {
+    "features": [
+      "lenient",
+      "precision",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": {
+        "s": "h"
+      },
+      "precision": {
+        "significant": 3,
+        "mode": "half-even"
+      }
+    }
+  },
+  "significantBadMode": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 3,
+        "mode": "up"
+      }
+    },
+    "valid": false
+  },
+  "preferredThree": {
+    "features": [
+      "lenient",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": {
+        "m": "mm·h/s"
+      }
+    }
+  },
+  "compactBig": {
+    "features": [
+      "lenient",
+      "vocabularies",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": "compact"
+    },
+    "vocabulary": [
+      [
+        "m",
+        [
+          [
+            "big",
+            600
+          ]
+        ]
+      ]
+    ]
+  },
+  "compactBigBounded": {
+    "features": [
+      "lenient",
+      "vocabularies",
+      "unit-choice",
+      "bounds"
+    ],
+    "options": {
+      "unit": "compact",
+      "read": {
+        "maximumExponent": 1000
+      }
+    },
+    "vocabulary": [
+      [
+        "m",
+        [
+          [
+            "big",
+            600
+          ]
+        ]
+      ]
+    ]
+  },
+  "significantWithScale": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 3,
+        "scale": 2,
+        "mode": "half-even"
+      }
+    },
+    "valid": false
+  },
+  "significantNotInteger": {
+    "features": [
+      "precision"
+    ],
+    "options": {
+      "precision": {
+        "significant": 2.5,
+        "mode": "half-even"
+      }
+    },
+    "valid": false
   }
 }

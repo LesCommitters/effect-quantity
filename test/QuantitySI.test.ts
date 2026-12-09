@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Duration, Equal, Result } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
@@ -148,18 +148,11 @@ describe("QuantitySI compacting", () => {
       )
       assertTrue(Result.isSuccess(Quantity.encode(compact, QuantitySI.vocabulary)))
     }))
-    strictEqual(
-      Result.getOrThrow(
-        Quantity.encode(Quantity.toCompact(read("1609.344 m"), QuantitySI.vocabulary), QuantitySI.vocabulary)
-      ),
-      "1.609344 km"
-    )
-    strictEqual(
-      Result.getOrThrow(
-        Quantity.encode(Quantity.toCompact(read("5280 ft"), QuantitySI.vocabulary), QuantitySI.vocabulary)
-      ),
-      "1.609344 km"
-    )
+    for (const text of ["1609.344 m", "5280 ft"]) {
+      const compact = Quantity.toCompact(read(text), QuantitySI.vocabulary)
+      assertTrue(Quantity.UnitEquivalence(compact.unit, u.km), text)
+      strictEqual(BigDecimal.format(compact.amount), "1.609344")
+    }
   })
 })
 
@@ -182,7 +175,13 @@ describe("Quantity.decompose", () => {
   })
   it("reads feet and inches, refuses units that do not decrease or an inexact rest", () => {
     const parts = defined(Quantity.decompose(Quantity.make(BigDecimal.fromBigInt(70n), inch), [ft, inch]))
-    deepStrictEqual(parts.map((p) => Result.getOrThrow(Quantity.encode(p, QuantitySI.vocabulary))), ["5 ft", "10 in"])
+    // each part written in its unit, named by a codec (a codec writes values: quantity-spec D78)
+    const inFeet = Quantity.codec(QuantitySI.vocabulary, { unit: { m: "ft" } })
+    const inInches = Quantity.codec(QuantitySI.vocabulary, { unit: { m: "in" } })
+    deepStrictEqual(
+      [Result.getOrThrow(Quantity.encode(parts[0], inFeet)), Result.getOrThrow(Quantity.encode(parts[1], inInches))],
+      ["5 ft", "10 in"]
+    )
     assertTrue(!Quantity.isDefined(Quantity.decompose(Quantity.make(BigDecimal.fromBigInt(70n), inch), [inch, ft])))
     assertTrue(!Quantity.isDefined(Quantity.decompose(Quantity.make(BigDecimal.fromBigInt(1n), u.m), [ft, inch]))) // 1 m is 3 ft and 428/127 in
   })
@@ -195,6 +194,13 @@ describe("Quantity.decompose", () => {
       parentheses: { negative: "parentheses" },
       tight: { space: "" },
       fractionsBefore: { ...Quantity.notations.de, fractions: true, position: "before", negative: "parentheses" },
+      fractionsBase: {
+        ...Quantity.notations.de,
+        fractions: true,
+        position: "before",
+        negative: "parentheses",
+        unit: "base"
+      },
       base: { unit: "base" },
       kmh: { unit: { "m·s^-1": "km/h" } },
       cents: { precision: { scale: 2, mode: "half-even" } }
@@ -232,32 +238,41 @@ describe("Quantity.decompose", () => {
       ["1 ft^3/min", { plain: "1 ft^3/min", base: "0.0004719474432 m^3·s^-1" }],
       ["1 ha/h", { plain: "1 ha/h", base: undefined }],
       ["1 h^-1", { plain: "1 h^-1", base: undefined }],
-      // a symbol of the unit itself first; never two symbols of one dimension (`k€^2/€`, `J/N`)
-      ["7 N/mm^2", { plain: "7 MPa", base: "7000000 Pa" }],
-      ["9.81 kg·m/s^2", { plain: "9.81 N" }],
-      ["4 J/N", { plain: "4 m" }],
-      // any symbol over symbols of one base dimension (quantity-spec TW23, D65): `Wh/m`, never `kV^3/J` nor `mm^-2`
-      ["12 kWh/km", { plain: "12 Wh/m", base: "43200 N" }],
-      // a coherent unit keeps its normal form
-      ["1 m/s^2", { plain: "1 m·s^-2" }],
-      ["2 W/m^2", { plain: "2 kg·s^-3" }],
+      // a unit preferred is written as the codec names it; the base unit by its plainest name: a symbol of the unit
+      // itself first, never two symbols of one dimension (`4 m`, not `4 J/N`)
+      ["7 N/mm^2", { plain: "7 N/mm^2", base: "7000000 Pa" }],
+      ["9.81 kg·m/s^2", { plain: "9.81 kg·m/s^2", base: "9.81 N" }],
+      ["4 J/N", { plain: "4 J/N", base: "4 m" }],
+      // the base unit named by a symbol of its own (quantity-spec TW23, D65): `43200 N`
+      ["12 kWh/km", { plain: "12 kWh/km", base: "43200 N" }],
+      // a coherent base unit with no symbol keeps its normal form
+      ["1 m/s^2", { plain: "1 m/s^2", base: "1 m·s^-2" }],
+      ["2 W/m^2", { plain: "2 W/m^2", base: "2 kg·s^-3" }],
       ["25 m·s^-1", { plain: "25 m·s^-1", kmh: "90 km/h" }],
-      ["5 km/L", { plain: "5000000 m^-2" }],
+      ["5 km/L", { plain: "5 km/L", base: "5000000 m^-2" }],
       ["5 hPa/kg", { plain: "5 hPa/kg" }],
-      ["5 kV/µF", { plain: "5000000000 A^-3·kg^2·m^4·s^-7" }],
-      ["5 g/cm^3", { plain: "5 kg/L" }],
+      ["5 kV/µF", { plain: "5 kV/µF", base: "5000000000 A^-3·kg^2·m^4·s^-7" }],
+      ["5 g/cm^3", { plain: "5 g/cm^3", base: "5000 kg·m^-3" }],
       // no finite decimal and two symbols of one dimension: an exact fraction, after the unit too
-      ["1 yd^-1·m^-2", { plain: undefined, fractionsBefore: "m^-3 1250/1143" }],
-      ["-1 yd^-1·m^-2", { fractionsBefore: "(m^-3 1250/1143)" }]
+      ["1 yd^-1·m^-2", { plain: "1 yd^-1·m^-2", base: undefined, fractionsBase: "m^-3 1250/1143" }],
+      ["-1 yd^-1·m^-2", { fractionsBase: "(m^-3 1250/1143)" }]
     ]
     for (const [name, options] of Object.entries(codecs)) {
-      const plain = Quantity.codec(QuantitySI.vocabulary, options as Quantity.CodecOptions)
-      const compiled = Quantity.codec(QuantitySI.vocabulary, options as Quantity.CodecOptions)
-      QuantityCompiler.compile(compiled)
       for (const [input, expected] of cases) {
         if (!Object.hasOwn(expected, name)) continue
         const written = expected[name as keyof typeof codecs]
         const x = read(input)
+        // a codec writes values (quantity-spec D78): one choosing no unit prefers the unit read, named its plainest
+        const unit = "unit" in options
+          ? {}
+          : {
+            unit: {
+              [Dimension.format(x.unit.dimension) || "1"]: input.slice(input.indexOf(" ") + 1).replace("²", "^2")
+            }
+          }
+        const plain = Quantity.codec(QuantitySI.vocabulary, { ...options, ...unit } as Quantity.CodecOptions)
+        const compiled = Quantity.codec(QuantitySI.vocabulary, { ...options, ...unit } as Quantity.CodecOptions)
+        QuantityCompiler.compile(compiled)
         for (const codec of [plain, compiled]) {
           const result = Quantity.encode(x, codec)
           if (written === undefined) {

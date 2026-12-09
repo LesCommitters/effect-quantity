@@ -299,6 +299,12 @@ describe("Quantity.codec", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: "seat" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { precision: { scale: 2 } })
     expect(Quantity.codec).type.toBeCallableWith(Billing, { decimal: ",", group: ".", unit: { EUR: "k€" } })
+    // a derived dimension's key is checked against its symbol's dimension
+    const Volumes = Quantity.vocabulary({ m: { km: 3 }, s: {}, "m^3": { L: -3 }, "m·s^-1": { kmh: "5/18" } })
+    expect(Quantity.codec).type.toBeCallableWith(Volumes, { unit: { "m^3": "L", "m·s^-1": "kmh" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m^3": "km" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m·s^-1": "L" } })
+    expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { m: "L" } })
   })
 })
 

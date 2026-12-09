@@ -15,7 +15,7 @@ const options = fc.record({
   decimal: fc.constantFrom(".", ","),
   group: fc.constantFrom("", " ", " ", ".", ",", "'"),
   space: fc.constantFrom(" ", "", " "),
-  unit: fc.constantFrom("as-is", "base", { EUR: "k€" }),
+  unit: fc.constantFrom("base", { EUR: "k€" }),
   precision: fc.option(
     fc.record({
       scale: fc.integer({ min: 0, max: 6 }),

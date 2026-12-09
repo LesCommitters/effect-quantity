@@ -309,15 +309,17 @@ const symbolsOf = (definitions: ReadonlyArray<unknown>): Set<string> => {
   }
   return symbols
 }
-// A vocabulary observed: each symbol read, as its unit's canonical text, and the symbol each unit is written with (a
-// quantity of one of it, written as held), keys sorted as the specification writes them
+// A vocabulary observed: each symbol read, as its unit's canonical text, and the symbol each unit a codec chooses
+// without naming it is written with (TV4, D78): the base unit and the powers of ten, one of it written by the compact
+// codec (the unit with an amount of one), keys sorted as the specification writes them
 const vocabularyOf = (vocabulary: Quantity.Codec<any, any>, symbols: Set<string>) => {
   const units: Record<string, string> = {}
   const writes: Record<string, string> = {}
-  const codec = Result.getOrThrow(Quantity.makeCodec(vocabulary as any, plainOptions))
+  const codec = Result.getOrThrow(Quantity.makeCodec(vocabulary as any, { ...plainOptions, unit: "compact" }))
   for (const symbol of symbols) {
     const unit = Result.getOrThrow(Quantity.parseUnit(symbol, vocabulary as any))
     units[symbol] = Quantity.formatUnit(unit)
+    if (unit.numerator !== unit.denominator) continue
     const written = Result.getOrThrow(
       Quantity.encode(Quantity.make(BigDecimal.fromBigInt(1n), unit) as any, codec as any)
     )
@@ -476,7 +478,9 @@ const modeOf = (c: any): BigDecimal.RoundingMode => {
 
 // An argument: a text read; `{of, in}`, that quantity in the unit `in` × its base unit; `{digits, exponent, unit}`;
 // `{op, args, n, mode}`, an expression; a complex value is unsupported; a value of a declared kind is its value
-const argOf = (a: any): Quantity.Quantity => {
+const argOf = (a: any): Quantity.Quantity => argIn(a, read)
+// An argument whose texts a given reader reads
+const argIn = (a: any, reading: (t: string) => Quantity.Quantity): Quantity.Quantity => {
   if (typeof a === "string") return read(a)
   if (a.re !== undefined) throw new Early("unsupported")
   if (a.kind !== undefined) return read(a.value)
@@ -506,7 +510,7 @@ const argOf = (a: any): Quantity.Quantity => {
     throw new Error(`${a.op}: not an expression`)
   }
   if (a.of !== undefined) {
-    const x = read(a.of)
+    const x = reading(a.of)
     const [p, q] = String(a.in).split("/")
     // the unit p/q × the base unit: p of the base unit, divided by the dimensionless q
     const top = Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe(p), Quantity.makeUnit(x.unit.dimension)))
@@ -1092,11 +1096,10 @@ const mergeCodecsOf = (c: any, a: Quantity.Vocabulary<any>, b: Quantity.Vocabula
 const encodeOf = (c: any): unknown => {
   const codec = codecs.get(c.codec)
   if (codec === undefined) throw new Error(`no codec ${c.codec}`)
-  // a quantity's text read by the plain codec, or an operation's outcome held in its base unit (quantity-spec D72)
-  // read by the codec the case names in `from`, else the plain one
-  const q = typeof c.args[0] === "string"
-    ? Result.getOrThrow(Quantity.decode(c.args[0], codecs.get(c.from ?? "plain")! as any))
-    : Quantity.convert(argOf(c.args[0]) as any, Quantity.makeUnit(argOf(c.args[0]).unit.dimension) as any)
+  // a quantity's text, or its text held in another unit (an orbit), read by the codec the case names in `from`, else
+  // the plain one; or an operation's outcome (quantity-spec D72): written from its value alone (D78)
+  const reading = (t: string) => Result.getOrThrow(Quantity.decode(t, codecs.get(c.from ?? "plain")! as any))
+  const q = typeof c.args[0] === "string" ? reading(c.args[0]) : argIn(c.args[0], reading)
   if (!Quantity.isDefined(q)) throw new Error(`${c.about}: no value to write`)
   const r = Quantity.encode(q as any, codec as any)
   schemaWrite(codec, q as any, r)
@@ -1170,9 +1173,11 @@ const operate = (c: any): unknown => {
     lastRaw = y
     if (!Quantity.isDefined(y)) return y
     if (c.write === undefined) return valueOf(y)
-    const codec = c.write === "as-given" ?
-      Quantity.makeCodec(vocabulary, { ...plainOptions, unit: { [Dimension.format(y.unit.dimension)]: symbol } }) :
-      Result.succeed(codecs.get("plain")!)
+    // written in the unit asked, named by a codec (a codec writes values, not held units: D78)
+    const codec = Quantity.makeCodec(vocabulary, {
+      ...plainOptions,
+      unit: { [Dimension.format(y.unit.dimension)]: symbol }
+    })
     const t: Result.Result<string, unknown> = Result.isSuccess(codec) ?
       Quantity.encode(y as any, codec.success as any) :
       (codec as any)
@@ -1387,10 +1392,22 @@ const operate = (c: any): unknown => {
       return valueOf(n)
     }
     case "compact": {
-      // the compact unit of the vocabulary, observed by the writing in it; the compact codec writes alike
-      const t = Quantity.encode(Quantity.toCompact(a, vocabulary) as any, codecs.get("plain")! as any)
+      // the compact unit of the vocabulary, held by toCompact: the very unit the compact codec writes in, named by
+      // it (a codec writes values, not held units: D78); held in it, written alike by a codec naming it
+      const held = Quantity.toCompact(a, vocabulary)
       const k = Quantity.encode(a as any, codecs.get("compact")! as any)
-      if (!Result.isSuccess(t) || !Result.isSuccess(k)) return "refused"
+      if (!Result.isSuccess(k)) return "refused"
+      const token = k.success.slice(k.success.indexOf(" ") + 1)
+      const named = Quantity.parseUnit(token, vocabulary)
+      if (!Result.isSuccess(named) || !Quantity.UnitEquivalence(named.success, held.unit)) return "ways-disagree"
+      const t = Quantity.encode(
+        held as any,
+        Result.getOrThrow(Quantity.makeCodec(vocabulary, {
+          ...plainOptions,
+          unit: { [Dimension.format(held.unit.dimension) || "1"]: token }
+        })) as any
+      )
+      if (!Result.isSuccess(t)) return "refused"
       return sameOutcome([{ text: t.success }, { text: k.success }])
     }
     case "roundTrip": {

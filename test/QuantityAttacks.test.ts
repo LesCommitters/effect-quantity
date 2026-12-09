@@ -353,14 +353,15 @@ describe("Quantity under attack, round 6", () => {
     fixedPoint(whole, "0.0001 third", "0 m")
   })
 
-  it("fractions are written in the unit they were written in, as a fixed point", () => {
-    // keeping units, a fraction read is written in its own unit, though the vocabulary names its value's unit
-    // (quantity-spec D71: `1/60 h` is not `1 min`); a symbol written is written again
+  it("fractions are written from their value alone, as a fixed point", () => {
+    // a writing is a function of the value (quantity-spec D78): equal values read from any unit, one text
     const fractions = Result.getOrThrow(Quantity.makeCodec(V, { fractions: true }))
-    fixedPoint(fractions, "1/3 km", "1/3 km")
+    fixedPoint(fractions, "1/3 km", "1000/3 m")
     fixedPoint(fractions, "1000/3 m", "1000/3 m")
-    fixedPoint(fractions, "1000 third", "1000 third")
+    fixedPoint(fractions, "1000 third", "1000/3 m")
     fixedPoint(fractions, "1/7 m", "1/7 m")
+    const inKm = Result.getOrThrow(Quantity.makeCodec(V, { fractions: true, unit: { m: "km" } }))
+    fixedPoint(inKm, "1000/3 m", "1/3 km")
   })
 })
 

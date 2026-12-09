@@ -1619,7 +1619,9 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  * })
  *
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("12.5"), Billing.units["k€"])
- * Quantity.encode(price, Billing) // => Result.succeed("12.5 k€")
+ * // written from its value: in the base unit by default, in the unit a codec names otherwise
+ * Quantity.encode(price, Billing) // => Result.succeed("12500 €")
+ * Quantity.encode(price, Quantity.codec(Billing, { unit: { EUR: "k€" } })) // => Result.succeed("12.5 k€")
  * Quantity.formatUnit(Billing.units.seat) // => "seat"
  * ```
  *
@@ -1732,11 +1734,13 @@ const mergeLexicons = (self: Lexicon, that: Lexicon): Lexicon => {
       fail(`symbol ${JSON.stringify(token)} names ${formatUnit(other)} and ${formatUnit(unit)}`)
     }
   }
-  // Both write a unit: with the same symbol, else the result would depend on the order of the merge
-  // Units keyed by their canonical text: equal units need not be one object once interning stops
+  // Both write a unit a codec chooses unnamed (the base unit, compact's powers of ten: quantity-spec TV4, D78): with
+  // the same symbol, else the result would depend on the order of the merge. A unit of another factor is written only
+  // by a codec naming it. Units keyed by their canonical text: equal units need not be one object once interning stops
   const written = (lexicon: Lexicon): Map<string, string> => {
     const firsts = new Map<string, string>()
     for (const [name, unit] of lexicon.names) {
+      if (unit.numerator !== unit.denominator) continue
       const key = formatUnit(unit)
       if (!firsts.has(key)) firsts.set(key, name)
     }
@@ -1882,17 +1886,14 @@ const roundingModes: ReadonlyArray<BigDecimal.RoundingMode> = [
  *   `mode`, then keeps at least `minimum` of them (all, by default); one
  *   precision for every dimension, or one per dimension, keyed as in `unit`.
  *   Dimensions without one are written exactly.
- * - `unit`: which unit to write in: `"as-is"` (the default), `"compact"`
- *   (as `toCompact`), `"base"` (the dimension's base unit), or a unit to
+ * - `unit`: which unit to write in, chosen from the value alone (never from
+ *   how it was read or computed: quantity-spec D78): `"base"` (the default,
+ *   the dimension's base unit), `"compact"` (as `toCompact`), or a unit to
  *   prefer per dimension, a symbol or symbols combined, such as
  *   `{ EUR: "k€", "m·s^-1": "km/h" }`. As it is, a unit the vocabulary has
  *   no symbol for is written as a power, product or quotient of its symbols
  *   when one is exact (`5 km/h^2`, `3 km^2`, `2.5 mol/L`), the plainest
  *   first; a coherent unit keeps its dimension's normal form (`m·s^-2`).
- *   With `fractions`, a quantity this codec read from a fraction is written
- *   in the unit its text named: `1/60 h` again, not `1 min`, though the two
- *   are equal; `3/2 h` as `1.5 h`. The unit named is kept with that quantity
- *   only: one made by arithmetic is written in the unit it holds.
  * - `fractions`: an amount with no finite decimal in the unit written, and
  *   no precision to round it, is written as an exact fraction of integers
  *   (`1/60 h`, `-5/18 m/s`) rather than failing; the codec reads such
@@ -1924,7 +1925,6 @@ export interface CodecOptions<Units = UnitTable> {
   readonly negative?: "minus" | "parentheses" | undefined
   readonly precision?: Precision | { readonly [dimension: string]: Precision } | undefined
   readonly unit?:
-    | "as-is"
     | "compact"
     | "base"
     // A symbol per dimension, or a ladder of them (quantity-spec D73)
@@ -2033,6 +2033,31 @@ export interface ReadOptions {
 }
 
 /**
+ * How a codec rounds the amounts it writes, in the unit written: to a number
+ * of decimals ({@link Decimals}) or of significant digits
+ * ({@link SignificantDigits}).
+ *
+ * **Example** (Three significant digits)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal, Result } from "effect"
+ * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ *
+ * const three = Quantity.codec(QuantitySI.vocabulary, { precision: { significant: 3, mode: "half-even" } })
+ * const write = (s: string) =>
+ *   Result.getOrThrow(Quantity.encode(Quantity.make(BigDecimal.fromStringUnsafe(s), QuantitySI.units.m), three))
+ * write("12345") // => "12300 m"
+ * write("0.012345") // => "0.0123 m"
+ * write("9.996") // => "10.0 m"
+ * ```
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export type Precision = Decimals | SignificantDigits
+
+/**
  * How many decimals a codec writes: rounded to `scale` places by `mode`,
  * then trailing zeros dropped down to `minimum` places (none dropped by
  * default).
@@ -2041,8 +2066,23 @@ export interface ReadOptions {
  * @category models
  * @since 0.1.0
  */
-export interface Precision extends Rounding {
+export interface Decimals extends Rounding {
   readonly minimum?: number | undefined
+}
+
+/**
+ * How many significant digits a codec writes (quantity-spec D77): the amount
+ * in the unit written, rounded by `mode` at its `significant`-th digit,
+ * trailing zeros kept up to it (`1.50 m` at three); a carry drops a decimal
+ * (`9.996 m` is `10.0 m`); zero is written with `significant - 1` decimals.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.1.0
+ */
+export interface SignificantDigits {
+  readonly significant: number
+  readonly mode: BigDecimal.RoundingMode
 }
 
 type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions[K], undefined> }
@@ -2205,7 +2245,7 @@ export interface Notation {
   readonly position: "after" | "before"
   readonly negative: "minus" | "parentheses"
   readonly precision: Precision | { readonly [dimension: string]: Precision } | undefined
-  readonly unit: "as-is" | "compact" | "base" | UnitChoice
+  readonly unit: "compact" | "base" | UnitChoice
   readonly fractions: boolean
   readonly read: Reading
 }
@@ -2218,7 +2258,7 @@ const plain: Notation = {
   position: "after",
   negative: "minus",
   precision: undefined,
-  unit: "as-is",
+  unit: "base",
   fractions: false,
   read: readings.lenient
 }
@@ -2228,6 +2268,27 @@ const isPrecision = (value: unknown): value is Precision =>
 
 const dimensionKey = (dimension: Dimension.Dimension): string =>
   Dimension.isDimensionless(dimension) ? dimensionlessKey : Dimension.format(dimension)
+
+// The power of ten of the leading digit of n/d, both positive: e with 10^e <= n/d < 10^(e+1)
+const leadingPlace = (n: bigint, d: bigint): number => {
+  const e = n.toString().length - d.toString().length
+  return (e >= 0 ? n < d * tenTo(e) : n * tenTo(-e) < d) ? e - 1 : e
+}
+
+// The decimals a precision writes `self` with in `unit`: its own, or those of its significant digits (D77), a carry
+// dropping one (`9.996` to three digits is `10.0`), zero at `significant - 1`
+const decimalsIn = (precision: Precision, self: QuantityImpl, unit: UnitImpl): Decimals => {
+  if (!("significant" in precision)) return precision
+  const n = precision.significant
+  const mode = precision.mode
+  if (signDigits(self.digits) === 0) return { scale: n - 1, mode }
+  const from = self.unit as UnitImpl
+  const magnitude = BigInt(absDigits(self.digits))
+  const place = self.exponent + from.scale - unit.scale +
+    leadingPlace(magnitude * from.numerator * unit.denominator, from.denominator * unit.numerator)
+  const scale = n - 1 - place
+  return { scale: digitCount(roundedIn(self, unit, scale, mode)) > n ? scale - 1 : scale, mode }
+}
 
 // The precision a notation writes a dimension with, if any
 const precisionFor = (notation: Notation, dimension: Dimension.Dimension): Precision | undefined => {
@@ -2293,6 +2354,14 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
     fail(`invalid space ${JSON.stringify(notation.space)}`)
   }
   const checkPrecision = (precision: Precision): void => {
+    if ("significant" in precision) {
+      // Significant digits (D77): a count of at least one, with no scale nor minimum
+      const n = precision.significant
+      if (!(Number.isSafeInteger(n) && n >= 1)) fail(`invalid number of significant digits ${n}`)
+      if ("scale" in precision || "minimum" in precision) fail("significant digits with a scale or a minimum")
+      if (!roundingModes.includes(precision.mode)) fail(`invalid rounding mode ${JSON.stringify(precision.mode)}`)
+      return
+    }
     if (!Number.isSafeInteger(precision.scale)) fail(`invalid precision scale ${precision.scale}`)
     if (!roundingModes.includes(precision.mode)) fail(`invalid rounding mode ${JSON.stringify(precision.mode)}`)
     const minimum = precision.minimum
@@ -2341,7 +2410,8 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
         listed.push(preferred!)
       }
     }
-  } else if (unit !== "as-is" && unit !== "compact" && unit !== "base") {
+  } else if (unit !== "compact" && unit !== "base") {
+    // `as-is` included: the unit a value was written in is no writing of the value (quantity-spec D78)
     fail(`invalid unit choice ${JSON.stringify(unit)}`)
   }
   const collision = notation.read.anyCase ? caseCollision(lexicon.tokens) : undefined
@@ -2368,6 +2438,7 @@ type NotInteger_<N> = N extends number ? number extends N ? "known only at runti
   : never
   : never
 type BadPrecision<P> = P extends { readonly mode: unknown } ?
+    | NotNatural<P extends { readonly significant: infer N } ? N : never>
     | NotInteger_<P extends { readonly scale: infer S } ? S : never>
     | NotNatural<P extends { readonly minimum: infer M } ? M : never>
     | (P extends { readonly scale: infer S extends number; readonly minimum: infer M extends number } ?
@@ -2415,12 +2486,15 @@ type MismatchedPreferences<Units, P> = {
   [K in keyof P]: MismatchedSymbol<Units, K, P[K] extends ReadonlyArray<infer S> ? S : P[K]>
 }[keyof P]
 
+// The symbol's dimension is the key's, a base, derived (`m^3`, `m·s^-1`) or dimensionless one
 type MismatchedSymbol<Units, K, S> = string extends S ? never :
-  S extends keyof Units ? Units[S] extends Unit<infer E> ? K extends typeof dimensionlessKey ? {} extends E ? never : K
-      : E extends { readonly [_ in K & string]: 1 } ? keyof E extends K ? never : K
-      : K
+  S extends keyof Units ?
+    Units[S] extends Unit<infer E> ?
+      Dimension.IsSame<AsExponentsOf<E>, AsExponentsOf<DimensionOfKey<K>>> extends true ? never : K
     : K
   : K
+
+type AsExponentsOf<T> = T extends Dimension.Exponents ? T : never
 
 /**
  * The compile-time checks `codec`, `encoder` and `decoder` put on their
@@ -2728,11 +2802,11 @@ const readExponentText = (text: string, maximum: number): number => {
 const withinPrecision = (lexicon: Lexicon, self: QuantityImpl): Quantity => {
   const excess = lexicon.notation.read.excessDecimals
   if (excess === "keep") return self
-  const precision = precisionFor(lexicon.notation, self.unit.dimension)
-  // Zero is within every precision, tens and hundreds included
-  if (
-    precision === undefined || signDigits(self.digits) === 0 || strip(self.digits, self.exponent) >= -precision.scale
-  ) return self
+  const given = precisionFor(lexicon.notation, self.unit.dimension)
+  // Zero is within every precision, tens and hundreds included; significant digits count in the unit read (D77)
+  if (given === undefined || signDigits(self.digits) === 0) return self
+  const precision = decimalsIn(given, self, self.unit as UnitImpl)
+  if (strip(self.digits, self.exponent) >= -precision.scale) return self
   if (excess === "reject") return invalid(`more than ${precision.scale} decimals`, "excessDecimals")
   const digits = divideShifted(self.digits, self.exponent + precision.scale, 1, precision.mode)
   return unchecked(self.unit, digits, -precision.scale)
@@ -3015,11 +3089,7 @@ const vulgarFractions: ReadonlyMap<string, readonly [number, number]> = new Map(
   ["⅒", [1, 10]]
 ])
 
-// A fraction read is held in its unit divided by its denominator (`1/60 h`: 1 of h/60, the very unit `min` is); the
-// unit it was written in, kept aside, is the one a writer keeping units writes it in again (quantity-spec D71: `1/60 h`,
-// not `1 min`; `3/2 h` is `1.5 h`). Only quantities read from a fraction have one; arithmetic holds its own unit
-const writtenIn = new WeakMap<Quantity, Unit>()
-
+// A fraction read is held in its unit divided by its denominator (`1/60 h`: 1 of h/60, the very unit `min` is)
 const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => {
   // A sign, an optional whole part, then `n/d` or a fraction character: `1/3 h`, `1 1/2 h`, `1½ h`, `½ h`
   const match =
@@ -3049,13 +3119,11 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
     return invalid(`more digits after a fraction in ${JSON.stringify(input)}`)
   }
   const unit = q.unit as UnitImpl
-  const fraction = unchecked(
+  return unchecked(
     factoredUnit(unit.dimension, unit.scale, unit.numerator, unit.denominator * d),
     q.digits,
     q.exponent
   )
-  writtenIn.set(fraction, unit)
-  return fraction
 }
 
 // Reads `input` with the codec's pattern; `shown` is the text as given, for messages
@@ -6273,7 +6341,9 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  * const vocabulary = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
  * const amount = Quantity.make(BigDecimal.fromBigInt(1500n), vocabulary.units["€"])
  *
- * Quantity.encode(Quantity.toCompact(amount, vocabulary), vocabulary) // => Result.succeed("1.5 k€")
+ * Quantity.UnitEquivalence(Quantity.toCompact(amount, vocabulary).unit, vocabulary.units["k€"]) // => true
+ * // a codec writes the value alone: `compact` writes it so
+ * Quantity.encode(amount, Quantity.codec(vocabulary, { unit: "compact" })) // => Result.succeed("1.5 k€")
  * ```
  *
  * @stability unstable
@@ -6332,21 +6402,36 @@ const compactCandidates = (lexicon: Lexicon, dimension: Dimension.Dimension): Re
     add(unit)
   }
   // No symbol of the dimension: the plainest composition of its base unit takes one prefix, in its numerator (NIST SP
-  // 811 6.2.5: `10 MV/m`, not `10 kV/mm`), among the symbols of the numerator's units; the writer composes the unit
+  // 811 6.2.5: `10 MV/m`, not `10 kV/mm`), among the symbols of the numerator's units; the writer composes the unit.
+  // A square or cube of one base dimension is a power of its symbol (`ms^2`), any other a pair
   if (!named && !Dimension.isDimensionless(dimension)) {
-    const pair = plainestPair(lexicon, uncheckedUnit(dimension, 0))
-    if (pair !== undefined) {
+    const exponents = dimension.exponents
+    const square = exponents.length === 1 && (exponents[0][1] === 2 || exponents[0][1] === 3) ? exponents[0] : undefined
+    const pair = square === undefined ? plainestPair(lexicon, uncheckedUnit(dimension, 0)) : undefined
+    const numerator = square !== undefined
+      ? { name: square[0], scale: 0, i: square[1] }
+      : pair !== undefined
+      ? { name: undefined, scale: pair.a.scale, i: pair.i }
+      : undefined
+    if (numerator !== undefined) {
       for (const [, unit] of lexicon.names) {
-        if (!Dimension.Equivalence(unit.dimension, pair.a.dimension) || unit.scale === pair.a.scale) continue
+        const of = unit.dimension.exponents
+        const fits = numerator.name === undefined
+          ? Dimension.Equivalence(unit.dimension, pair!.a.dimension)
+          : of.length === 1 && of[0][0] === numerator.name && of[0][1] === 1
+        if (!fits || unit.scale === numerator.scale) continue
         const impl = unit as UnitImpl
         if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
-        add(uncheckedUnit(dimension, (unit.scale - pair.a.scale) * pair.i))
+        add(uncheckedUnit(dimension, (unit.scale - numerator.scale) * numerator.i))
       }
     }
   }
   // The base unit is a candidate whether or not a symbol names it (`5 m^3`, not `5000 L`); a symbol naming it comes
   // first, so that it writes it
   add(uncheckedUnit(dimension, 0))
+  // Only units the codec reads (TW21): within its bound on a unit's power of ten, or the vocabulary's own (TR20)
+  const bound = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
+  for (let i = found.length - 1; i >= 0; i--) if (Math.abs(found[i].unit.scale) > bound) found.splice(i, 1)
   // Largest first; a stable sort keeps the order found among equal factors, of which there is one each
   found.sort((a, b) => b.unit.scale - a.unit.scale)
   internal.remember(byDimension, parsedLimit, key, found)
@@ -6631,9 +6716,9 @@ const power = (symbol: string, exponent: number): string => exponent === 1 ? sym
 // A unit written as a power of one symbol or a product or quotient of two (`km^2`, `km/h^2`, `mol/L`), symbols of one
 // dimension each, two of different dimensions; a coherent unit keeps its normal form. Lookups in the symbols' powers:
 // linear
-const composedToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
+// Called for compact candidates only (resolveUnit): each a power or a pair of the vocabulary's symbols by construction
+const composedToken = (lexicon: Lexicon, unit: Unit): string => {
   const decimal = (unit as UnitImpl).decimal
-  if (unit.scale === 0 && decimal) return undefined
   const names = new Set<string>()
   for (const [name] of unit.dimension.exponents) names.add(name)
   const index = powerIndex(lexicon)
@@ -6642,8 +6727,7 @@ const composedToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
   for (const [symbol, j] of index.get(unitKey(unit)) ?? []) {
     if (j !== 1 && (j > 0 || !decimal)) return power(symbol, j)
   }
-  const pair = plainestPair(lexicon, unit)
-  return pair === undefined ? undefined : pair.text
+  return plainestPair(lexicon, unit)!.text
 }
 
 // A symbol that is coherent (factor one), and one that names a base unit (`m`, `kg`, `s`)
@@ -6717,18 +6801,13 @@ const resolveUnit = (lexicon: Lexicon, unit: Unit): readonly [Unit, string | und
   // The unit one is not written (SI Brochure 5.4.7): a number of dimension one is written alone, never by a special
   // name for one (`rad`, `sr` say which quantity is meant, which a number does not), where the codec reads it so
   if (coherent(unit) && Dimension.isDimensionless(unit.dimension)) return alone(lexicon, unit)
-  // Only what the codec's own reader takes: a unit within its power-of-ten bound, an amount alone if it reads one
-  const maximum = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
-  if (Math.abs(unit.scale) <= maximum) {
-    const token = tokenOf(lexicon, unit)
-    if (token !== undefined) return [unit, token]
-    const composed = composedToken(lexicon, unit)
-    if (composed !== undefined) return [unit, composed]
-  }
-  const base = uncheckedUnit(unit.dimension, 0)
-  if (Dimension.isDimensionless(base.dimension)) return alone(lexicon, base)
-  const baseToken = tokenOf(lexicon, base)
-  if (baseToken !== undefined) return [base, baseToken]
+  // The units written unnamed by the codec are base units and compact candidates (quantity-spec D78), the latter
+  // within the reader's bound on a unit's power of ten (compactCandidates, TR20): a symbol's, a composition's, or
+  // the base unit's normal form
+  const token = tokenOf(lexicon, unit)
+  if (token !== undefined) return [unit, token]
+  if (!coherent(unit)) return [unit, composedToken(lexicon, unit)]
+  const base = unit
   // The normal form reads back when each of its names is a token for that very base dimension, its exponents
   // within the reader's bound
   for (const [name, exponent] of base.dimension.exponents) {
@@ -6814,11 +6893,12 @@ const rungOf = (ladder: Ladder, self: QuantityImpl): readonly [QuantityImpl, str
 
 const preferredUnit = (lexicon: Lexicon, choice: UnitChoice, unit: Unit): Unit => {
   const key = dimensionKey(unit.dimension)
-  // Own properties only: a dimension may be named like a prototype property
-  // A symbol the codec does not read (a paired decoder may lack it): the unit as it is
-  if (!Object.hasOwn(choice, key)) return unit
-  // A symbol here: ladders are the writer's (rungOf). One a pair's decoder reads otherwise, or lacks: as if none
-  return writtenUnit(lexicon, choice[key] as string) ?? unit
+  // Own properties only: a dimension may be named like a prototype property. A dimension with no unit preferred, or
+  // a symbol a pair's decoder reads otherwise or lacks: the base unit, a function of the value (quantity-spec D78)
+  const base = uncheckedUnit(unit.dimension, 0)
+  if (!Object.hasOwn(choice, key)) return base
+  // A symbol here: ladders are the writer's (rungOf)
+  return writtenUnit(lexicon, choice[key] as string) ?? base
 }
 
 // The symbol chosen for the unit's dimension, when the codec writes the unit with it
@@ -6842,7 +6922,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
   const digitsOf = notation.group === ""
     ? plainAmount(notation.decimal)
     : (digits: Digits, exponent: number) => writeAmount(digits, exponent, notation)
-  const amountOf = (digits: Digits, exponent: number, precision: Precision | undefined): string => {
+  const amountOf = (digits: Digits, exponent: number, precision: Decimals | undefined): string => {
     if (precision === undefined) {
       // `strip` fills the register first; reading it in the same argument list would see the old value
       const e = strip(digits, exponent)
@@ -6860,9 +6940,7 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     return e > -minimum ? digitsOf(shift(strippedDigits, e + minimum), -minimum) : digitsOf(strippedDigits, e)
   }
   const choice = notation.unit
-  const unitOf: (self: QuantityImpl) => Unit = choice === "as-is"
-    ? notation.fractions ? (self) => writtenIn.get(self) ?? self.unit : (self) => self.unit
-    : choice === "base"
+  const unitOf: (self: QuantityImpl) => Unit = choice === "base"
     ? (self) => uncheckedUnit(self.unit.dimension, 0)
     : choice === "compact"
     ? (self) => compactUnit(lexicon, self) ?? uncheckedUnit(self.unit.dimension, 0)
@@ -6872,10 +6950,10 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
       if (!Array.isArray(entry)) return preferredUnit(lexicon, choice, self.unit)
       ladder = ladders.get(key)
       if (ladder === undefined) ladders.set(key, ladder = ladderOf(lexicon, entry))
-      // none of its symbols written: as if none were preferred
+      // none of its symbols written: as if none were preferred, the base unit
       if (ladder.length === 0) {
         ladder = undefined
-        return self.unit
+        return uncheckedUnit(self.unit.dimension, 0)
       }
       const [one, symbol] = rungOf(ladder, self)
       picked = symbol
@@ -6921,10 +6999,11 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     if (precision !== undefined) {
       // At most two steps: a compact amount is at least one, and stays so rounded to a scale of zero or more
       for (let step = 0; step < 3; step++) {
+        const decimals = decimalsIn(precision, self, chosen as UnitImpl)
         const rounded = unchecked(
           chosen,
-          roundedIn(self, chosen as UnitImpl, precision.scale, precision.mode),
-          -precision.scale
+          roundedIn(self, chosen as UnitImpl, decimals.scale, decimals.mode),
+          -decimals.scale
         ) as QuantityImpl
         let again: Unit
         if (ladder !== undefined) {
@@ -6942,26 +7021,28 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
     }
     let entry = resolved.get(chosen)
     if (entry === undefined) {
-      const [unit, token] = resolveUnit(lexicon, chosen)
-      // The symbol a codec chose for the dimension, rather than the first alias of its unit
-      const named = typeof choice === "object" && unit === chosen ? chosenToken(lexicon, choice, unit) : undefined
-      const written = named ?? token
+      // A unit the codec names (its symbol for the dimension, a ladder's rung) is written so, the codec's reader
+      // reading it (quantity-spec TW22, D73); any other is named by the vocabulary
+      const named = picked ?? (typeof choice === "object" ? chosenToken(lexicon, choice, chosen) : undefined)
+      const [unit, written] = named !== undefined ? [chosen, named] as const : resolveUnit(lexicon, chosen)
       // What follows the amount, joined once: one concatenation per quantity written
       entry = [unit, written, precisionFor(notation, unit.dimension), written === undefined ? "" : space + written]
       internal.remember(resolved, parsedLimit, chosen, entry)
     }
-    // A ladder's symbol, which may be an alias of the unit cached under another symbol
-    const tail = picked === undefined || picked === entry[1] ? entry[3] : space + picked
-    const written = picked ?? entry[1]
+    // A ladder's rung is cached with its symbol: one dimension's unit is always picked so (rungOf returns the first
+    // of equal rungs), never another alias of it
+    const tail = entry[3]
+    const written = entry[1]
     const target = entry[0] as UnitImpl
     const from = self.unit as UnitImpl
+    const decimals = entry[2] === undefined ? undefined : decimalsIn(entry[2], self, target)
     let amount: string
-    if (from.decimal && target.decimal) amount = amountOf(self.digits, exponentIn(self, target), entry[2])
+    if (from.decimal && target.decimal) amount = amountOf(self.digits, exponentIn(self, target), decimals)
     else {
       const e = convertDigits(self.digits, self.exponent, from, target)
-      if (e !== undefined) amount = amountOf(convertedDigits, e, entry[2])
-      else if (entry[2] !== undefined) {
-        amount = amountOf(roundedIn(self, target, entry[2].scale, entry[2].mode), -entry[2].scale, entry[2])
+      if (e !== undefined) amount = amountOf(convertedDigits, e, decimals)
+      else if (decimals !== undefined) {
+        amount = amountOf(roundedIn(self, target, decimals.scale, decimals.mode), -decimals.scale, decimals)
       } else if (notation.fractions) {
         amount = fractionOf(self, target)
       } else {
@@ -7001,9 +7082,10 @@ const makeWriter = (lexicon: Lexicon): (self: QuantityImpl) => string => {
  * const vocabulary = Quantity.vocabulary({ EUR: { "k€": 3 }, seat: {} })
  *
  * const price = Quantity.decodeUnsafe("1.5 k€/seat", vocabulary)
- *
- * Result.getOrThrow(Quantity.encode(price, vocabulary)) // => "1.5 k€/seat"
- * Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("2 k€", vocabulary), vocabulary)) // => "2 k€"
+ * // the base unit by default: the text depends on the value alone
+ * Result.getOrThrow(Quantity.encode(price, vocabulary)) // => "1500 EUR·seat^-1"
+ * const inKilo = Quantity.codec(vocabulary, { unit: { EUR: "k€" } })
+ * Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("2000 EUR", vocabulary), inKilo)) // => "2 k€"
  * ```
  *
  * @see {@link decode} for the inverse operation

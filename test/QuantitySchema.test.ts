@@ -52,7 +52,7 @@ describe("QuantitySchema", () => {
       Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.parseUnitUnsafe("k€/seat", vocabulary))
     )
     await asserts.decoding().fail("1.5 k$", `Invalid Quantity "1.5 k$": unknown unit "k$"`)
-    await asserts.encoding().succeed(Quantity.decodeUnsafe("2 k€", vocabulary), "2 k€")
+    await asserts.encoding().succeed(Quantity.decodeUnsafe("2 k€", vocabulary), "2000 EUR")
     await asserts.encoding().fail(
       Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("l"))),
       "the vocabulary cannot write the unit l"

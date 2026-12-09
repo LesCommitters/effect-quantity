@@ -104,6 +104,22 @@ publishing (no npm token is stored), with provenance.
 Unstable: the API may change between minor versions until 1.0. Developed as a standalone library first, to be proposed
 for integration into Effect once it has proven itself in use.
 
+### Migrating: a codec writes the value, never the unit it was held in
+
+A quantity is a value: `1 km` and `1000 m` are equal, so they are written alike. The unit option `"as-is"` is gone,
+and the default is now `"base"`:
+
+| Before                                                                 | Now                                                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `encode(decode("2 k€"))` gives `2 k€`                                  | gives `2000 €`: the base unit, whatever unit the value was read or computed in   |
+| `{ unit: "as-is" }`                                                    | an invalid codec: choose `"base"`, `"compact"`, or units per dimension           |
+| `{ fractions: true }` writes `1/60 h` back as `1/60 h`                 | writes its value, `60 s`; with `{ fractions: true, unit: { s: "h" } }`, `1/60 h` |
+| a dimension missing from `{ unit: { … } }` is written in its held unit | it is written in its base unit                                                   |
+
+To display a value in a unit, name the unit (`{ unit: { EUR: "k€" } }`, a ladder `{ m: ["mm", "m", "km"] }`, or
+`"compact"`). To give back exactly what someone typed, keep the text they typed beside the value: what was typed is
+part of the input, not of the quantity.
+
 ## License
 
 MIT

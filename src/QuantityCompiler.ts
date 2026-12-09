@@ -24,20 +24,16 @@ const isPrecision = (value: unknown): value is Quantity.Precision =>
 const writerSource = (notation: Quantity.Notation): string | undefined => {
   const precision = notation.precision
   if (notation.unit === "compact" || notation.grouping === "indian") return undefined
-  // Keeping units with fractions: a fraction read is written in the unit it was written in, which the interpreter
-  // alone keeps (quantity-spec D71)
-  if (notation.unit === "as-is" && notation.fractions) return undefined
   // A ladder of units chosen per value (quantity-spec D73): the interpreter writes it
   if (typeof notation.unit === "object" && Object.values(notation.unit).some((entry) => Array.isArray(entry))) {
     return undefined
   }
   if (notation.position === "before" || notation.negative === "parentheses") return undefined
   if (precision !== undefined && !isPrecision(precision)) return undefined
-  if (precision !== undefined && precision.scale < 0) return undefined
+  // significant digits (their scale is the amount's), or tens and coarser: the interpreter writes them
+  if (precision !== undefined && ("significant" in precision || precision.scale < 0)) return undefined
   const literal = JSON.stringify
-  const chosen = notation.unit === "as-is"
-    ? "self.unit"
-    : notation.unit === "base"
+  const chosen = notation.unit === "base"
     ? "R.base(self.unit)"
     : `R.preferred(lexicon, ${literal(notation.unit)}, self.unit)`
   const rounding = precision === undefined
@@ -67,13 +63,12 @@ const writerSource = (notation: Quantity.Notation): string | undefined => {
     const chosen = ${chosen}
     let e = resolved.get(chosen)
     if (e === undefined) {
-      const r = R.resolve(lexicon, chosen)
-      // The symbol a codec chose for the dimension, rather than the first alias of its unit
-      const t = ${
-    typeof notation.unit === "object"
-      ? `(r[0] === chosen ? R.chosenToken(lexicon, ${literal(notation.unit)}, chosen) : undefined) ?? r[1]`
-      : "r[1]"
+      // A unit the codec names is written so (quantity-spec TW22, D73); any other is named by the vocabulary
+      const n = ${
+    typeof notation.unit === "object" ? `R.chosenToken(lexicon, ${literal(notation.unit)}, chosen)` : "undefined"
   }
+      const r = n !== undefined ? [chosen, n] : R.resolve(lexicon, chosen)
+      const t = r[1]
       // What follows the amount, joined once
       e = [r[0], t === undefined ? "" : ${literal(notation.space)} + t]
       if (resolved.size < 1024) resolved.set(chosen, e)

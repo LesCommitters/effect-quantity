@@ -55,7 +55,7 @@ describe("Quantity.merge", () => {
   it("keeps a codec's notation, and refuses two different notations", () => {
     const fr = Quantity.codec(Finance, Quantity.notations.fr)
     const both = merged(fr, Physics)
-    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("1234.5 km", Physics), both)), "1 234,5 km")
+    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("1234.5 km", Physics), both)), "1 234 500 m")
     assertTrue(same(merged(Physics, fr), both))
     // with marks known at compile time this does not compile; built at runtime, it fails
     const en = Result.getOrThrow(Quantity.makeCodec(Physics, Quantity.notations.en))

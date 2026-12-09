@@ -237,13 +237,14 @@ describe("Quantity vocabularies with factors", () => {
   })
 
   it("reads and writes units with factors exactly", () => {
+    const exactly = Quantity.codec(Travel, { fractions: true })
     fc.assert(fc.property(decimal, fc.constantFrom("m", "km", "mi", "ft", "min", "h", "third"), (amount, token) => {
       const text = `${BigDecimal.format(amount)} ${token}`
       const q = Quantity.decodeUnsafe(text, Travel)
-      // written back in its own unit, read back to an equal value
-      const written = Quantity.encode(q, Travel)
+      // written from its value (an exact fraction when it has no finite decimal), read back to an equal value
+      const written = Quantity.encode(q, exactly)
       assertTrue(written._tag === "Success")
-      if (written._tag === "Success") assertTrue(Quantity.equals(Quantity.decodeUnsafe(written.success, Travel), q))
+      if (written._tag === "Success") assertTrue(Quantity.equals(Quantity.decodeUnsafe(written.success, exactly), q))
     }))
     assertTrue(Quantity.equals(Quantity.decodeUnsafe("1 mi", Travel), Quantity.decodeUnsafe("5280 ft", Travel)))
   })
@@ -319,7 +320,11 @@ describe("Quantity vocabularies with derived dimensions", () => {
     assertTrue(Quantity.equals(read("1.5 kN"), read("1500 kg·m/s^2")))
     assertTrue(Quantity.equals(read("36 kmh"), read("10 m/s")))
     assertTrue(Quantity.equals(read("90 km/h"), read("25 m/s")))
-    strictEqual(Result.getOrThrow(Quantity.encode(read("2.5 L"), Physics)), "2.5 L")
+    strictEqual(Result.getOrThrow(Quantity.encode(read("2.5 L"), Physics)), "0.0025 m^3")
+    strictEqual(
+      Result.getOrThrow(Quantity.encode(read("2.5 L"), Quantity.codec(Physics, { unit: { "m^3": "L" } }))),
+      "2.5 L"
+    )
     // typed by the dimension parsed from the key
     const force: Quantity.Unit<Dimension.Divide<{ readonly kg: 1; readonly m: 1 }, { readonly s: 2 }>> = Physics.units.N
     const volume: Quantity.Unit<{ readonly m: 3 }> = Physics.units.L
@@ -435,7 +440,8 @@ describe("Quantity reads what people write, and nothing ambiguous", () => {
 
   it("reads the micro sign and the Greek mu alike, and an en dash as a minus", () => {
     same("5 μm", "5 µm", lenient)
-    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("5 μm", lenient), V)), "5 µm")
+    const micro = Quantity.codec(V, { unit: { m: "µm" } })
+    strictEqual(Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("5 μm", lenient), micro)), "5 µm")
     same("–5 m", "-5 m", lenient)
     assertFalse(ok("–5 m", strict))
   })
