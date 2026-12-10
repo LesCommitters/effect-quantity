@@ -170,7 +170,7 @@ describe("Quantity", () => {
     assertTrue(Result.isSuccess(Quantity.refine(price, EUR)))
     const failure = Quantity.refine(price, Dimension.make("m"))
     assertTrue(Result.isFailure(failure))
-    strictEqual(failure.failure.message, "dimension mismatch: EUR and m")
+    strictEqual(failure.failure.message, "expected a quantity of m, got a quantity of EUR")
     assertTrue(Quantity.hasDimension(EUR)(price))
     assertFalse(Quantity.hasDimension(EUR)(q("1 m")))
   })
@@ -183,7 +183,8 @@ describe("Quantity", () => {
     const percent = Result.getOrThrow(Quantity.refine(q("0.25 %"), Dimension.dimensionless))
     const bp = Result.getOrThrow(Quantity.refineUnit(unit("bp"), Dimension.dimensionless))
     strictEqual(BigDecimal.format(defined(Quantity.convert(percent, bp)).amount), "25")
-    assertTrue(Result.isFailure(Quantity.refineUnit(unit("m"), Dimension.dimensionless)))
+    const notOne = Quantity.refineUnit(unit("m"), Dimension.dimensionless)
+    strictEqual(Result.isFailure(notOne) && notOne.failure.message, "expected a unit of 1, got a unit of m")
     // unknown dimensions are refused at compile time; untyped, differing ones are a defect
     throws(() => Quantity.convert(q("1 €") as any, unit("m") as any), isMismatch)
   })

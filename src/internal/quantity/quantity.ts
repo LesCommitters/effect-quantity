@@ -62,6 +62,9 @@ type ReadsOnly = Decoder & {
   readonly "a vocabulary only reads: to write, make a codec, Quantity.codec(vocabulary, { write: \"fraction\" })": never
 }
 
+// A dimension known at compile time, as a bound: one not known is refused, and the call falls to an overload naming why
+type Known<D extends Exponents> = Unknown<D> extends true ? never : Exponents
+
 // A dimension not fully known: any name, an exponent not a literal, or an exponent that may be absent
 type Unknown<A> = string extends keyof A ? true
   : number extends A[keyof A] ? true
@@ -117,6 +120,10 @@ export interface Rounding<M extends RoundingMode = RoundingMode> {
  * when it is already a multiple, else `"inexact"` (quantity-spec D79). The
  * operation's outcome names `"inexact"` only when its mode may be
  * `"unnecessary"`.
+ *
+ * The modes: `"ceil"`, `"floor"`, `"to-zero"`, `"from-zero"`, `"half-ceil"`,
+ * `"half-floor"`, `"half-to-zero"`, `"half-from-zero"` (what is often called
+ * half up), `"half-even"` (banker's rounding), `"half-odd"` and `"unnecessary"`.
  *
  * **Example** (Cents, exactly or not at all)
  *
@@ -1743,6 +1750,12 @@ const mismatch = (self: Unit, that: Unit): QuantityError =>
     message: `dimension mismatch: ${Dimension.format(self.dimension)} and ${Dimension.format(that.dimension)}`
   })
 
+// A refinement's refusal: what was expected, then what came
+const notOf = (kind: string, expected: Dimension.Dimension, got: Dimension.Dimension): QuantityError =>
+  new QuantityError({
+    message: `expected a ${kind} of ${Dimension.format(expected)}, got a ${kind} of ${Dimension.format(got)}`
+  })
+
 const assertSameDimension = (self: Unit, that: Unit): void => {
   if (!Dimension.Equivalence(self.dimension, that.dimension)) throw mismatch(self, that)
 }
@@ -1815,7 +1828,7 @@ export const refine: {
   (self: Quantity, dimension: Dimension.Dimension): Result.Result<Quantity, QuantityError> =>
     Dimension.Equivalence(self.unit.dimension, dimension)
       ? Result.succeed(self)
-      : Result.fail(mismatch(self.unit, uncheckedUnit(dimension, 0)))
+      : Result.fail(notOf("quantity", dimension, self.unit.dimension))
 )
 
 /**
@@ -1856,7 +1869,7 @@ export const refineUnit: {
   (self: Unit, dimension: Dimension.Dimension): Result.Result<Unit, QuantityError> =>
     Dimension.Equivalence(self.dimension, dimension)
       ? Result.succeed(self)
-      : Result.fail(mismatch(self, uncheckedUnit(dimension, 0)))
+      : Result.fail(notOf("unit", dimension, self.dimension))
 )
 
 /**
@@ -3461,10 +3474,15 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  * @category math
  * @since 0.1.0
  */
-export const sumAll = <const C extends ReadonlyArray<Quantity>>(
-  collection: C & NonEmptySameAs<C>
-): C extends readonly [Quantity<infer D>, ...ReadonlyArray<unknown>] ? Quantity<D> : never =>
-  makeReducerSum((collection as ReadonlyArray<Quantity>)[0].unit).combineAll(collection) as any
+export const sumAll: {
+  // The check of the dimension is a bound on D, not a part of the parameter: a parameter's part would be the
+  // contextual type of the elements, and an element that is a generic call (multiply) would no longer infer
+  <D extends Known<D>>(collection: readonly [Quantity<D>, ...Array<Quantity<D>>]): Quantity<D>
+  // Last, so that a refusal is told by it, naming its cause
+  <const C extends ReadonlyArray<Quantity>>(
+    collection: C & NonEmptySameAs<C>
+  ): C extends readonly [Quantity<infer D>, ...ReadonlyArray<unknown>] ? Quantity<D> : never
+} = (collection: ReadonlyArray<Quantity>): any => makeReducerSum(collection[0].unit).combineAll(collection)
 
 // What sumAll takes, each refusal naming its cause: a list known to be non-empty (a tuple, or an array guarded),
 // its dimension known and the same throughout

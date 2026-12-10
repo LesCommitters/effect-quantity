@@ -115,6 +115,38 @@ function unitsOf<U extends Quantity.UnitTable>(vocabulary: Quantity.Vocabulary<U
 /**
  * The units of the SI vocabulary, by symbol.
  *
+ * **Symbols** by dimension, besides the dimension written as a unit (`m`, `m^2`):
+ *
+ * - `m`: `km`, `dm`, `cm`, `mm`, `µm`, `nm`, `in`, `ft`, `yd`, `mi`, `nmi`, `au`
+ * - `kg`: `g`, `mg`, `µg`, `t`, `lb`, `oz`
+ * - `s`: `ms`, `µs`, `ns`, `min`, `h`, `d`
+ * - `A`: `mA`, `kA`
+ * - `K`: `mK`
+ * - `mol`: `mmol`, `µmol`
+ * - `cd`: `lm`
+ * - `1`: `%`, `‰`, `ppm`
+ * - `m^2`: `ha`
+ * - `m^3`: `L`, `l`, `mL`
+ * - `s^-1`: `Hz`, `kHz`, `MHz`, `GHz`, `Bq`
+ * - `cd·m^-2`: `lx`
+ * - `m^2·s^-2`: `Gy`, `Sv`
+ * - `mol·s^-1`: `kat`
+ * - `A^-1·kg·s^-2`: `T`
+ * - `A^-1·kg·m^2·s^-2`: `Wb`
+ * - `A^-2·kg·m^2·s^-2`: `H`
+ * - `A^2·kg^-1·m^-2·s^4`: `F`, `µF`, `nF`, `pF`
+ * - `A^2·kg^-1·m^-2·s^3`: `S`
+ * - `kg·m·s^-2`: `N`, `kN`
+ * - `kg·m^-1·s^-2`: `Pa`, `hPa`, `kPa`, `MPa`, `bar`
+ * - `kg·m^2·s^-2`: `J`, `kJ`, `MJ`, `Wh`, `kWh`
+ * - `kg·m^2·s^-3`: `W`, `kW`, `MW`
+ * - `A·s`: `C`
+ * - `A^-1·kg·m^2·s^-3`: `V`, `mV`, `kV`, `MV`
+ * - `A^-2·kg·m^2·s^-3`: `Ω`, `kΩ`
+ * - `m·s^-2`: `Gal`
+ *
+ * (generated from the vocabulary by scripts/quantity/generate.ts)
+ *
  * @stability unstable
  * @category units
  * @since 0.1.0

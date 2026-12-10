@@ -119,6 +119,37 @@ if (!Quantity.isDefined(parts)) throw new Error(parts)
 deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
 ```
 
+### A cart: prices per item, a percentage, rounded where shown
+
+```ts
+import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
+const euro = Quantity.makeUnit(Dimension.make("EUR"))
+const item = Quantity.makeUnit(Dimension.make("item"))
+const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.divideUnit(euro, item))
+const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
+
+const subtotal = Quantity.sumAll([
+  Quantity.multiply(price("19.99"), count("3")),
+  Quantity.multiply(price("5.01"), count("2"))
+])
+
+// A percentage is a number with a unit of dimension one: euros times 20 % is euros
+const vat = Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"]))
+const total = Quantity.sum(subtotal, vat)
+
+// Rounded once, where it is shown
+const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+const receipt = Quantity.codec(Money, { write: { scale: 2, mode: "half-even" } })
+const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, receipt))
+strictEqual(write(subtotal), "69.99 €")
+strictEqual(write(vat), "14.00 €")
+strictEqual(write(total), "83.99 €")
+```
+
 ### Converting and displaying
 
 ```ts
@@ -138,6 +169,9 @@ if (!Quantity.isDefined(speed)) throw new Error(speed)
 const kmh = Quantity.convert(speed, Quantity.divideUnit(km, h))
 if (!Quantity.isDefined(kmh)) throw new Error(kmh)
 
+// format writes the value itself, in base units, for logs and keys: the unit it was made in is not part of it
+strictEqual(Quantity.format(kmh), "2813/480 m·s^-1")
+
 // Display: a codec chooses the unit (keys are dimensions) and how to write what has no finite decimal
 const display = Quantity.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },
@@ -147,6 +181,33 @@ const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, dis
 strictEqual(write(speed), "21.1 km/h")
 strictEqual(write(distance), "42.2 km")
 strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")
+```
+
+### Reading what people type
+
+```ts
+import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// People type amounts in their notation: a decoder reads the notation it is made with
+const french = Quantity.decoder(QuantitySI.vocabulary, { ...Quantity.notations.fr })
+const english = Quantity.decoder(QuantitySI.vocabulary, { ...Quantity.notations.en })
+
+// A length from a form: read, then refined to a length, or refused with a message to show
+const length = (text: string, decoder: Quantity.Decoder) =>
+  Quantity.decode(text, decoder).pipe(Result.flatMap(Quantity.refine(Dimension.make("m"))))
+const shown = (text: string, decoder: Quantity.Decoder) =>
+  Result.match(length(text, decoder), { onSuccess: Quantity.format, onFailure: (e) => e.message })
+
+strictEqual(shown("12,5 km", french), "12500 m")
+strictEqual(shown("1,234.5 m", english), "1234.5 m")
+strictEqual(shown("12.5 kg", english), "expected a quantity of m, got a quantity of kg")
+strictEqual(shown("12.5 kmm", english), "Invalid Quantity \"12.5 kmm\": unknown unit \"kmm\"")
+strictEqual(
+  shown("12.5 km", french),
+  "Invalid Quantity \"12.5 km\": invalid amount: this codec reads amounts written as \"1\u202F234,5\"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)"
+)
 ```
 
 ### Storing: JSON, one dimension at a boundary, text
@@ -227,6 +288,26 @@ strictEqual(Quantity.format(gap), "25 K")
 const warmer = QuantityPoint.translate(room, Quantity.make(BigDecimal.fromStringUnsafe("5"), QuantitySI.units.K))
 if (!Quantity.isDefined(warmer)) throw new Error(warmer)
 strictEqual(QuantityPoint.format(warmer), "25 °C")
+
+// The mean of readings: points do not add, so it is the first reading moved by the mean of the differences to it
+const readings = ["20.5", "22", "19.25"].map((t) =>
+  QuantityPoint.makeUnsafe(BigDecimal.fromStringUnsafe(t), QuantitySI.celsius)
+)
+const [first, ...rest] = readings
+if (first === undefined) throw new Error("no reading")
+const spread = Quantity.makeReducerSum(QuantitySI.units.K).combineAll(
+  rest.map((r) => QuantityPoint.difference(r, first))
+)
+const shift = Quantity.divide(spread, Quantity.make(BigDecimal.fromStringUnsafe(String(readings.length)), Quantity.one))
+if (!Quantity.isDefined(shift)) throw new Error(shift)
+const mean = QuantityPoint.translate(first, shift)
+if (!Quantity.isDefined(mean)) throw new Error(mean)
+strictEqual(QuantityPoint.format(mean), "247/12 °C")
+
+// Shown to a tenth of a degree, in Fahrenheit
+const shown = QuantityPoint.convertRounded(mean, QuantitySI.fahrenheit, { scale: 1, mode: "half-even" })
+if (!Quantity.isDefined(shown)) throw new Error(shown)
+strictEqual(QuantityPoint.format(shown), "69 °F")
 ```
 
 ## Modules

@@ -679,6 +679,18 @@ describe("Quantity.sumAll", () => {
     if (Array.isReadonlyArrayNonEmpty(list)) {
       expect(Quantity.sumAll(list)).type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
     }
+    // a literal of computed quantities is a tuple
+    const perSeat = Quantity.divideUnit(EUR, seat)
+    const perSeatTimesSeats = () => Quantity.multiply(Quantity.make(amount, perSeat), seats)
+    expect(Quantity.sumAll([perSeatTimesSeats(), perSeatTimesSeats()])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
+    expect(Quantity.sumAll([Quantity.multiply(Quantity.make(amount, perSeat), seats)])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
+    expect(Quantity.sumAll([Quantity.multiply(Quantity.make(amount, perSeat), seats), euros])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
     // @ts-expect-error an array may be empty
     Quantity.sumAll(list)
     // @ts-expect-error no quantity to sum

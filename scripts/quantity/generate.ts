@@ -13,6 +13,9 @@ export const siPath = join(pkg, "test", "fixtures", "quantity-spec", "spec", "vo
 export const targetPath = join(pkg, "src", "QuantitySI.ts")
 export const begin = "  // generated from the quantity-spec SI vocabulary (scripts/quantity/generate.ts): do not edit"
 export const end = "  // end of the generated vocabulary"
+// The symbols listed in the documentation of `units`, by dimension
+export const symbolsBegin = " * **Symbols** by dimension, besides the dimension written as a unit (`m`, `m^2`):"
+export const symbolsEnd = " * (generated from the vocabulary by scripts/quantity/generate.ts)"
 
 const key = (k: string): string => /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)
 const factor = (f: number | string): string => typeof f === "number" ? String(f) : JSON.stringify(f)
@@ -45,13 +48,25 @@ export const vocabularySource = (si: SpecVocabulary): string => {
   return [begin, ...lines, end].join("\n")
 }
 
-/** The source of src/QuantitySI.ts with its generated block replaced. */
-export const generated = (source: string, si: SpecVocabulary): string => {
-  const i = source.indexOf(begin)
-  const j = source.indexOf(end)
-  if (i < 0 || j < i) throw new Error(`${targetPath}: no generated block`)
-  return source.slice(0, i) + vocabularySource(si) + source.slice(j + end.length)
+export const symbolsSource = (si: SpecVocabulary): string => {
+  const lines = si.vocabulary.flatMap(({ dimension, units }) => {
+    const symbols = units.filter(([symbol]) => !symbol.includes("·")).map(([s]) => `\`${s}\``)
+    return symbols.length === 0 ? [] : [` * - \`${dimension}\`: ${symbols.join(", ")}`]
+  })
+  return [symbolsBegin, " *", ...lines, " *", symbolsEnd].join("\n")
 }
+
+// Replaces the text from `from` through `to` with `by`
+const replaced = (source: string, from: string, to: string, by: string): string => {
+  const i = source.indexOf(from)
+  const j = source.indexOf(to, i)
+  if (i < 0 || j < i) throw new Error(`${targetPath}: no generated block ${JSON.stringify(from)}`)
+  return source.slice(0, i) + by + source.slice(j + to.length)
+}
+
+/** The source of src/QuantitySI.ts with its generated blocks replaced. */
+export const generated = (source: string, si: SpecVocabulary): string =>
+  replaced(replaced(source, begin, end, vocabularySource(si)), symbolsBegin, symbolsEnd, symbolsSource(si))
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const source = readFileSync(targetPath, "utf8")
