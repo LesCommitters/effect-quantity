@@ -417,13 +417,15 @@ describe("Quantity codecs", () => {
       }
       // reported as an amount, not as a strange unit
       for (const input of ["(12)) €", "(12) (€)"]) {
-        strictEqual(
-          failure(Quantity.decode(input, accounts)),
-          `Invalid Quantity ${JSON.stringify(input)}: invalid amount ${JSON.stringify(input)}`
+        assertTrue(
+          failure(Quantity.decode(input, accounts)).startsWith(`Invalid Quantity ${JSON.stringify(input)}: invalid amount: `)
         )
       }
       const lenient = Quantity.codec(Billing, { ...Quantity.notations.en, write: "fraction" })
-      strictEqual(failure(Quantity.decode("€(12)", lenient)), `Invalid Quantity "€(12)": invalid amount "€(12)"`)
+      strictEqual(
+        failure(Quantity.decode("€(12)", lenient)),
+        `Invalid Quantity "€(12)": an amount in parentheses: read with { read: { parentheses: true } }`
+      )
     })
     it("reads a unit before only when asked, or when the profile writes one there", () => {
       reads("€12", Quantity.codec(Billing, { ...Quantity.notations.en, write: "fraction" }), euros("12"))

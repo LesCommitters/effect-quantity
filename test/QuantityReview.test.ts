@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityCompiler } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCompiler, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 
 const written = (r: Result.Result<string, Quantity.QuantityError>) =>
@@ -70,5 +70,19 @@ describe("Quantity review findings", () => {
     const a = Result.getOrThrow(Quantity.makeVocabulary({ Xyz: { a: 0 } }))
     const b = Result.getOrThrow(Quantity.makeVocabulary({ Xyz: { b: 0 } }))
     assertTrue(Result.isFailure(Quantity.merge(a, b)))
+  })
+
+  it("first contact: a refusal says which reading option reads the text, and quotes it once", () => {
+    const told = (text: string, codec: Quantity.Decoder) =>
+      Result.match(Quantity.decode(text, codec), { onSuccess: () => "read", onFailure: (e) => e.message })
+    const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+    strictEqual(
+      told("3 h 20 min", Result.getOrThrow(Quantity.makeCodec(QuantitySI.vocabulary, { write: "fraction" }))),
+      `Invalid Quantity "3 h 20 min": a compound amount (1 h 30 min): read with { read: { compound: true } }`
+    )
+    strictEqual(
+      told("12.50 EUR", Quantity.decoder(Money, { ...Quantity.notations.fr })),
+      `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"`
+    )
   })
 })
