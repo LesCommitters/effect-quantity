@@ -86,6 +86,14 @@ export const schemaValue = (q: Quantity.Quantity): void => {
       () => `JSON form of ${Quantity.format(q)} refused`
     )
   }
+  // QuantityOf: a quantity is one of its own dimension, and of no other (a dimension's next base added)
+  const own = Schema.decodeUnknownResult(QuantitySchema.QuantityOf(q.unit.dimension))(q)
+  check(Result.isSuccess(own) && same(own.success, q), () => `${Quantity.format(q)} not a QuantityOf its dimension`)
+  const other = Dimension.multiply(q.unit.dimension, Dimension.make("other"))
+  check(
+    Result.isFailure(Schema.decodeUnknownResult(QuantitySchema.QuantityOf(other))(q)),
+    () => `${Quantity.format(q)} a QuantityOf ${Dimension.format(other)}`
+  )
   for (const unit of [q.unit, Quantity.makeUnit(q.unit.dimension)]) {
     const s = amountIn(unit)
     const text = Schema.encodeUnknownResult(s)(q)

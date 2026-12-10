@@ -308,6 +308,9 @@ describe("Quantity", () => {
     >()
     const Price = QuantitySchema.Quantity.pipe(Schema.refine(Quantity.hasDimension(Dimension.make("EUR"))))
     expect<typeof Price.Type>().type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    const Euros = QuantitySchema.QuantityOf(Dimension.make("EUR"))
+    expect<typeof Euros.Type>().type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    expect<typeof Euros.Encoded>().type.toBe<Quantity.Quantity>()
   })
 })
 
