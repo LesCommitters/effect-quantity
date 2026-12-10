@@ -85,4 +85,14 @@ describe("Quantity review findings", () => {
       `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"`
     )
   })
+
+  it("a host error is never a QuantityError: only a dimension past its range is out-of-range", () => {
+    const q = Quantity.make(BigDecimal.fromStringUnsafe("5"), QuantitySI.units.m)
+    try {
+      Quantity.multiply(q, 3 as any)
+      assertTrue(false, "multiplied by a number as a quantity")
+    } catch (error) {
+      assertTrue(!Quantity.isQuantityError(error), String(error))
+    }
+  })
 })

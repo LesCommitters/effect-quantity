@@ -1011,8 +1011,10 @@ const withinDimension = <A>(f: () => A): A => {
   try {
     return f()
   } catch (e) {
-    // Dimension arithmetic throws only DimensionError (an exponent past the safe integers): past the range
-    throw new QuantityError({ message: (e as Dimension.DimensionError).message, reason: "out-of-range" })
+    // Dimension arithmetic throws DimensionError for an exponent past the safe integers: past the range. Anything
+    // else is the caller's defect (a value its types refuse), never a reason
+    if (!Dimension.isDimensionError(e)) throw e
+    throw new QuantityError({ message: e.message, reason: "out-of-range" })
   }
 }
 
