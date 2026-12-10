@@ -5,7 +5,7 @@ whole suite it agrees with. Until 1.0, a minor version may change behaviour; eac
 
 ## 0.4.0
 
-Agrees with every case and property of quantity-spec 0.9.1.
+Agrees with every case and property of quantity-spec 0.9.2.
 
 `Quantity` was one flat module of some 130 names, quantities, units, vocabularies and codecs together. It is now three,
 and nothing is removed yet: every moved or renamed name stays in `Quantity`, marked `@deprecated`, as the same binding,
@@ -19,6 +19,8 @@ until 0.5.0.
   `isVocabulary`, `merge`, `codec`, `decoder`, `encoder`, `make`, `notations`, `readings`, `decode`, `decodeUnsafe`,
   `encode`, and their types.
 - `Unit.exponent`: the power of ten of a unit's factor.
+- `QuantityPoint.between` and `QuantityPoint.clamp`, as `Quantity` has them: a point within a range of points of its
+  dimension, on any scales, the bounds included; clamping to an empty range is `"out-of-domain"` (quantity-spec D82).
 
 ### Changed
 

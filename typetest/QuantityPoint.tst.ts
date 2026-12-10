@@ -21,6 +21,11 @@ describe("QuantityPoint", () => {
     expect(QuantityPoint.isGreaterThanOrEqualTo).type.not.toBeCallableWith(warm, high)
     expect(QuantityPoint.min).type.not.toBeCallableWith(warm, high)
     expect(QuantityPoint.equals(high)).type.not.toBeCallableWith(warm)
+    expect(QuantityPoint.between(warm, { minimum: cold, maximum: warm })).type.toBe<boolean>()
+    expect(pipe(warm, QuantityPoint.clamp({ minimum: cold, maximum: warm }))).type.toBe<
+      Quantity.Outcome<QuantityPoint.Point<{ readonly K: 1 }>, "out-of-domain">
+    >()
+    expect(QuantityPoint.clamp).type.not.toBeCallableWith(high, { minimum: cold, maximum: warm })
   })
 
   it("keeps the dimension of its scale", () => {
