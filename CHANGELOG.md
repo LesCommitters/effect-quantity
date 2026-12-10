@@ -49,7 +49,7 @@ Agrees with every case and property of quantity-spec 0.9.0.
   default: `write: "fraction"` (exactly: a decimal where one is finite, else a reduced fraction, read back), a
   precision, or one per dimension with `"*"` for the others. It replaces `fractions` and `precision`, which are
   refused at runtime rather than ignored, as is any option a codec has not (quantity-spec D80). A codec or encoder of a vocabulary without `write` does not compile, and
-  fails when made from options known only at runtime. See the README's migration section.
+  fails when made from options known only at runtime. See Migrating below.
 - A vocabulary reads and writes nothing: it is a `Decoder`, no longer an `Encoder`; `encode` takes a codec.
 - `WritingReason` drops `"non-terminating"`: every codec writes what has no finite decimal as it states.
 
@@ -62,6 +62,27 @@ Agrees with every case and property of quantity-spec 0.9.0.
 - `merge` keeps the `write` one side states, refuses two different ones, and gives a vocabulary when neither writes
   (`Merged`, `CodecBase`).
 - `toCompact` takes a vocabulary.
+
+### Migrating: a codec states how it writes
+
+Some values have no finite decimal in the unit written (80 km/h is 200/9 m/s). Writing them is a choice, so a codec
+states it, with no default: `write: "fraction"` writes every value exactly (a decimal where one is finite, else a
+reduced fraction that the codec reads back), a precision rounds every value as it says, and one per dimension needs
+`"*"` for the dimensions it does not name. A vocabulary reads, and writes nothing.
+
+| 0.2                                                       | 0.3                                                                    |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `encode(q, vocabulary)`                                   | `encode(q, codec(vocabulary, { write: "fraction" }))`                  |
+| `codec(vocabulary, {})`, refusing what has no decimal     | `{ write: "fraction" }`, or a precision with the mode `"unnecessary"`  |
+| `{ fractions: true }`                                     | `{ write: "fraction" }`                                                |
+| `{ precision: { scale: 2, mode: "half-even" } }`          | `{ write: { scale: 2, mode: "half-even" } }`                           |
+| `{ precision: { EUR: { scale: 2, mode: "half-even" } } }` | `{ write: { EUR: { scale: 2, mode: "half-even" }, "*": "fraction" } }` |
+| `codec(vocabulary, notations.fr)`                         | `codec(vocabulary, { ...notations.fr, write: "fraction" })`            |
+| a codec only for reading                                  | `decoder(vocabulary, { read: … })`, or `decode` with the vocabulary    |
+
+`fractions` and `precision` are refused when given at runtime, rather than ignored. The rounding mode `"unnecessary"`
+rounds nothing: `round`, `prorate`, `convertRounded`, `divideRounded`, `ratioRounded` and a codec's precision give
+`"inexact"` where rounding would change the value.
 
 ### Removed
 
@@ -76,7 +97,7 @@ Agrees with every case and property of quantity-spec 0.8.0.
 
 - A codec writes the value, never the unit it was held in: `1 km` and `1000 m` are equal, so they are written alike.
   The unit option `"as-is"` is gone, the default is `"base"`, and a dimension left out of `{ unit: { … } }` is written
-  in its base unit. See the README's migration section.
+  in its base unit. See Migrating below.
 - A number of dimension one is written alone, never with a special name for one (`rad`, `sr`).
 - Reading and writing refusals name their reason (`QuantityError` carries it); bounds carry theirs.
 
@@ -97,6 +118,22 @@ Agrees with every case and property of quantity-spec 0.8.0.
 - `compact` finds its candidates once per codec and dimension (53 µs to under 1 µs a write).
 - Exact arithmetic: Lehmer's gcd, conversions reduced once per pair of units, small factors in doubles, terminating
   quotients in doubles (twice as fast).
+
+### Migrating: a codec writes the value, never the unit it was held in
+
+A quantity is a value: `1 km` and `1000 m` are equal, so they are written alike. The unit option `"as-is"` is gone,
+and the default is now `"base"`:
+
+| Before                                                                 | Now                                                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `encode(decode("2 k€"))` gives `2 k€`                                  | gives `2000 €`: the base unit, whatever unit the value was read or computed in   |
+| `{ unit: "as-is" }`                                                    | an invalid codec: choose `"base"`, `"compact"`, or units per dimension           |
+| `{ fractions: true }` writes `1/60 h` back as `1/60 h`                 | writes its value, `60 s`; with `{ fractions: true, unit: { s: "h" } }`, `1/60 h` |
+| a dimension missing from `{ unit: { … } }` is written in its held unit | it is written in its base unit                                                   |
+
+To display a value in a unit, name the unit (`{ unit: { EUR: "k€" } }`, a ladder `{ m: ["mm", "m", "km"] }`, or
+`"compact"`). To give back exactly what someone typed, keep the text they typed beside the value: what was typed is
+part of the input, not of the quantity.
 
 ## 0.1.1
 
