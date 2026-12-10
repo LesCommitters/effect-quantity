@@ -119,12 +119,12 @@ if (!Quantity.isDefined(parts)) throw new Error(parts)
 deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
 ```
 
-### A cart: prices per item, a percentage, rounded where shown
+### A cart: prices per item, a percentage, an invoice that adds up
 
 ```ts
 import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
-import { strictEqual } from "node:assert"
+import { deepStrictEqual, strictEqual } from "node:assert"
 
 // A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
 const euro = Quantity.makeUnit(Dimension.make("EUR"))
@@ -132,22 +132,70 @@ const item = Quantity.makeUnit(Dimension.make("item"))
 const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.divideUnit(euro, item))
 const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
 
-const subtotal = Quantity.sumAll([
-  Quantity.multiply(price("19.99"), count("3")),
-  Quantity.multiply(price("5.01"), count("2"))
-])
+// An invoice rounds each amount it prints to the cent, then adds the rounded amounts: what it prints adds up
+const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro)
+const toCent = (amount: Quantity.Quantity<{ readonly EUR: 1 }>) => {
+  const rounded = Quantity.round(amount, { quantum: cent, mode: "half-even" })
+  if (!Quantity.isDefined(rounded)) throw new Error(rounded)
+  return rounded
+}
+const lines = [
+  toCent(Quantity.multiply(price("0.333"), count("3"))),
+  toCent(Quantity.multiply(price("5.01"), count("2")))
+] as const
+const subtotal = Quantity.sumAll(lines)
 
 // A percentage is a number with a unit of dimension one: euros times 20 % is euros
-const vat = Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"]))
+const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"])))
 const total = Quantity.sum(subtotal, vat)
 
-// Rounded once, where it is shown
+// Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
 const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-const receipt = Quantity.codec(Money, { write: { scale: 2, mode: "half-even" } })
+const receipt = Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
 const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, receipt))
-strictEqual(write(subtotal), "69.99 €")
-strictEqual(write(vat), "14.00 €")
-strictEqual(write(total), "83.99 €")
+deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
+strictEqual(write(subtotal), "11.02 €")
+strictEqual(write(vat), "2.20 €")
+strictEqual(write(total), "13.22 €")
+```
+
+### Currencies: a rate is a quantity, minor units
+
+```ts
+import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
+const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+const USD = Quantity.makeUnit(Dimension.make("USD"))
+const amount = BigDecimal.fromStringUnsafe
+const rate = Quantity.make(amount("1.0832"), Quantity.divideUnit(USD, EUR))
+
+// Euros times dollars per euro is dollars: exact, then rounded once, to the dollar cent
+const price = Quantity.make(amount("19.99"), EUR)
+const charged = Quantity.round(Quantity.multiply(price, rate), {
+  quantum: Quantity.make(amount("0.01"), USD),
+  mode: "half-even"
+})
+if (!Quantity.isDefined(charged)) throw new Error(charged)
+
+// Back to euros: the inverse of a rate rarely has a finite decimal, so the division rounds, in the unit asked
+const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-even", unit: EUR })
+if (!Quantity.isDefined(refunded)) throw new Error(refunded)
+
+const Money = Quantity.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
+const write = (q: Quantity.Quantity) =>
+  Result.getOrThrow(Quantity.encode(q, Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
+strictEqual(write(charged), "21.65 $")
+strictEqual(write(refunded), "19.99 €")
+
+// Minor units, as payment APIs and integer columns take them: the amount counted in cents, and back
+const usCent = Quantity.make(amount("0.01"), USD)
+const cents = Quantity.ratio(charged, usCent)
+if (!Quantity.isDefined(cents)) throw new Error(cents)
+strictEqual(Quantity.format(cents), "2165")
+strictEqual(write(Quantity.timesBigInt(usCent, 2165n)), "21.65 $")
 ```
 
 ### Converting and displaying

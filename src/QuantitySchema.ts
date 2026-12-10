@@ -723,7 +723,7 @@ const fixedReviver = (id: string, schema: Schema.Top): SchemaRepresentation.Decl
  * Reviver for persisted {@link Dimension} declarations.
  *
  * @see {@link revivers} for every reviver of this module
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const DimensionReviver: SchemaRepresentation.DeclarationReviver<null> = fixedReviver(
@@ -735,7 +735,7 @@ export const DimensionReviver: SchemaRepresentation.DeclarationReviver<null> = f
  * Reviver for persisted {@link Quantity} declarations.
  *
  * @see {@link revivers} for every reviver of this module
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const QuantityReviver: SchemaRepresentation.DeclarationReviver<null> = fixedReviver(
@@ -760,7 +760,7 @@ const boundReviver = <K extends string>(
  *
  * @see {@link revivers} for every reviver of this module
  * @stability unstable
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const isGreaterThanQuantityReviver: SchemaRepresentation.FilterReviver<{
@@ -776,7 +776,7 @@ export const isGreaterThanQuantityReviver: SchemaRepresentation.FilterReviver<{
  *
  * @see {@link revivers} for every reviver of this module
  * @stability unstable
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const isGreaterThanOrEqualToQuantityReviver: SchemaRepresentation.FilterReviver<{
@@ -792,7 +792,7 @@ export const isGreaterThanOrEqualToQuantityReviver: SchemaRepresentation.FilterR
  *
  * @see {@link revivers} for every reviver of this module
  * @stability unstable
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const isLessThanQuantityReviver: SchemaRepresentation.FilterReviver<{
@@ -808,7 +808,7 @@ export const isLessThanQuantityReviver: SchemaRepresentation.FilterReviver<{
  *
  * @see {@link revivers} for every reviver of this module
  * @stability unstable
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const isLessThanOrEqualToQuantityReviver: SchemaRepresentation.FilterReviver<{
@@ -824,7 +824,7 @@ export const isLessThanOrEqualToQuantityReviver: SchemaRepresentation.FilterRevi
  *
  * @see {@link revivers} for every reviver of this module
  * @stability unstable
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const isBetweenQuantityReviver: SchemaRepresentation.FilterReviver<{
@@ -866,7 +866,7 @@ export const isBetweenQuantityReviver: SchemaRepresentation.FilterReviver<{
  * Schema.is(revived as typeof Length)(metres("1")) // => false
  * ```
  *
- * @category representation
+ * @category schemas
  * @since 0.1.0
  */
 export const revivers: ReadonlyArray<SchemaRepresentation.AnyReviver> = [

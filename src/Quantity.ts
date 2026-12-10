@@ -76,7 +76,6 @@ export {
   encoder,
   type EncoderOptions,
   makeCodec,
-  type Notation,
   notations,
   type Precision,
   readings,
@@ -86,12 +85,10 @@ export {
   type UnitText,
   type Write
 } from "./internal/quantity/codec.ts"
-export { type CompiledWriter, compilerAccess } from "./internal/quantity/compiler.ts"
 export {
   abs,
   allocate,
   between,
-  canonicalAmount,
   ceil,
   clamp,
   type Convention,

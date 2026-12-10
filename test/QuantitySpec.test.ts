@@ -762,13 +762,13 @@ const operatePoints = (c: any): unknown => {
     case "isGreaterThan":
       return isP(a) && isP(b) ? QuantityPoint.isGreaterThan(a.point, b.point) : "refused"
     case "isLessThanOrEqualTo":
-      return isP(a) && isP(b) ? !QuantityPoint.isGreaterThan(a.point, b.point) : "refused"
+      return isP(a) && isP(b) ? QuantityPoint.isLessThanOrEqualTo(a.point, b.point) : "refused"
     case "isGreaterThanOrEqualTo":
-      return isP(a) && isP(b) ? !QuantityPoint.isLessThan(a.point, b.point) : "refused"
+      return isP(a) && isP(b) ? QuantityPoint.isGreaterThanOrEqualTo(a.point, b.point) : "refused"
     case "min":
-      return isP(a) && isP(b) ? pointJson(QuantityPoint.Order(b.point, a.point) < 0 ? b.point : a.point) : "refused"
+      return isP(a) && isP(b) ? pointJson(QuantityPoint.min(a.point, b.point)) : "refused"
     case "max":
-      return isP(a) && isP(b) ? pointJson(QuantityPoint.Order(a.point, b.point) < 0 ? b.point : a.point) : "refused"
+      return isP(a) && isP(b) ? pointJson(QuantityPoint.max(a.point, b.point)) : "refused"
     case "convert":
       if (isP(a) && target !== undefined) return outcome(QuantityPoint.convert(a.point, target as any), pointJson)
       if (isQ(a) && target !== undefined && K(a.quantity)) {

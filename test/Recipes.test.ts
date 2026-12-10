@@ -14,9 +14,16 @@ describe("README recipes", () => {
 
   it("has the recipes of a first contact", () => {
     assertTrue(
-      ["cart.ts", "compound.ts", "display.ts", "money.ts", "reading.ts", "storage.ts", "temperature.ts"].every((f) =>
-        files.includes(f)
-      )
+      [
+        "cart.ts",
+        "compound.ts",
+        "currencies.ts",
+        "display.ts",
+        "money.ts",
+        "reading.ts",
+        "storage.ts",
+        "temperature.ts"
+      ].every((f) => files.includes(f))
     )
   })
 

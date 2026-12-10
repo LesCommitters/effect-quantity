@@ -475,7 +475,7 @@ const notationNames = Object.keys(notations).join(", ")
  * ```
  *
  * @stability unstable
- * @category Codecs
+ * @category models
  * @since 0.1.0
  */
 export type UnitChoice = { readonly [dimension: string]: string | ReadonlyArray<string> }

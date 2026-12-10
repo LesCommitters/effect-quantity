@@ -101,6 +101,13 @@ describe("QuantityPoint", () => {
       strictEqual(QuantityPoint.Order(p, q), cmp(absolute(p), absolute(q)))
       strictEqual(Equal.equals(p, q), cmp(absolute(p), absolute(q)) === 0)
       if (Equal.equals(p, q)) strictEqual(Hash.hash(p), Hash.hash(q))
+      // the comparisons are the order's, ties to the first
+      const o = cmp(absolute(p), absolute(q))
+      strictEqual(QuantityPoint.equals(p, q), o === 0)
+      strictEqual(QuantityPoint.isLessThanOrEqualTo(p, q), o <= 0)
+      strictEqual(QuantityPoint.isGreaterThanOrEqualTo(p, q), o >= 0)
+      strictEqual(QuantityPoint.min(p, q), o <= 0 ? p : q)
+      strictEqual(QuantityPoint.max(p, q), o >= 0 ? p : q)
     }))
   })
 

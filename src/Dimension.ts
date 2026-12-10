@@ -179,7 +179,20 @@ export type IsSame<A extends Exponents, B extends Exponents> = [A] extends [B]
  * @since 0.1.0
  */
 export type SameAs<A extends Exponents, B extends Exponents> = IsSame<A, B> extends true ? unknown
-  : { readonly "dimension mismatch": { readonly expected: A; readonly received: B } }
+  : DimensionMismatch<A, B>
+
+/**
+ * What `SameAs` requires of an argument whose dimension is not the one
+ * expected: named, so that a compile error shows the two dimensions in a
+ * line rather than an object type spelled out.
+ *
+ * @stability unstable
+ * @category utility types
+ * @since 0.3.4
+ */
+export interface DimensionMismatch<Expected extends Exponents, Received extends Exponents> {
+  readonly "dimension mismatch": { readonly expected: Expected; readonly received: Received }
+}
 
 /**
  * Error raised for invalid dimension names, exponents, or text.
@@ -330,7 +343,7 @@ export const isDimension = (u: unknown): u is Dimension => hasProperty(u, TypeId
  * The dimension of plain numbers and rates, with no exponents.
  *
  * @stability unstable
- * @category constants
+ * @category constructors
  * @since 0.1.0
  */
 export const dimensionless: Dimension<{}> = unchecked([])
