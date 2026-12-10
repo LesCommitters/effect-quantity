@@ -115,6 +115,45 @@ type Factor<N> = IntegerLiteral<N, "use timesNumber", "use timesBigDecimal">
 export interface Rounding<M extends RoundingMode = RoundingMode> {
   readonly scale: number
   readonly mode: M
+  /** A step is named by `scale` or by `quantum`, never both */
+  readonly quantum?: never
+}
+
+/**
+ * A rounding to a step that need not be a power of ten: the result is the
+ * multiple of `quantum`, a positive quantity of the result's dimension, that
+ * `mode` chooses, in the quantum's unit (cash rounding to `0.05 CHF`). To
+ * `scale` decimals of a unit is to the quantum `10^-scale` of that unit
+ * (quantity-spec D83, D84). A quantum that is not positive is
+ * `"out-of-domain"`.
+ *
+ * @see {@link Rounding} for a step in decimals
+ * @stability unstable
+ * @category models
+ * @since 0.4.1
+ */
+export interface QuantumRounding<D extends Exponents = Exponents, M extends RoundingMode = RoundingMode> {
+  readonly quantum: Quantity<D>
+  readonly mode: M
+  /** A step is named by `scale` or by `quantum`, never both */
+  readonly scale?: never
+}
+
+/**
+ * A rounding of a plain number, a ratio, to a step that need not be a power
+ * of ten: the multiple of `quantum`, a positive number, that `mode` chooses
+ * (quantity-spec D84).
+ *
+ * @see {@link QuantumRounding} for a step of a quantity
+ * @stability unstable
+ * @category models
+ * @since 0.4.1
+ */
+export interface NumberRounding<M extends RoundingMode = RoundingMode> {
+  readonly quantum: BigDecimal.BigDecimal
+  readonly mode: M
+  /** A step is named by `scale` or by `quantum`, never both */
+  readonly scale?: never
 }
 
 /**
@@ -1942,7 +1981,9 @@ export const convert: {
  * `scale` decimals with `mode`: the explicit way to convert an amount that
  * has no finite decimal in that unit. `"out-of-domain"` when the scale is not
  * a whole number, `"out-of-range"` when it is past ±1,000,000, as for
- * `divideRounded`.
+ * `divideRounded`. With `{ quantum, mode }` in place of a scale, the multiple
+ * of that quantum the mode chooses, in the quantum's unit (cash rounding to
+ * `0.05 CHF`); `"out-of-domain"` for a quantum that is not positive.
  *
  * **Example** (Minutes in hours, to the hundredth)
  *
@@ -1958,6 +1999,7 @@ export const convert: {
  * ```
  *
  * @see {@link convert} for the exact conversion
+ * @see {@link QuantumRounding} for a step that is no power of ten
  * @stability unstable
  * @category converting
  * @since 0.1.0
@@ -1965,24 +2007,29 @@ export const convert: {
 export const convertRounded: {
   <B extends Exponents, M extends RoundingMode>(
     unit: Unit<B>,
-    rounding: Rounding<M>
+    rounding: Rounding<M> | QuantumRounding<B, M>
   ): <A extends Exponents>(
     self: Quantity<A> & SameAs<B, A>
   ) => Outcome<Quantity<A>, "out-of-domain" | "out-of-range" | InexactBy<M>>
   <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A> & SameAs<B, A>,
     unit: Unit<B>,
-    rounding: Rounding<M>
+    rounding: Rounding<M> | QuantumRounding<B, M>
   ): Outcome<Quantity<A>, "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
   (
     self: QuantityImpl,
     unit: Unit,
-    rounding: Rounding
+    rounding: Rounding | QuantumRounding
   ): Outcome<Quantity, "out-of-domain" | "out-of-range" | "inexact"> => {
     assertSameDimension(self.unit, unit)
     checkMode(rounding.mode)
+    if ("quantum" in rounding) {
+      const quantum = rounding.quantum as QuantityImpl
+      assertSameDimension(self.unit, quantum.unit)
+      return toQuantum(self, quantum, quantum, rounding.mode)
+    }
     // A scale is a count of decimals, within the digits an exact alignment holds: refused as divideRounded refuses it
     if (!Number.isInteger(rounding.scale)) return "out-of-domain"
     if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) return "out-of-range"
@@ -1991,6 +2038,22 @@ export const convertRounded: {
     return inexact ? "inexact" : unchecked(unit, digits, -rounding.scale || 0)
   }
 )
+
+// The multiple of a quantum nearest `self` by `mode`, as `n` (quantity-spec D84): `self / per` rounded to an integer, where
+// `per` is the quantum times the divisor, of `self`'s dimension; `inexact` set when `mode` is `unnecessary` and it rounds
+const multipleCount = (self: QuantityImpl, per: QuantityImpl, mode: RoundingMode): Digits => {
+  alignIn(self, per)
+  inexact = false
+  return divideDigits(alignedX, alignedY, mode)
+}
+
+// `n` times a quantum, in its unit
+const timesQuantum = (n: Digits, quantum: QuantityImpl): Outcome<Quantity, "inexact"> =>
+  inexact ? "inexact" : unchecked(quantum.unit, multiplyDigits(n, quantum.digits), quantum.exponent)
+
+// `self / per` rounded, times a quantum: `"out-of-domain"` for a quantum not positive
+const toQuantum = (self: QuantityImpl, per: QuantityImpl, quantum: QuantityImpl, mode: RoundingMode) =>
+  signDigits(quantum.digits) > 0 ? timesQuantum(multipleCount(self, per, mode), quantum) : "out-of-domain"
 
 // `self` in `unit` as an exact, reduced fraction of integers, `n/d`
 const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
@@ -2332,6 +2395,7 @@ export const pow: {
  * ```
  *
  * @see {@link divide} for the exact quotient
+ * @see {@link QuantumRounding} for a step that is no power of ten: `{ quantum, mode }` in place of a scale
  * @stability unstable
  * @category math
  * @since 0.1.0
@@ -2339,32 +2403,40 @@ export const pow: {
 export const divideRounded: {
   <B extends Exponents, M extends RoundingMode>(
     that: Quantity<B>,
-    rounding: Rounding<M> & { readonly unit?: Unit | undefined }
+    rounding: (Rounding<M> | QuantumRounding<Exponents, M>) & { readonly unit?: Unit | undefined }
   ): <A extends Exponents>(
     self: Quantity<A>
   ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
   <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A>,
     that: Quantity<B>,
-    rounding: Rounding<M> & { readonly unit?: Unit<Dimension.Divide<A, B>> | undefined }
+    rounding:
+      & (Rounding<M> | QuantumRounding<Dimension.Divide<A, B>, M>)
+      & { readonly unit?: Unit<Dimension.Divide<A, B>> | undefined }
   ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
-    rounding: Rounding & { readonly unit?: Unit | undefined }
+    rounding: (Rounding | QuantumRounding) & { readonly unit?: Unit | undefined }
   ): Outcome<Quantity, "division-by-zero" | "out-of-domain" | "out-of-range" | "inexact"> => {
-    const scale = rounding.scale
     const quotient = divideUnit(self.unit, that.unit)
     // With no unit asked, decimals of the base unit of the quotient's dimension: a rounding of the values alone, not
     // of the units they were written in (quantity-spec D55)
     const unit = rounding.unit ?? uncheckedUnit(quotient.dimension, 0)
     if (rounding.unit !== undefined) assertSameDimension(quotient, unit)
     checkMode(rounding.mode)
-    // the reasons in their order: a scale outside the domain, then a zero divisor, then a scale past the range
-    if (!Number.isInteger(scale)) return "out-of-domain"
+    const quantum = "quantum" in rounding ? rounding.quantum as QuantityImpl : undefined
+    if (quantum !== undefined) assertSameDimension(quotient, quantum.unit)
+    const scale = (rounding as Rounding).scale
+    // the reasons in their order: a step outside the domain, then a zero divisor, then a scale past the range
+    if (quantum === undefined ? !Number.isInteger(scale) : signDigits(quantum.digits) <= 0) return "out-of-domain"
     if (signDigits(that.digits) === 0) return "division-by-zero"
+    // `(self / that) / quantum` rounded is `self / (that × quantum)` rounded: no quotient held on the way
+    if (quantum !== undefined) {
+      return timesQuantum(multipleCount(self, multiply(that, quantum) as QuantityImpl, rounding.mode), quantum)
+    }
     if (!Number.isSafeInteger(scale)) return "out-of-range"
     inexact = false
     if (unit === undefined || unit === quotient) {
@@ -2652,7 +2724,9 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
  * Divides two quantities of one dimension into a plain number with `scale`
  * decimal places, rounded by `mode`. Returns `"out-of-domain"` for a scale
  * that is not a whole number, `"division-by-zero"` when `that` is zero, and
- * `"out-of-range"` for a scale past the safe integers.
+ * `"out-of-range"` for a scale past the safe integers. With `{ quantum, mode }`,
+ * `quantum` a positive number, the multiple of it the mode chooses (to the
+ * quarter: `0.25`).
  *
  * @see {@link ratio} for the exact ratio
  * @see {@link isLessThan} for the runtime check of dimensions
@@ -2663,32 +2737,38 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
 export const ratioRounded: {
   <B extends Exponents, M extends RoundingMode>(
     that: Quantity<B>,
-    rounding: Rounding<M>
+    rounding: Rounding<M> | NumberRounding<M>
   ): <A extends Exponents>(
     self: Quantity<A> & SameAs<B, A>
   ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
   <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A>,
     that: Quantity<B> & SameAs<A, B>,
-    rounding: Rounding<M>
+    rounding: Rounding<M> | NumberRounding<M>
   ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
   <A extends Exponents, B extends Exponents, M extends RoundingMode>(
     self: Quantity<A> & SameAs<B, A>,
     that: Quantity<B>,
-    rounding: Rounding<M>
+    rounding: Rounding<M> | NumberRounding<M>
   ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
   3,
   (
     self: QuantityImpl,
     that: QuantityImpl,
-    rounding: Rounding
+    rounding: Rounding | NumberRounding
   ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | "inexact"> => {
-    const scale = rounding.scale
+    const scale = (rounding as Rounding).scale
     const gap = unalignedIn(self, that)
     checkMode(rounding.mode)
-    if (!Number.isInteger(scale)) return "out-of-domain"
+    const step = "quantum" in rounding ? rounding.quantum : undefined
+    if (step === undefined ? !Number.isInteger(scale) : !BigDecimal.isPositive(step)) return "out-of-domain"
     if (signDigits(unalignedY) === 0) return "division-by-zero"
+    if (step !== undefined) {
+      // `(self / that) / step` rounded is `self / (that × step)` rounded
+      const n = multipleCount(self, multiply(that, make(step, one)) as QuantityImpl, rounding.mode)
+      return inexact ? "inexact" : BigDecimal.make(toBigInt(n) * step.value, step.scale)
+    }
     if (!Number.isSafeInteger(scale)) return "out-of-range"
     inexact = false
     const digits = divideShifted(unalignedX, gap + scale, unalignedY, rounding.mode)

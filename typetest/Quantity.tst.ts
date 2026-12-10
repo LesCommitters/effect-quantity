@@ -833,3 +833,22 @@ describe("second contact: a refusal names what goes there", () => {
     Quantity.divide(metres, 3)
   })
 })
+
+describe("a rounding to a quantum", () => {
+  const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.05"), EUR)
+  it("takes a quantum of the result's dimension, or a scale, never both", () => {
+    expect(Quantity.convertRounded(euros, EUR, { quantum: cent, mode: "half-even" })).type.toBe<
+      Quantity.Outcome<Quantity.Quantity<{ readonly EUR: 1 }>, "out-of-domain" | "out-of-range">
+    >()
+    expect(Quantity.convertRounded).type.not.toBeCallableWith(euros, EUR, { quantum: metres, mode: "half-even" })
+    expect(Quantity.convertRounded).type.not.toBeCallableWith(euros, EUR, {
+      scale: 2,
+      quantum: cent,
+      mode: "half-even"
+    })
+    expect(Quantity.divideRounded).type.not.toBeCallableWith(euros, seats, { quantum: cent, mode: "floor" })
+    expect(Quantity.ratioRounded(euros, euros, { quantum: BigDecimal.fromStringUnsafe("0.25"), mode: "floor" })).type
+      .toBe<Quantity.Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range">>()
+    expect(Quantity.ratioRounded).type.not.toBeCallableWith(euros, euros, { quantum: cent, mode: "floor" })
+  })
+})
