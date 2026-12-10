@@ -1,6 +1,14 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityCompiler, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import {
+  Dimension,
+  Quantity,
+  QuantityCodec,
+  QuantityCompiler,
+  QuantitySchema,
+  QuantitySI,
+  QuantityUnit
+} from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
 
 const written = (r: Result.Result<string, Quantity.QuantityError>) =>
@@ -82,7 +90,7 @@ describe("Quantity review findings", () => {
     )
     strictEqual(
       told("12.50 EUR", Quantity.decoder(Money, { ...Quantity.notations.fr })),
-      `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)`
+      `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"; for another notation, make it with one of QuantityCodec.notations (en, fr, de, ch, si, in)`
     )
   })
 
@@ -135,11 +143,13 @@ describe("Quantity review findings", () => {
     const read = Quantity.decode("12,5 km", QuantitySI.vocabulary)
     strictEqual(
       written(read.pipe(Result.map(Quantity.format))),
-      "failure: Invalid Quantity \"12,5 km\": invalid amount: this codec reads amounts written as \"1234.5\"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)"
+      "failure: Invalid Quantity \"12,5 km\": invalid amount: this codec reads amounts written as \"1234.5\"; for another notation, make it with one of QuantityCodec.notations (en, fr, de, ch, si, in)"
     )
   })
 
   it("the public module exports no internal helper", () => {
-    for (const name of ["canonicalAmount", "compilerAccess"]) assertTrue(!(name in Quantity), name)
+    for (const module of [Quantity, QuantityCodec, QuantityUnit]) {
+      for (const name of ["canonicalAmount", "compilerAccess"]) assertTrue(!(name in module), name)
+    }
   })
 })

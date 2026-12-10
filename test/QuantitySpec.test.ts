@@ -416,7 +416,7 @@ const exact = (x: Quantity.Quantity): string => {
   if (x.amount.value === 0n) return "0"
   let n = x.amount.value * x.unit.numerator
   let d = x.unit.denominator
-  let s = x.unit.scale - x.amount.scale
+  let s = x.unit.exponent - x.amount.scale
   // a value held far past the range (`1e-700000000000000 m`): its power of ten is kept apart, not expanded. Decided
   // on one form per value, the trailing zeros moved into the power (a unit's denominator is coprime to 10), so two
   // writings of one value print alike
@@ -440,7 +440,7 @@ const valueOf = (x: Quantity.Quantity) => {
   held = {
     sign: a < 0n ? -1 : 1,
     digits: a < 0n ? -a : a,
-    e: BigInt(x.unit.scale - x.amount.scale),
+    e: BigInt(x.unit.exponent - x.amount.scale),
     f: x.unit.numerator,
     h: x.unit.denominator
   }

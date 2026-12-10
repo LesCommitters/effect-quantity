@@ -660,7 +660,7 @@ describe("Quantity: no undesirable state", () => {
     expect(Quantity.makeUnit).type.not.toBeCallableWith(Dimension.make("EUR"), runtime)
     expect(Quantity.toScale(runtime)).type.toBe<Quantity.Outcome<Quantity.Scale, "out-of-domain" | "out-of-range">>()
     expect(Quantity.makeUnit).type.toBeCallableWith(Dimension.make("EUR"), 3 as Quantity.Scale)
-    expect(EUR.scale).type.toBe<Quantity.Scale>()
+    expect(EUR.exponent).type.toBe<Quantity.Scale>()
     expect(Quantity.powUnit).type.not.toBeCallableWith(EUR, runtime)
   })
 })

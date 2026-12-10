@@ -19,6 +19,13 @@ export * as Dimension from "./Dimension.ts"
 export * as Quantity from "./Quantity.ts"
 
 /**
+ * Vocabularies, codecs and notations: reading and writing units and quantities as text.
+ *
+ * @since 0.4.0
+ */
+export * as QuantityCodec from "./QuantityCodec.ts"
+
+/**
  * Compiles the writers of `Quantity` encoders.
  *
  * @since 0.1.0
@@ -45,3 +52,10 @@ export * as QuantitySI from "./QuantitySI.ts"
  * @since 0.1.0
  */
 export * as QuantitySchema from "./QuantitySchema.ts"
+
+/**
+ * Units: dimensions with exact conversion factors, built, combined and read from text.
+ *
+ * @since 0.4.0
+ */
+export * as QuantityUnit from "./QuantityUnit.ts"

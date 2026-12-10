@@ -11,7 +11,7 @@ const units = [-3, -2, 0, 3].map((scale) => Quantity.makeUnit(m, scale as 0))
 const decimal = fc.tuple(fc.bigInt({ min: -(10n ** 12n), max: 10n ** 12n }), fc.integer({ min: 0, max: 6 }))
   .map(([digits, scale]) => BigDecimal.make(digits, scale))
 const length = fc.tuple(decimal, fc.constantFrom(...units)).map(([amount, unit]) => Quantity.make(amount, unit))
-const inMetres = (q: Quantity.Quantity) => BigDecimal.multiply(q.amount, BigDecimal.make(1n, -q.unit.scale))
+const inMetres = (q: Quantity.Quantity) => BigDecimal.multiply(q.amount, BigDecimal.make(1n, -q.unit.exponent))
 const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
 
 describe("Quantity tolerances", () => {

@@ -20,7 +20,7 @@ const reduce = ([n, d]: Rational): Rational => {
 const cmp = ([a, b]: Rational, [c, d]: Rational) => Math.sign(Number(a * d - c * b))
 const ten = (k: number): Rational => k >= 0 ? [10n ** BigInt(k), 1n] : [1n, 10n ** BigInt(-k)]
 const mul = ([a, b]: Rational, [c, d]: Rational): Rational => reduce([a * c, b * d])
-const factor = (u: Quantity.Unit): Rational => mul([u.numerator, u.denominator], ten(u.scale))
+const factor = (u: Quantity.Unit): Rational => mul([u.numerator, u.denominator], ten(u.exponent))
 // The value of a quantity in its dimension's base unit
 const value = (q: Quantity.Quantity): Rational => mul(mul([q.amount.value, 1n], ten(-q.amount.scale)), factor(q.unit))
 // Whether a rational has a finite decimal

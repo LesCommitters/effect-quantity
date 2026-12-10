@@ -1,4 +1,5 @@
 import * as Quantity from "../Quantity.ts"
+import type * as QuantityUnit from "../QuantityUnit.ts"
 
 // Quantity operations for generic code that has checked the dimensions already (a schema's declaration, a
 // point's scale): the same functions, typed without the compile-time dimension check
@@ -14,12 +15,12 @@ export const subtract = Quantity.subtract as unknown as (self: Q, that: Q) => Q
 /** @internal */
 export const convert = Quantity.convert as unknown as (
   self: Q,
-  unit: Quantity.Unit
+  unit: QuantityUnit.Unit
 ) => Quantity.Outcome<Q, "non-terminating">
 
 /** @internal */
 export const convertRounded = Quantity.convertRounded as unknown as (
   self: Q,
-  unit: Quantity.Unit,
+  unit: QuantityUnit.Unit,
   rounding: Quantity.Rounding
 ) => Quantity.Outcome<Q, "out-of-range">

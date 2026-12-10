@@ -435,7 +435,7 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
   }
   const unit = q.unit as UnitImpl
   return unchecked(
-    factoredUnit(unit.dimension, unit.scale, unit.numerator, unit.denominator * d),
+    factoredUnit(unit.dimension, unit.exponent, unit.numerator, unit.denominator * d),
     q.digits,
     q.exponent
   )
@@ -557,7 +557,7 @@ const readUnit = (lexicon: Lexicon, input: string): Unit => {
   const unit = readUnitUnbounded(lexicon, input)
   // The vocabulary's own units always read, whatever the bound
   const maximum = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
-  if (!(Math.abs(unit.scale) <= maximum)) {
+  if (!(Math.abs(unit.exponent) <= maximum)) {
     return invalid(`the unit's power of ten exceeds the maximum of ${maximum} in absolute value`, "range")
   }
   return unit
@@ -693,7 +693,7 @@ const toldFor = (lexicon: Lexicon, named: ReadingReason, message: string): strin
   return message.startsWith("invalid amount") && named === "syntax"
     ? `${message}: this codec reads amounts written as ${
       JSON.stringify(`1${lexicon.notation.group}234${lexicon.notation.decimal}5`)
-    }; for another notation, make it with one of Quantity.notations (${notationNames})`
+    }; for another notation, make it with one of QuantityCodec.notations (${notationNames})`
     : message
 }
 
@@ -796,13 +796,13 @@ const readAndCache = <A>(
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const vocabulary = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {}, "1": { "%": -2 } })
+ * const vocabulary = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {}, "1": { "%": -2 } })
  *
- * Quantity.formatUnit(Quantity.parseUnitUnsafe("k€/seat", vocabulary)) // => "EUR·seat^-1×10^3"
- * Quantity.formatUnit(Quantity.parseUnitUnsafe("€·%", vocabulary)) // => "EUR×10^-2"
- * Result.isFailure(Quantity.parseUnit("k$", vocabulary)) // => true
+ * QuantityUnit.format(QuantityUnit.parseUnsafe("k€/seat", vocabulary)) // => "EUR·seat^-1×10^3"
+ * QuantityUnit.format(QuantityUnit.parseUnsafe("€·%", vocabulary)) // => "EUR×10^-2"
+ * Result.isFailure(QuantityUnit.parse("k$", vocabulary)) // => true
  * ```
  *
  * @see {@link parseUnitUnsafe} for throwing validation

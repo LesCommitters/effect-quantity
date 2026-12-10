@@ -259,7 +259,7 @@ describe("Quantity", () => {
           Quantity.makeUnit(EUR, defined(Quantity.toScale(scale)))
         )
       )
-    const base = (x: Quantity.Quantity) => BigDecimal.make(x.amount.value, x.amount.scale - x.unit.scale)
+    const base = (x: Quantity.Quantity) => BigDecimal.make(x.amount.value, x.amount.scale - x.unit.exponent)
     fc.assert(
       fc.property(arb, arb, (x, y) => {
         assertTrue(BigDecimal.equals(base(Quantity.sum(x, y)), BigDecimal.sum(base(x), base(y))))

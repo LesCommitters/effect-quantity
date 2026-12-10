@@ -79,10 +79,11 @@ export const schemaValue = (q: Quantity.Quantity): void => {
     // Refused only past the form's bounds: a thousand digits, or a scale past a thousand
     const a = BigDecimal.normalize(q.amount)
     check(
-      Math.abs(a.scale) > 1000 || a.value.toString().replace("-", "").length > 1000 || Math.abs(q.unit.scale) > 1000 ||
+      Math.abs(a.scale) > 1000 || a.value.toString().replace("-", "").length > 1000 ||
+        Math.abs(q.unit.exponent) > 1000 ||
         q.unit.numerator.toString().length > 1000 || q.unit.denominator.toString().length > 1000 ||
         // a fraction is written whole: its power of ten multiplied in
-        (q.unit.denominator !== 1n && Math.abs(q.unit.scale) > 900),
+        (q.unit.denominator !== 1n && Math.abs(q.unit.exponent) > 900),
       () => `JSON form of ${Quantity.format(q)} refused`
     )
   }
