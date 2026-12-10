@@ -3,6 +3,25 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.3.2
+
+Agrees with every case and property of quantity-spec 0.9.1.
+
+### Added
+
+- `QuantitySchema.QuantityOf(dimension)`: quantities of one dimension, typed with it; a quantity of another is refused
+  with `Expected a Quantity of EUR, got a Quantity of m`, where `Schema.refine(Quantity.hasDimension(d))` said
+  `Expected <filter>`.
+- `sumAll` takes an array guarded non-empty (`Array.isReadonlyArrayNonEmpty`).
+- README recipes, each a file of `examples/recipes` run by the tests: money, converting and displaying, storing,
+  compound amounts, temperatures.
+
+### Fixed
+
+- Type errors name their cause: `sumAll` of an array says it may be empty (it said "refine the quantity first"); a
+  codec's unit key that is a unit (`"m/s"`, `"€"`) says a key is a dimension (it said "preferred unit of another
+  dimension"), at compile time and at runtime, where that refusal now reads `Invalid Codec: …` as the others do.
+
 ## 0.3.1
 
 Agrees with every case and property of quantity-spec 0.9.1.
