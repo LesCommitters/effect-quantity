@@ -1488,9 +1488,14 @@ const operate = (c: any): unknown => {
     case "roundTrip": {
       // written by the codec, then read by it: the same value, or refused
       if (codecs.get(c.codec) === undefined) throw new Error(`no codec ${c.codec}`)
-      // an observer (the specification's outcome is the value, a refusal allowed): written exactly where neither the
-      // codec nor the case states a write
-      const codec = caseCodec(c.codec, { write: "fraction", ...c.options })
+      // an observer (the specification's outcome is the value, a refusal allowed), writing as the codec or the case
+      // states (D81); one stating neither writes nothing, as the library decides: no encoder is made of it
+      if (statedWrite(c.codec, c.options) === undefined) {
+        return Result.isSuccess(Quantity.makeCodec(codecs.get(c.codec)! as any, {}))
+          ? "an encoder made of a codec stating no write"
+          : "malformed"
+      }
+      const codec = caseCodec(c.codec, c.options)
       const t = Quantity.encode(a as any, codec as any)
       if (Result.isFailure(t)) return "refused"
       const back = Quantity.decode(t.success, codec as any)
