@@ -3,6 +3,29 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.3.4
+
+Agrees with every case and property of quantity-spec 0.9.1.
+
+### Added
+
+- `QuantityPoint` compares as `Quantity` does: `isLessThanOrEqualTo`, `isGreaterThanOrEqualTo`, `min`, `max` and
+  `equals`, on any scales of one dimension, ties to the first.
+- `Dimension.DimensionMismatch<Expected, Received>`: a mismatch reads as both dimensions in a compile error, in a pipe
+  too.
+
+### Changed
+
+- `Quantity` no longer exports its internal helpers (`canonicalAmount`, `compilerAccess`, `CompiledWriter`,
+  `Notation`), which were marked internal.
+- Documentation categories follow Effect's.
+
+### Documented
+
+- Recipes: an invoice that rounds each amount it prints and adds the rounded amounts; currencies with a rate, back
+  again, and minor units.
+- `times`, `timesBigInt`, `timesBigDecimal` and `timesNumber` point to each other.
+
 ## 0.3.3
 
 Agrees with every case and property of quantity-spec 0.9.1.
