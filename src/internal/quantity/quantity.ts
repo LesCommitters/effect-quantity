@@ -590,6 +590,8 @@ interface UnitImpl extends Omit<Unit<any>, "pipe"> {}
 class UnitImpl extends internal.Value {
   readonly dimension: Dimension.Dimension
   readonly exponent: Exponent
+  /** @deprecated Use `exponent` (removed in 0.5.0) */
+  readonly scale: Exponent
   readonly numerator: bigint
   readonly denominator: bigint
   // A power of ten (numerator and denominator 1): the units every fast path takes
@@ -606,13 +608,10 @@ class UnitImpl extends internal.Value {
     super()
     this.dimension = dimension
     this.exponent = exponent as Exponent
+    this.scale = this.exponent
     this.numerator = numerator
     this.denominator = denominator
     this.decimal = numerator === bigOne && denominator === bigOne
-  }
-  /** @deprecated Use `exponent` (removed in 0.5.0) */
-  get scale(): Exponent {
-    return this.exponent
   }
   declare readonly [UnitTypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
