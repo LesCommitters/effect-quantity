@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityCompiler, QuantitySI } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { Dimension, Quantity, QuantityCompiler, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result, Schema } from "effect"
 
 const written = (r: Result.Result<string, Quantity.QuantityError>) =>
   Result.match(r, { onSuccess: (s) => s, onFailure: (e) => `failure: ${e.message}` })
@@ -82,7 +82,7 @@ describe("Quantity review findings", () => {
     )
     strictEqual(
       told("12.50 EUR", Quantity.decoder(Money, { ...Quantity.notations.fr })),
-      `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"`
+      `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)`
     )
   })
 
@@ -105,5 +105,37 @@ describe("Quantity review findings", () => {
     const hint = "a key of unit is a dimension as Dimension.format writes it (m, m·s^-1), not a unit"
     strictEqual(told("kmh"), `Invalid Codec: "kmh" is not a unit of "kmh": ${hint}`)
     strictEqual(told("m/s"), `Invalid Codec: invalid dimension "m/s" in unit: ${hint}`)
+  })
+
+  it("second contact: a refusal names what goes there", () => {
+    // An amount that is not one names what is expected, not a pattern
+    const Json = Schema.toCodecJson(QuantitySchema.Quantity)
+    const amount = String(Schema.decodeUnknownExit(Json)({ amount: "abc", dimension: "m", scale: 0 }))
+    assertTrue(amount.includes("Expected a decimal amount, as \"12.5\""), amount)
+    // A rounding mode that is not one lists those that are, in a codec and in an operation
+    const modes =
+      "one of \"ceil\", \"floor\", \"to-zero\", \"from-zero\", \"half-ceil\", \"half-floor\", \"half-to-zero\", \"half-from-zero\", \"half-even\", \"half-odd\", \"unnecessary\""
+    const codec = Quantity.makeCodec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-up" as any } })
+    assertTrue(
+      Result.isFailure(codec) && codec.failure.message.includes(`invalid rounding mode "half-up": ${modes}`),
+      String(codec)
+    )
+    const m = QuantitySI.units.m
+    let thrown = ""
+    try {
+      Quantity.round(Quantity.make(BigDecimal.fromStringUnsafe("1.5"), m), {
+        quantum: Quantity.make(BigDecimal.fromStringUnsafe("1"), m),
+        mode: "half-up" as any
+      })
+    } catch (e) {
+      thrown = String(e)
+    }
+    assertTrue(thrown.includes(`invalid rounding mode "half-up": ${modes}`), thrown)
+    // An amount in another notation points to the notations
+    const read = Quantity.decode("12,5 km", QuantitySI.vocabulary)
+    strictEqual(
+      written(read.pipe(Result.map(Quantity.format))),
+      "failure: Invalid Quantity \"12,5 km\": invalid amount: this codec reads amounts written as \"1234.5\"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)"
+    )
   })
 })

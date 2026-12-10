@@ -3,6 +3,29 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.3.3
+
+Agrees with every case and property of quantity-spec 0.9.1.
+
+### Fixed
+
+- `sumAll` of a list literal whose quantities are all generic calls (`sumAll([multiply(price, count), …])`) compiles
+  again, with the dimension it sums; 0.3.2's refusals keep their causes.
+- Refusals name what goes there:
+  - a malformed amount in `QuantitySchema`: `Expected a decimal amount, as "12.5"`, not a regular expression;
+  - an invalid rounding mode lists the modes, in a codec and in an operation;
+  - an amount in another notation points to `Quantity.notations`;
+  - `refine` and `refineUnit`: `expected a quantity of m, got a quantity of kg`;
+  - at compile time, a temperature (a `QuantityPoint`) where a quantity goes, a vocabulary passed to `encode`, and
+    a number passed to `multiply` or `divide` each say what to use instead.
+
+### Documented
+
+- The README is a guide to the library; migrations moved to this changelog, development to CONTRIBUTING.md.
+- Recipes: a cart with prices per item and a percentage, reading what people type, the mean of temperatures, and what
+  `format` writes.
+- `QuantitySI.units` lists its symbols by dimension (generated with the vocabulary); `RoundingMode` names its modes.
+
 ## 0.3.2
 
 Agrees with every case and property of quantity-spec 0.9.1.

@@ -14,6 +14,9 @@ if (!Quantity.isDefined(speed)) throw new Error(speed)
 const kmh = Quantity.convert(speed, Quantity.divideUnit(km, h))
 if (!Quantity.isDefined(kmh)) throw new Error(kmh)
 
+// format writes the value itself, in base units, for logs and keys: the unit it was made in is not part of it
+strictEqual(Quantity.format(kmh), "2813/480 m·s^-1")
+
 // Display: a codec chooses the unit (keys are dimensions) and how to write what has no finite decimal
 const display = Quantity.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },

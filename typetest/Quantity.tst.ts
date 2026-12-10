@@ -679,6 +679,18 @@ describe("Quantity.sumAll", () => {
     if (Array.isReadonlyArrayNonEmpty(list)) {
       expect(Quantity.sumAll(list)).type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
     }
+    // a literal of computed quantities is a tuple
+    const perSeat = Quantity.divideUnit(EUR, seat)
+    const perSeatTimesSeats = () => Quantity.multiply(Quantity.make(amount, perSeat), seats)
+    expect(Quantity.sumAll([perSeatTimesSeats(), perSeatTimesSeats()])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
+    expect(Quantity.sumAll([Quantity.multiply(Quantity.make(amount, perSeat), seats)])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
+    expect(Quantity.sumAll([Quantity.multiply(Quantity.make(amount, perSeat), seats), euros])).type.toBe<
+      Quantity.Quantity<{ readonly EUR: 1 }>
+    >()
     // @ts-expect-error an array may be empty
     Quantity.sumAll(list)
     // @ts-expect-error no quantity to sum
@@ -797,5 +809,24 @@ describe("a unit chosen per value: a ladder", () => {
   })
   it("a function is no longer a chooser", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "k€" => "€" } })
+  })
+})
+
+describe("second contact: a refusal names what goes there", () => {
+  it("names a point, a vocabulary and a number where a quantity or a codec goes", () => {
+    const room = QuantityPoint.makeUnsafe(amount, QuantitySI.celsius)
+    // @ts-expect-error the other argument is not a Quantity of a known dimension: a number, a QuantityPoint
+    Quantity.sum(room, room)
+    // the quantum is the argument at fault, not the quantity rounded
+    // @ts-expect-error the other argument is not a Quantity of a known dimension
+    Quantity.floor(metres, 1)
+    // @ts-expect-error a vocabulary only reads
+    Quantity.encode(metres, QuantitySI.vocabulary)
+    // @ts-expect-error a vocabulary only reads
+    pipe(metres, Quantity.encode(QuantitySI.vocabulary))
+    // @ts-expect-error multiply takes a quantity: scale by a number with Quantity.times
+    Quantity.multiply(metres, 3)
+    // @ts-expect-error divide takes a quantity
+    Quantity.divide(metres, 3)
   })
 })

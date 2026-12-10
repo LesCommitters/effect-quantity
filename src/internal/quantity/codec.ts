@@ -437,6 +437,10 @@ export const readings: {
  * @category models
  * @since 0.1.0
  */
+// A refusal of a rounding mode lists the modes
+const invalidMode = (mode: unknown): string =>
+  `invalid rounding mode ${JSON.stringify(mode)}: one of ${roundingModes.map((m) => JSON.stringify(m)).join(", ")}`
+
 export const notations = {
   en: { decimal: ".", group: "," },
   fr: { decimal: ",", group: "\u202F" },
@@ -445,6 +449,9 @@ export const notations = {
   si: { decimal: ".", group: "\u2009" },
   in: { decimal: ".", group: ",", grouping: "indian" }
 } as const satisfies { readonly [name: string]: CodecOptions }
+
+// The notations' names, for a refusal pointing to them
+const notationNames = Object.keys(notations).join(", ")
 
 /**
  * The unit to write each dimension in, keyed by dimension in its normal form: a symbol, or a ladder of symbols, each
@@ -606,11 +613,11 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
       const n = precision.significant
       if (!(Number.isSafeInteger(n) && n >= 1)) fail(`invalid number of significant digits ${n}`)
       if ("scale" in precision || "minimum" in precision) fail("significant digits with a scale or a minimum")
-      if (!roundingModes.includes(precision.mode)) fail(`invalid rounding mode ${JSON.stringify(precision.mode)}`)
+      if (!roundingModes.includes(precision.mode)) fail(invalidMode(precision.mode))
       return
     }
     if (!Number.isSafeInteger(precision.scale)) fail(`invalid precision scale ${precision.scale}`)
-    if (!roundingModes.includes(precision.mode)) fail(`invalid rounding mode ${JSON.stringify(precision.mode)}`)
+    if (!roundingModes.includes(precision.mode)) fail(invalidMode(precision.mode))
     const minimum = precision.minimum
     if (minimum !== undefined && !(Number.isSafeInteger(minimum) && minimum <= precision.scale)) {
       fail(`the minimum number of decimals ${minimum} must be an integer of at most ${precision.scale}`)
@@ -1098,6 +1105,8 @@ export const spaceSeparators$ = spaceSeparators
 export const groupSeparators$ = groupSeparators
 export const unitSeparators$ = unitSeparators
 export const roundingModes$ = roundingModes
+export const invalidMode$ = invalidMode
+export const notationNames$ = notationNames
 export const plain$ = plain
 export const dimensionKey$ = dimensionKey
 export const decimalsIn$ = decimalsIn

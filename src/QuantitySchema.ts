@@ -133,7 +133,7 @@ export const DimensionFromString: DimensionFromString = DimensionString.pipe(
 // Bounds on decoded quantities, so that untrusted input cannot make arithmetic build huge numbers
 const quantityBound = 1000
 // An amount's text has digits: an empty text is no zero
-const QuantityAmount = Schema.String.check(Schema.isPattern(/\d/)).pipe(
+const QuantityAmount = Schema.String.check(Schema.isPattern(/\d/, { expected: "a decimal amount, as \"12.5\"" })).pipe(
   Schema.decodeTo(Schema.BigDecimal, bigDecimalFromString)
 )
 const QuantityParts = Schema.Struct({
