@@ -20,16 +20,6 @@ Agrees with every case and property of quantity-spec 0.9.1.
   `Notation`), which were marked internal.
 - Documentation categories follow Effect's.
 
-### Documented
-
-- Recipes: an invoice that rounds each amount it prints and adds the rounded amounts; currencies with a rate, back
-  again, and minor units.
-- `times`, `timesBigInt`, `timesBigDecimal` and `timesNumber` point to each other.
-
-## 0.3.3
-
-Agrees with every case and property of quantity-spec 0.9.1.
-
 ### Fixed
 
 - `sumAll` of a list literal whose quantities are all generic calls (`sumAll([multiply(price, count), …])`) compiles
@@ -45,9 +35,10 @@ Agrees with every case and property of quantity-spec 0.9.1.
 ### Documented
 
 - The README is a guide to the library; migrations moved to this changelog, development to CONTRIBUTING.md.
-- Recipes: a cart with prices per item and a percentage, reading what people type, the mean of temperatures, and what
-  `format` writes.
+- Recipes: a cart whose invoice rounds each amount it prints and adds the rounded amounts, currencies with a rate and
+  minor units, reading what people type, the mean of temperatures, and what `format` writes.
 - `QuantitySI.units` lists its symbols by dimension (generated with the vocabulary); `RoundingMode` names its modes.
+- `times`, `timesBigInt`, `timesBigDecimal` and `timesNumber` point to each other.
 
 ## 0.3.2
 
