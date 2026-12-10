@@ -1,12 +1,12 @@
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
-const EUR = Quantity.makeUnit(Dimension.make("EUR"))
-const USD = Quantity.makeUnit(Dimension.make("USD"))
+const EUR = QuantityUnit.make(Dimension.make("EUR"))
+const USD = QuantityUnit.make(Dimension.make("USD"))
 const amount = BigDecimal.fromStringUnsafe
-const rate = Quantity.make(amount("1.0832"), Quantity.divideUnit(USD, EUR))
+const rate = Quantity.make(amount("1.0832"), QuantityUnit.divide(USD, EUR))
 
 // Euros times dollars per euro is dollars: exact, then rounded once, to the dollar cent
 const price = Quantity.make(amount("19.99"), EUR)
@@ -20,9 +20,9 @@ if (!Quantity.isDefined(charged)) throw new Error(charged)
 const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-even", unit: EUR })
 if (!Quantity.isDefined(refunded)) throw new Error(refunded)
 
-const Money = Quantity.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
 const write = (q: Quantity.Quantity) =>
-  Result.getOrThrow(Quantity.encode(q, Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
+  Result.getOrThrow(QuantityCodec.encode(q, QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
 strictEqual(write(charged), "21.65 $")
 strictEqual(write(refunded), "19.99 €")
 
