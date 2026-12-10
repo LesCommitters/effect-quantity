@@ -247,14 +247,13 @@ export interface Quantity extends Schema.declare<Quantity_.Quantity> {
  * **Example** (Quantities of one dimension)
  *
  * ```ts import.meta.vitest
- * import { Schema } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, QuantitySchema } from "@lescommitters/effect-quantity"
  *
- * const Price = QuantitySchema.Quantity.pipe(Schema.refine(Quantity.hasDimension(Dimension.make("EUR"))))
+ * const Price = QuantitySchema.QuantityOf(Dimension.make("EUR"))
  * ```
  *
  * @see {@link QuantityFromString} for parsing text through a vocabulary
- * @see {@link Quantity_.hasDimension} for restricting the dimension
+ * @see {@link QuantityOf} for quantities of one dimension, a refusal naming it
  * @stability unstable
  * @category schemas
  * @since 0.1.0
@@ -285,6 +284,56 @@ export const Quantity: Quantity = Schema.declare(
     toFormatter: () => described
   }
 )
+
+/**
+ * The schema of `QuantityOf`: quantities of one dimension.
+ *
+ * @stability unstable
+ * @category schemas
+ * @since 0.3.2
+ */
+export interface QuantityOf<D extends Dimension_.Exponents> extends Schema.refine<Quantity_.Quantity<D>, Quantity> {}
+
+/**
+ * Schema for `Quantity` values of one dimension, typed with it: a quantity
+ * of another dimension is refused, the refusal naming both.
+ *
+ * **Details**
+ *
+ * It is `Quantity` checked for the dimension, so it encodes and decodes as
+ * `Quantity` does (its JSON codec included), the dimension checked after the
+ * quantity is read.
+ *
+ * **Example** (Prices in euros)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal, Schema } from "effect"
+ * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ *
+ * const Price = QuantitySchema.QuantityOf(Dimension.make("EUR"))
+ * const metres = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("m")))
+ *
+ * Schema.decodeUnknownExit(Price)(metres) // fails: Expected a Quantity of EUR, got a Quantity of m
+ * ```
+ *
+ * @see {@link Quantity} for quantities of any dimension
+ * @stability unstable
+ * @category schemas
+ * @since 0.3.2
+ */
+export const QuantityOf = <D extends Dimension_.Exponents>(dimension: Dimension_.Dimension<D>): QuantityOf<D> => {
+  const expected = `a Quantity of ${Dimension_.format(dimension)}`
+  // A filter, not a guard, so that the refusal names the dimension received; it narrows as the guard would
+  return Quantity.check(
+    Schema.makeFilter(
+      (q: Quantity_.Quantity) =>
+        Dimension_.equals(q.unit.dimension, dimension) ||
+        `Expected ${expected}, got a Quantity of ${Dimension_.format(q.unit.dimension)}`,
+      { expected },
+      true
+    )
+  ) as unknown as QuantityOf<D>
+}
 // A bound, as a representation carries it: the quantity in its JSON form, exact
 const BoundJson = Schema.toCodecJson(Quantity)
 // One the JSON form cannot hold (an amount past its 1000 digits) is undefined

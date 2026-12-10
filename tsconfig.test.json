@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "./tsconfig.base.json",
   "references": [{ "path": "tsconfig.src.json" }],
-  "include": ["test", "typetest", "scripts", "vitest.*.ts"],
+  "include": ["test", "typetest", "scripts", "examples", "vitest.*.ts"],
   "compilerOptions": {
     "rootDir": ".",
     "noEmit": true,

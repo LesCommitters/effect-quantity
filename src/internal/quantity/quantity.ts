@@ -3438,9 +3438,20 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  * @category math
  * @since 0.1.0
  */
-export const sumAll = <D extends Exponents>(
-  collection: readonly [Quantity<D>, ...Array<Quantity<D>>] & SameAs<D, D>
-): Quantity<D> => makeReducerSum(collection[0].unit).combineAll(collection)
+export const sumAll = <const C extends ReadonlyArray<Quantity>>(
+  collection: C & NonEmptySameAs<C>
+): C extends readonly [Quantity<infer D>, ...ReadonlyArray<unknown>] ? Quantity<D> : never =>
+  makeReducerSum((collection as ReadonlyArray<Quantity>)[0].unit).combineAll(collection) as any
+
+// What sumAll takes, each refusal naming its cause: a list known to be non-empty (a tuple, or an array guarded),
+// its dimension known and the same throughout
+type NonEmptySameAs<C extends ReadonlyArray<Quantity>> = C extends
+  readonly [Quantity<infer D>, ...ReadonlyArray<unknown>] ? readonly [Quantity<D>, ...Array<Quantity<D>>] & SameAs<D, D>
+  : C extends readonly [] ? { readonly "no quantity to sum: sumAll takes at least one": C }
+  : {
+    readonly "an array may be empty, its sum then has no unit: guard it with Array.isReadonlyArrayNonEmpty, or sum it with Quantity.makeReducerSum(unit).combineAll":
+      C
+  }
 
 /**
  * Computes the structural hash of a quantity, consistent with `Equivalence`:
@@ -4444,11 +4455,16 @@ const namedUnit = (lexicon: Lexicon, token: string): Unit | undefined => {
 
 // The unit a codec prefers for the dimension of `unit`, else `unit` itself
 // A dimension in its normal form (`m·s^-1`), as units are keyed when written
-const checkChoiceKey = (dimension: string): Dimension.Dimension => {
+// Refused through the codec's own failure, so that its message reads as the codec's others
+const checkChoiceKey = (dimension: string, fail: (message: string) => never): Dimension.Dimension => {
   if (dimension === dimensionlessKey) return Dimension.dimensionless
   const parsed = Dimension.parse(dimension)
   if (Result.isFailure(parsed) || Dimension.format(parsed.success) !== dimension) {
-    return invalid(`invalid dimension ${JSON.stringify(dimension)} in unit`)
+    return fail(
+      `invalid dimension ${
+        JSON.stringify(dimension)
+      } in unit: a key of unit is a dimension as Dimension.format writes it (m, m·s^-1), not a unit`
+    )
   }
   return parsed.success
 }

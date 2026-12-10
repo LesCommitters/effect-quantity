@@ -95,4 +95,15 @@ describe("Quantity review findings", () => {
       assertTrue(!Quantity.isQuantityError(error), String(error))
     }
   })
+
+  it("first contact: a codec's unit key that is a unit, not a dimension, is named so", () => {
+    const Volumes = Quantity.vocabulary({ m: { km: 3 }, s: {}, "m·s^-1": { kmh: "5/18" } })
+    const told = (key: string) => {
+      const made = Quantity.makeCodec(Volumes as any, { write: "fraction", unit: { [key]: "kmh" } } as any)
+      return Result.isFailure(made) ? made.failure.message : "made"
+    }
+    const hint = "a key of unit is a dimension as Dimension.format writes it (m, m·s^-1), not a unit"
+    strictEqual(told("kmh"), `Invalid Codec: "kmh" is not a unit of "kmh": ${hint}`)
+    strictEqual(told("m/s"), `Invalid Codec: invalid dimension "m/s" in unit: ${hint}`)
+  })
 })

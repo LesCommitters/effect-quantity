@@ -42,6 +42,24 @@ describe("QuantitySchema", () => {
     )
   })
 
+  it("QuantityOf", async () => {
+    const EUR = Dimension.make("EUR")
+    const price = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
+    const metres = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("m")))
+    const euros = new TestSchema.Asserts(QuantitySchema.QuantityOf(EUR))
+    await euros.decoding().succeed(price)
+    await euros.decoding().fail(metres, "Expected a Quantity of EUR, got a Quantity of m")
+    await euros.decoding().fail("1 m", "Expected Quantity")
+    // through JSON: the dimension is checked after the quantity is read
+    const json = new TestSchema.Asserts(Schema.toCodecJson(QuantitySchema.QuantityOf(EUR)))
+    await json.decoding().succeed({ amount: "1.5", dimension: "EUR", scale: 3 }, price)
+    await json.decoding().fail(
+      { amount: "1", dimension: "m", scale: 0 },
+      "Expected a Quantity of EUR, got a Quantity of m"
+    )
+    await json.encoding().succeed(price, { amount: "1.5", dimension: "EUR", scale: 3 })
+  })
+
   it("QuantityFromString", async () => {
     // the arbitrary draws the base dimensions A, kg, m, s, and EUR
     const vocabulary = Quantity.vocabulary({ A: {}, kg: {}, m: {}, s: {}, EUR: { "k€": 3 }, seat: {} })

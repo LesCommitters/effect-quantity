@@ -1,5 +1,5 @@
 import { Dimension, Quantity, QuantityPoint, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
-import { BigDecimal, pipe, Result, Schema } from "effect"
+import { Array, BigDecimal, pipe, Result, Schema } from "effect"
 import { describe, expect, it } from "tstyche"
 
 const EUR = Quantity.makeUnit(Dimension.make("EUR"))
@@ -308,6 +308,9 @@ describe("Quantity", () => {
     >()
     const Price = QuantitySchema.Quantity.pipe(Schema.refine(Quantity.hasDimension(Dimension.make("EUR"))))
     expect<typeof Price.Type>().type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    const Euros = QuantitySchema.QuantityOf(Dimension.make("EUR"))
+    expect<typeof Euros.Type>().type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    expect<typeof Euros.Encoded>().type.toBe<Quantity.Quantity>()
   })
 })
 
@@ -447,6 +450,13 @@ describe("Quantity.codec", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m^3": "km" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { "m·s^-1": "L" } })
     expect(Quantity.codec).type.not.toBeCallableWith(Volumes, { unit: { m: "L" } })
+    // a key is a dimension, not a unit: the message says so rather than "another dimension"
+    // @ts-expect-error a key of unit is a dimension
+    Quantity.codec(Volumes, { write: "fraction", unit: { "m/s": "kmh" } })
+    // @ts-expect-error a key of unit is a dimension
+    Quantity.codec(Billing, { write: "fraction", unit: { "€": "k€" } })
+    // @ts-expect-error preferred unit of another dimension
+    Quantity.codec(Volumes, { write: "fraction", unit: { "m^3": "km" } })
   })
 
   it("takes a unit written of symbols, checked against its dimension", () => {
@@ -661,6 +671,22 @@ describe("Quantity.sumAll", () => {
     expect(Quantity.sumAll).type.not.toBeCallableWith([])
     expect(Quantity.sumAll).type.not.toBeCallableWith([euros, metres])
     expect(Quantity.sumAll).type.not.toBeCallableWith([parsed, parsed])
+  })
+
+  it("names the cause of each refusal", () => {
+    const list: ReadonlyArray<Quantity.Quantity<{ readonly EUR: 1 }>> = [euros]
+    expect(Quantity.sumAll([euros, euros, euros])).type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    if (Array.isReadonlyArrayNonEmpty(list)) {
+      expect(Quantity.sumAll(list)).type.toBe<Quantity.Quantity<{ readonly EUR: 1 }>>()
+    }
+    // @ts-expect-error an array may be empty
+    Quantity.sumAll(list)
+    // @ts-expect-error no quantity to sum
+    Quantity.sumAll([])
+    // @ts-expect-error not assignable to type 'Quantity<{ readonly EUR: 1; }>'
+    Quantity.sumAll([euros, metres])
+    // @ts-expect-error refine the quantity first
+    Quantity.sumAll([parsed, parsed])
   })
 
   it("rounds and divides with the names of the numeric modules", () => {

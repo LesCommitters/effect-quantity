@@ -73,6 +73,154 @@ at run time that their arguments are quantities, units or points, so a value typ
 may throw a `TypeError` or answer nonsense. Data from outside comes in through a codec (`Quantity.decode`) or a
 schema (`QuantitySchema`), and `Quantity.isQuantity` narrows an `unknown`.
 
+## Recipes
+
+Each recipe is a file of `examples/recipes`, run by the tests as it is quoted here.
+
+### Money: exact sums, rounding where you say, a total split to the cent
+
+```ts
+import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
+import { deepStrictEqual, strictEqual } from "node:assert"
+
+// The currencies you handle, and a codec writing them as a French invoice does, to the cent
+const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+const invoice = Quantity.codec(Money, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } })
+// Text read is of a dimension known at run time only: refined to euros, it is typed as euros
+const EUR = Dimension.make("EUR")
+const read = (text: string) => Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe(text, invoice), EUR))
+const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, invoice))
+const cent = read("0,01 €")
+
+// Sums are exact: no rounding happens unless you ask for it
+const subtotal = Quantity.sumAll([read("19,99 €"), read("5,01 €"), read("0,10 €")])
+strictEqual(write(subtotal), "25,10 €")
+
+// VAT at 5.5 %: rounded to the cent, half to even, where you say so
+const vat = Quantity.round(Quantity.timesBigDecimal(subtotal, BigDecimal.fromStringUnsafe("0.055")), {
+  quantum: cent,
+  mode: "half-even"
+})
+if (!Quantity.isDefined(vat)) throw new Error(vat)
+strictEqual(write(vat), "1,38 €")
+
+// Split a total in three to the cent: the parts sum to the total exactly
+const parts = Quantity.allocate(Quantity.sum(subtotal, vat), { ratios: [1, 1, 1], quantum: cent })
+if (!Quantity.isDefined(parts)) throw new Error(parts)
+deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
+```
+
+### Converting and displaying
+
+```ts
+import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result } from "effect"
+import { strictEqual } from "node:assert"
+
+const { m, s, km, h } = QuantitySI.units
+const distance = Quantity.make(BigDecimal.fromStringUnsafe("42195"), m)
+const time = Quantity.make(BigDecimal.fromStringUnsafe("7200"), s)
+
+// Exact arithmetic: the speed is held in m/s, whatever you display it in
+const speed = Quantity.divide(distance, time)
+if (!Quantity.isDefined(speed)) throw new Error(speed)
+
+// Convert to a unit: exact, or "non-terminating" when no finite decimal exists in it
+const kmh = Quantity.convert(speed, Quantity.divideUnit(km, h))
+if (!Quantity.isDefined(kmh)) throw new Error(kmh)
+
+// Display: a codec chooses the unit (keys are dimensions) and how to write what has no finite decimal
+const display = Quantity.codec(QuantitySI.vocabulary, {
+  write: { scale: 1, mode: "half-even", minimum: 0 },
+  unit: { "m·s^-1": "km/h", m: ["m", "km"] }
+})
+const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, display))
+strictEqual(write(speed), "21.1 km/h")
+strictEqual(write(distance), "42.2 km")
+strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")
+```
+
+### Storing: JSON, one dimension at a boundary, text
+
+```ts
+import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Result, Schema } from "effect"
+import { deepStrictEqual, strictEqual } from "node:assert"
+
+const mass = Quantity.make(BigDecimal.fromStringUnsafe("1.25"), QuantitySI.units.kg)
+
+// JSON: the amount, the dimension and the unit, no vocabulary needed to read it back
+const Json = Schema.toCodecJson(QuantitySchema.Quantity)
+const stored = Schema.encodeSync(Json)(mass)
+deepStrictEqual(stored, { amount: "1.25", dimension: "kg", scale: 0 })
+strictEqual(Quantity.equals(Schema.decodeUnknownSync(Json)(stored), mass), true)
+
+// At a boundary, accept one dimension only: the refusal names what came instead
+const Mass = Schema.toCodecJson(QuantitySchema.QuantityOf(Dimension.make("kg")))
+const refused = Schema.decodeUnknownExit(Mass)({ amount: "3", dimension: "m", scale: 0 })
+strictEqual(String(refused).includes("Expected a Quantity of kg, got a Quantity of m"), true)
+
+// Text, for a column or a form: a codec reads back exactly what it writes
+const text = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
+const written = Result.getOrThrow(Quantity.encode(mass, text))
+strictEqual(written, "1.25 kg")
+strictEqual(Quantity.equals(Quantity.decodeUnsafe(written, text), mass), true)
+```
+
+### Compound amounts: `3 h 20 min`
+
+```ts
+import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// "3 h 20 min" is one amount in several units: a codec reads it when asked to
+const plain = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
+const refused = Quantity.decode("3 h 20 min", plain)
+strictEqual(
+  Result.isFailure(refused) && refused.failure.message,
+  "Invalid Quantity \"3 h 20 min\": a compound amount (1 h 30 min): read with { read: { compound: true } }"
+)
+
+const lenient = Quantity.codec(QuantitySI.vocabulary, { write: "fraction", read: { compound: true } })
+// read, then refined to a time: its dimension is known at run time only
+const duration = Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe("3 h 20 min", lenient), Dimension.make("s")))
+const minutes = Quantity.convert(duration, QuantitySI.units.min)
+if (!Quantity.isDefined(minutes)) throw new Error(minutes)
+strictEqual(Quantity.format(minutes), "12000 s")
+strictEqual(
+  Result.getOrThrow(
+    Quantity.encode(minutes, Quantity.codec(QuantitySI.vocabulary, { write: "fraction", unit: { s: "min" } }))
+  ),
+  "200 min"
+)
+```
+
+### Temperatures: points on a scale
+
+```ts
+import { Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal } from "effect"
+import { strictEqual } from "node:assert"
+
+// A temperature is a point on a scale: points subtract to a quantity, and translate by one
+const room = QuantityPoint.makeUnsafe(BigDecimal.fromStringUnsafe("20"), QuantitySI.celsius)
+const outside = QuantityPoint.makeUnsafe(BigDecimal.fromStringUnsafe("23"), QuantitySI.fahrenheit)
+
+const fahrenheit = QuantityPoint.convert(room, QuantitySI.fahrenheit)
+if (!Quantity.isDefined(fahrenheit)) throw new Error(fahrenheit)
+strictEqual(QuantityPoint.format(fahrenheit), "68 °F")
+
+// A difference of temperatures is a quantity in kelvins, not a temperature
+const gap = QuantityPoint.difference(room, outside)
+strictEqual(Quantity.format(gap), "25 K")
+
+const warmer = QuantityPoint.translate(room, Quantity.make(BigDecimal.fromStringUnsafe("5"), QuantitySI.units.K))
+if (!Quantity.isDefined(warmer)) throw new Error(warmer)
+strictEqual(QuantityPoint.format(warmer), "25 °C")
+```
+
 ## Modules
 
 | Module             | What it holds                                                                              |
