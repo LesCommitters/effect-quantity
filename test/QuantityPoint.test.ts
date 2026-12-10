@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
 import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash, Result } from "effect"
+import { BigDecimal, Equal, Hash, pipe, Result } from "effect"
 import * as fc from "fast-check"
 import { defined } from "./utils/outcome.ts"
 
@@ -108,6 +108,18 @@ describe("QuantityPoint", () => {
       strictEqual(QuantityPoint.isGreaterThanOrEqualTo(p, q), o >= 0)
       strictEqual(QuantityPoint.min(p, q), o <= 0 ? p : q)
       strictEqual(QuantityPoint.max(p, q), o >= 0 ? p : q)
+    }))
+  })
+
+  it("between and clamp hold a point to a range, empty ranges refused", () => {
+    fc.assert(fc.property(point, point, point, (p, lo, hi) => {
+      const range = { minimum: lo, maximum: hi }
+      const [a, l, h] = [absolute(p), absolute(lo), absolute(hi)]
+      strictEqual(QuantityPoint.between(p, range), cmp(l, a) <= 0 && cmp(a, h) <= 0)
+      const clamped = QuantityPoint.clamp(p, range)
+      if (cmp(l, h) > 0) return strictEqual(clamped, "out-of-domain")
+      strictEqual(clamped, cmp(a, l) < 0 ? lo : cmp(a, h) > 0 ? hi : p)
+      strictEqual(pipe(p, QuantityPoint.clamp(range)), clamped)
     }))
   })
 

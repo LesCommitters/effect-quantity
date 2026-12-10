@@ -510,6 +510,65 @@ export const max: {
 } = /* @__PURE__ */ order.max(Order) as any
 
 /**
+ * Checks whether a point lies between two points of its dimension, the bounds included, on any scales.
+ *
+ * **Example** (A comfortable room)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal } from "effect"
+ * import { QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+ *
+ * const at = (amount: string, scale: QuantityPoint.Scale<{ readonly K: 1 }>) =>
+ *   QuantityPoint.makeUnsafe(BigDecimal.fromStringUnsafe(amount), scale)
+ * const comfortable = { minimum: at("19", QuantitySI.celsius), maximum: at("72", QuantitySI.fahrenheit) }
+ *
+ * QuantityPoint.between(at("68", QuantitySI.fahrenheit), comfortable) // => true
+ * QuantityPoint.between(at("23", QuantitySI.celsius), comfortable) // => false
+ * ```
+ *
+ * @stability unstable
+ * @category predicates
+ * @since 0.4.0
+ */
+export const between: {
+  <E extends Exponents>(
+    options: { readonly minimum: Point<E>; readonly maximum: Point<E> }
+  ): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
+  <D extends Exponents, E extends Exponents>(
+    self: Point<D>,
+    options: { readonly minimum: Point<E>; readonly maximum: Point<E> } & Dimension.SameAs<D, E>
+  ): boolean
+} = /* @__PURE__ */ order.isBetween(Order) as any
+
+const clampTo = /* @__PURE__ */ order.clamp(Order)
+const above = /* @__PURE__ */ order.isGreaterThan(Order)
+
+/**
+ * Returns the point of a range nearest to a point: the point itself when it is in the range, else the bound it
+ * passed. `"out-of-domain"` when the range is empty, its minimum above its maximum.
+ *
+ * @stability unstable
+ * @category math
+ * @since 0.4.0
+ */
+export const clamp: {
+  <E extends Exponents>(
+    options: { readonly minimum: Point<E>; readonly maximum: Point<E> }
+  ): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => Quantity.Outcome<Point<D>, "out-of-domain">
+  <D extends Exponents, E extends Exponents>(
+    self: Point<D>,
+    options: { readonly minimum: Point<E>; readonly maximum: Point<E> } & Dimension.SameAs<D, E>
+  ): Quantity.Outcome<Point<D>, "out-of-domain">
+} = dual(
+  2,
+  (
+    self: Point,
+    options: { readonly minimum: Point; readonly maximum: Point }
+  ): Quantity.Outcome<Point, "out-of-domain"> =>
+    above(options.minimum, options.maximum) ? "out-of-domain" : clampTo(self, options)
+)
+
+/**
  * Checks whether two points of one dimension are at the same place, on any scales (`20 °C` and `68 °F`).
  *
  * @stability unstable

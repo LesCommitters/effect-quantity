@@ -576,6 +576,18 @@ const argIn = (a: any, reading: (t: string) => Quantity.Quantity): Quantity.Quan
         return value((Quantity.pow as any)(x, a.n))
       case "round":
         return value(Quantity.round(x, { quantum: y as any, mode: modeOf(a) }))
+      // the rounded operations, as the laws equating each to round of the exact one nest them (D83)
+      case "convertRounded":
+        return value(Quantity.convertRounded(x as any, unitOf(a.unit) as any, { scale: scaleOf(a), mode: modeOf(a) }))
+      case "divideRounded":
+        return value(Quantity.divideRounded(x, y, { scale: scaleOf(a), mode: modeOf(a), unit: unitOf(a.unit) as any }))
+      case "ratio":
+        return value(Quantity.ratio(x, y as any))
+      case "ratioRounded": {
+        const r = Quantity.ratioRounded(x, y as any, { scale: scaleOf(a), mode: modeOf(a) })
+        if (!BigDecimal.isBigDecimal(r)) throw new Early(r)
+        return Quantity.make(r, Quantity.one)
+      }
     }
     throw new Error(`${a.op}: not an expression`)
   }
@@ -769,6 +781,15 @@ const operatePoints = (c: any): unknown => {
       return isP(a) && isP(b) ? pointJson(QuantityPoint.min(a.point, b.point)) : "refused"
     case "max":
       return isP(a) && isP(b) ? pointJson(QuantityPoint.max(a.point, b.point)) : "refused"
+    case "between":
+    case "clamp": {
+      const hi = ts[2]
+      if (!isP(a) || !isP(b) || !isP(hi)) return "refused"
+      const range = { minimum: b.point, maximum: hi.point }
+      return c.op === "between"
+        ? QuantityPoint.between(a.point, range)
+        : outcome(QuantityPoint.clamp(a.point, range), pointJson)
+    }
     case "convert":
       if (isP(a) && target !== undefined) return outcome(QuantityPoint.convert(a.point, target as any), pointJson)
       if (isQ(a) && target !== undefined && K(a.quantity)) {
