@@ -667,9 +667,9 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
         }
         const preferred = namedUnit(lexicon, token as string)
         if (preferred === undefined) fail(`unknown unit ${JSON.stringify(token)}`)
-        const expected = checkChoiceKey(dimension)
+        const expected = checkChoiceKey(dimension, fail)
         if (!Dimension.Equivalence(preferred!.dimension, expected)) {
-          fail(`${JSON.stringify(token)} is not a unit of ${JSON.stringify(dimension)}`)
+          fail(`${JSON.stringify(token)} is not a unit of ${JSON.stringify(dimension)}${keyHint}`)
         }
         if (listed.some((u) => UnitEquivalence(u, preferred!))) fail(`${JSON.stringify(token)}: a unit listed already`)
         listed.push(preferred!)
@@ -683,6 +683,9 @@ const buildCodec = (lexicon: Lexicon, options: CodecOptions): Lexicon => {
   if (collision !== undefined) fail(`units are read in any case, but ${collision}`)
   return new Lexicon(lexicon.dimensions, lexicon.tokens, lexicon.names, notation, lexicon)
 }
+
+// A unit choice's key is a dimension: said wherever a key is refused, a unit given as one being the usual slip
+const keyHint = ": a key of unit is a dimension as Dimension.format writes it (m, m·s^-1), not a unit"
 
 type Decimal<O> = O extends { readonly decimal: infer D } ? D : "."
 
@@ -743,8 +746,14 @@ type UnitsCheck<Units, O> =
     O extends { readonly read: { readonly anyCase: true } } ? CaseCollisions<Units> : never
   >
   & Problem<
+    "a key of unit is a dimension written as Dimension.format writes it (m, m·s^-1), not a unit",
+    O extends { readonly unit: infer P } ? P extends string ? never : NotDimensionKeys<Units, P> : never
+  >
+  & Problem<
     "preferred unit of another dimension",
-    O extends { readonly unit: infer P } ? P extends string ? never : MismatchedPreferences<Units, P> : never
+    O extends { readonly unit: infer P } ? P extends string ? never
+      : MismatchedPreferences<Units, Omit<P, NotDimensionKeys<Units, P>>>
+      : never
   >
   & Problem<
     "preferred unit not written of the vocabulary's symbols with ·, / and ^n: build the codec with makeCodec",
@@ -756,6 +765,12 @@ type UnitsCheck<Units, O> =
       : Exclude<keyof P, DimensionsOf<Units> | typeof dimensionlessKey | "*">
       : never
   >
+
+// Keys naming no dimension of the vocabulary: neither dimensionless, nor derived (`·`, `^`), nor a base one
+type NotDimensionKeys<Units, P> = Exclude<
+  keyof P & string,
+  DimensionsOf<Units> | typeof dimensionlessKey | `${string}${"·" | "^"}${string}`
+>
 
 // A ladder's units, each of the dimension
 type MismatchedPreferences<Units, P> = {
