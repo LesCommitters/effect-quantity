@@ -418,7 +418,9 @@ describe("Quantity codecs", () => {
       // reported as an amount, not as a strange unit
       for (const input of ["(12)) €", "(12) (€)"]) {
         assertTrue(
-          failure(Quantity.decode(input, accounts)).startsWith(`Invalid Quantity ${JSON.stringify(input)}: invalid amount: `)
+          failure(Quantity.decode(input, accounts)).startsWith(
+            `Invalid Quantity ${JSON.stringify(input)}: invalid amount: `
+          )
         )
       }
       const lenient = Quantity.codec(Billing, { ...Quantity.notations.en, write: "fraction" })

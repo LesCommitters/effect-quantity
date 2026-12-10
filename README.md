@@ -68,6 +68,11 @@ Effect.gen(function*() {
 })
 ```
 
+A reason is the answer for values of the right kinds. The types are the contract, as in Effect: functions do not check
+at run time that their arguments are quantities, units or points, so a value typed away (`as any`, plain JavaScript)
+may throw a `TypeError` or answer nonsense. Data from outside comes in through a codec (`Quantity.decode`) or a
+schema (`QuantitySchema`), and `Quantity.isQuantity` narrows an `unknown`.
+
 ## Modules
 
 | Module             | What it holds                                                                              |

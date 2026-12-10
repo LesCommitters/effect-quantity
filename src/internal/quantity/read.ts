@@ -328,7 +328,9 @@ const compoundParts = (input: string): Array<string> | undefined => {
 
 // Parts of one dimension, units decreasing, summed exactly in the last unit; the first part's sign is the whole's
 const readCompound = (lexicon: Lexicon, parts: ReadonlyArray<string>): Quantity => {
-  const values = parts.map((part) => (readSimple(lexicon, part) ?? readMatched(lexicon, part, ` ${JSON.stringify(part)}`)) as QuantityImpl)
+  const values = parts.map((part) =>
+    (readSimple(lexicon, part) ?? readMatched(lexicon, part, ` ${JSON.stringify(part)}`)) as QuantityImpl
+  )
   const first = values[0]
   // From the text, so that `-0 km 200 m` is negative
   const head = parts[0].charCodeAt(0)
@@ -688,7 +690,9 @@ const toldFor = (lexicon: Lexicon, named: ReadingReason, message: string): strin
   if (named === "noAmount") return "a unit with no amount"
   if (named === "unknownSymbol" && !message.startsWith("unknown")) return "a symbol this codec does not know"
   return message.startsWith("invalid amount") && named === "syntax"
-    ? `${message}: this codec reads amounts written as ${JSON.stringify(`1${lexicon.notation.group}234${lexicon.notation.decimal}5`)}`
+    ? `${message}: this codec reads amounts written as ${
+      JSON.stringify(`1${lexicon.notation.group}234${lexicon.notation.decimal}5`)
+    }`
     : message
 }
 
