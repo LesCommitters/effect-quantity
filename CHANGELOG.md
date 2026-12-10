@@ -3,6 +3,18 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.4.1
+
+Agrees with every case and property of quantity-spec 0.9.4.
+
+### Added
+
+- A rounding to a step that is no power of ten (quantity-spec D84): `convertRounded`, `divideRounded` and
+  `ratioRounded` take `{ quantum, mode }` in place of `{ scale, mode }`, the result the multiple of the quantum the mode
+  chooses (cash rounding to `0.05 CHF`, a ratio to the quarter). `Quantity.QuantumRounding` and
+  `Quantity.NumberRounding` (a ratio's step, a number) name the shapes; a step named by both a scale and a quantum is a
+  type error.
+
 ## 0.4.0
 
 Agrees with every case and property of quantity-spec 0.9.2.

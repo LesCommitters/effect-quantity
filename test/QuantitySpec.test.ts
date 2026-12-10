@@ -449,6 +449,16 @@ const valueOf = (x: Quantity.Quantity) => {
 // A rounding's scale: a JSON number, or a whole number past 2^53 − 1 as its decimal text; the library takes a host
 // number, so such a text reaches it as its nearest one (past the safe integers, which the library answers out-of-range)
 const scaleOf = (c: any): number => typeof c.scale === "string" ? Number(c.scale) : c.scale
+// A rounding's step: its quantum, a quantity, when the case names one, else its scale (quantity-spec D84)
+const stepOf = (c: any): { readonly scale: number } | { readonly quantum: Quantity.Quantity } =>
+  c.quantum !== undefined ? { quantum: read(c.quantum) } : { scale: scaleOf(c) }
+// A ratio's step: a number, the amount of a dimensionless quantum
+const numberStepOf = (c: any): { readonly scale: number } | { readonly quantum: BigDecimal.BigDecimal } => {
+  if (c.quantum === undefined) return { scale: scaleOf(c) }
+  const q = read(c.quantum)
+  if (!Dimension.equals(q.unit.dimension, Quantity.one.dimension)) throw new Early("refused")
+  return { quantum: q.amount }
+}
 // JSON with its keys sorted, as the specification writes it
 const canonical = (x: unknown): string =>
   JSON.stringify(x, (_, v) =>
@@ -578,13 +588,15 @@ const argIn = (a: any, reading: (t: string) => Quantity.Quantity): Quantity.Quan
         return value(Quantity.round(x, { quantum: y as any, mode: modeOf(a) }))
       // the rounded operations, as the laws equating each to round of the exact one nest them (D83)
       case "convertRounded":
-        return value(Quantity.convertRounded(x as any, unitOf(a.unit) as any, { scale: scaleOf(a), mode: modeOf(a) }))
+        return value(Quantity.convertRounded(x as any, unitOf(a.unit) as any, { ...stepOf(a), mode: modeOf(a) } as any))
       case "divideRounded":
-        return value(Quantity.divideRounded(x, y, { scale: scaleOf(a), mode: modeOf(a), unit: unitOf(a.unit) as any }))
+        return value(
+          Quantity.divideRounded(x, y, { ...stepOf(a), mode: modeOf(a), unit: unitOf(a.unit) as any } as any)
+        )
       case "ratio":
         return value(Quantity.ratio(x, y as any))
       case "ratioRounded": {
-        const r = Quantity.ratioRounded(x, y as any, { scale: scaleOf(a), mode: modeOf(a) })
+        const r = Quantity.ratioRounded(x, y as any, { ...numberStepOf(a), mode: modeOf(a) } as any)
         if (!BigDecimal.isBigDecimal(r)) throw new Early(r)
         return Quantity.make(r, Quantity.one)
       }
@@ -1255,6 +1267,8 @@ const operate = (c: any): unknown => {
   if (c.op === "write") return writeOf(c)
   if (dimensionOps.has(c.op)) return operateOnDimensions(c)
   if (["round", "convertRounded", "divideRounded"].includes(c.op) && c.mode === undefined) return "malformed"
+  // a step named twice, by a scale and a quantum, is refused by the types (Quantity.Rounding, Quantity.QuantumRounding)
+  if (c.scale !== undefined && c.quantum !== undefined) return "malformed"
   // a power that is not an integer: this module holds integer exponents only, and says so (a QuantityError)
   if (c.op === "pow" && c.n !== undefined && !Number.isInteger(c.n)) {
     try {
@@ -1308,17 +1322,17 @@ const operate = (c: any): unknown => {
     case "convertRounded": {
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, a.unit.dimension)) return "refused"
-      return outcome(Quantity.convertRounded(a as any, u as any, { scale: scaleOf(c), mode: modeOf(c) }), valueOf)
+      return outcome(Quantity.convertRounded(a as any, u as any, { ...stepOf(c), mode: modeOf(c) } as any), valueOf)
     }
     case "divideRounded": {
       // to decimals of the unit given, the dimensionless one when empty, the base unit when none (D55); another
       // dimension refuses first
       if (c.unit === undefined) {
-        return outcome(Quantity.divideRounded(a, b, { scale: scaleOf(c), mode: modeOf(c) }), valueOf)
+        return outcome(Quantity.divideRounded(a, b, { ...stepOf(c), mode: modeOf(c) } as any), valueOf)
       }
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, Dimension.divide(a.unit.dimension, b.unit.dimension))) return "refused"
-      return outcome(Quantity.divideRounded(a, b, { scale: scaleOf(c), mode: modeOf(c), unit: u as any }), valueOf)
+      return outcome(Quantity.divideRounded(a, b, { ...stepOf(c), mode: modeOf(c), unit: u as any } as any), valueOf)
     }
     case "compare": {
       // the checked comparisons refuse two dimensions; `Quantity.Order` is a total order over every dimension (to sort
@@ -1433,7 +1447,7 @@ const operate = (c: any): unknown => {
     case "ratioRounded": {
       if (!Dimension.equals(a.unit.dimension, b.unit.dimension)) return "refused"
       return outcome(
-        Quantity.ratioRounded(a, b as any, { scale: scaleOf(c), mode: modeOf(c) }),
+        Quantity.ratioRounded(a, b as any, { ...numberStepOf(c), mode: modeOf(c) } as any),
         (d) => ({ dimension: "1", value: exact(Quantity.make(d, Quantity.one)) })
       )
     }
