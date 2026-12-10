@@ -16,7 +16,9 @@ Agrees with every case and property of quantity-spec 0.9.1.
 
 ### Documented
 
-- The types are the contract: functions do not check their arguments' kinds at run time (README).
+- The types are the contract: functions do not check their arguments' kinds at run time (README). Type tests pin
+  it: a number, an amount, a text, a unit or a point where a quantity goes is refused, data-first and data-last, and
+  `QuantityPoint` has its own (points and quantities never in each other's place, nor across dimensions).
 
 ## 0.3.0
 
