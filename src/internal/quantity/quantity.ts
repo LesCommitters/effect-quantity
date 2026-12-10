@@ -47,8 +47,10 @@ export type Exponents = Dimension.Exponents
 
 // One dimension, known at compile time: quantities of a dimension known only at runtime are refined first
 // (`refine`, `hasDimension`), so that an operation on them cannot meet two dimensions and throw
+// A dimension with no name at all comes from an argument that is no quantity (a number, a point) or one typed with no
+// dimension: the hint lands on the argument checked against it, so it names the other one
 type SameAs<A extends Exponents, B extends Exponents> = string extends keyof A ? {
-    readonly "dimension unknown at compile time: refine the quantity first; a temperature is a QuantityPoint, not a Quantity: QuantityPoint.difference, QuantityPoint.translate":
+    readonly "the other argument is not a Quantity of a known dimension: a number, a QuantityPoint, or a Quantity to refine first":
       A
   }
   : Unknown<A> extends true ? { readonly "dimension unknown at compile time: refine the quantity first": A }

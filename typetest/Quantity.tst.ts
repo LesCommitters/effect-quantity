@@ -815,8 +815,11 @@ describe("a unit chosen per value: a ladder", () => {
 describe("second contact: a refusal names what goes there", () => {
   it("names a point, a vocabulary and a number where a quantity or a codec goes", () => {
     const room = QuantityPoint.makeUnsafe(amount, QuantitySI.celsius)
-    // @ts-expect-error a temperature is a QuantityPoint
+    // @ts-expect-error the other argument is not a Quantity of a known dimension: a number, a QuantityPoint
     Quantity.sum(room, room)
+    // the quantum is the argument at fault, not the quantity rounded
+    // @ts-expect-error the other argument is not a Quantity of a known dimension
+    Quantity.floor(metres, 1)
     // @ts-expect-error a vocabulary only reads
     Quantity.encode(metres, QuantitySI.vocabulary)
     // @ts-expect-error a vocabulary only reads
