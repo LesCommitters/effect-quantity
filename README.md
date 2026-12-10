@@ -1,15 +1,24 @@
 # effect-quantity
 
-Exact decimal quantities with units and compile-time dimension checks, for [Effect](https://effect.website).
+Money, measurements and temperatures you can trust, for [Effect](https://effect.website).
 
-- **Exact**: a quantity is a decimal amount in a unit whose factor is an exact rational (powers of ten, miles, hours,
-  km/h). Nothing is rounded unless you ask; an operation that cannot be exact says why, as a value
-  (`"division-by-zero"`, `"out-of-range"`), never by throwing.
-- **Dimensions in the types**: adding metres to seconds does not compile; `Quantity<{ m: 1; s: -1 }>` is a speed.
-- **Affine scales**: temperatures are points (`QuantityPoint`): a point plus a difference is a point, two points do not
-  add.
-- **Effect-native**: `Equal`, `Hash`, `Order`, `Result`, `Duration`, and schemas (`QuantitySchema`) for decoding and
-  encoding quantities with `effect/Schema`.
+Plain numbers lose cents (`0.1 + 0.2` is `0.30000000000000004`), let you add kilometres to hours, and let you add two
+temperatures. With effect-quantity none of that happens silently:
+
+- **Exact.** Amounts are decimals, and units are exact factors (powers of ten, miles, hours, km/h). Nothing is rounded
+  unless you say how.
+- **Checked by the compiler.** Adding metres to seconds does not compile, and a length divided by a time is typed as
+  a speed, `Quantity<{ m: 1; s: -1 }>`.
+- **Temperatures done right.** A temperature is a point on a scale: two of them subtract to a difference in kelvins,
+  and never add.
+- **Failures you can see.** Division by zero, or an amount with no finite decimal, comes back as a typed reason
+  (`"division-by-zero"`), never as an exception, and with no wrapper allocated.
+- **Text in and out, your way.** Read and write quantities in your locale's notation (`19,99 €`), in compound form
+  (`3 h 20 min`), in the units you choose, with your own currencies and units.
+- **Effect-native.** `Equal`, `Hash`, `Order`, `Result`, `Duration`, and `effect/Schema` schemas for JSON and for
+  boundaries.
+- **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
+  an open conformance suite for quantity libraries, and agree with every case.
 
 ```ts
 import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
@@ -39,10 +48,9 @@ With `effect` 4.2 or later as a peer:
 pnpm add effect @lescommitters/effect-quantity
 ```
 
-Each release is built and published by CI, with npm provenance (`npm audit signatures` verifies it); the tarball is
-also attached to the GitHub release.
+Every release is built and published by CI, with npm provenance.
 
-## Outcome and Result
+## Failures are values
 
 Operations that can fail for a known reason return an `Outcome`: the value itself, or a string literal naming the
 reason (`"division-by-zero"`, `"out-of-range"`, `"non-terminating"`, …). Arithmetic is the hot path, and an `Outcome`
@@ -75,7 +83,7 @@ schema (`QuantitySchema`), and `Quantity.isQuantity` narrows an `unknown`.
 
 ## Recipes
 
-Each recipe is a file of `examples/recipes`, run by the tests as it is quoted here.
+Every recipe below is type-checked and run by the test suite, exactly as written.
 
 ### Money: exact sums, rounding where you say, a total split to the cent
 
@@ -232,73 +240,11 @@ strictEqual(QuantityPoint.format(warmer), "25 °C")
 | `QuantitySchema`   | `effect/Schema` schemas for dimensions and quantities, checks, and representation revivers |
 | `QuantityCompiler` | compiled writers for `Quantity` encoders                                                   |
 
-## Conformance
-
-The library runs the public [quantity-spec](https://github.com/LesCommitters/quantity-spec) conformance suite under its
-own profile (`quantity-ts`), vendored in `test/fixtures/quantity-spec` and pinned by release and SHA-256
-(`pin.json`). Every case must agree; known disagreements, if any, are listed in `disagreements.txt` and the run must
-find exactly those.
-
-- `pnpm quantity-vendor <version>`: vendor a release of the suite (checked against its `SHA256SUMS`)
-- `pnpm quantity-codegen`: regenerate `QuantitySI`'s vocabulary from the vendored specification; a test fails while it
-  is stale
-
-## Development
-
-```sh
-pnpm install
-pnpm check        # types (effect-tsgo)
-pnpm lint         # oxlint and dprint
-pnpm vitest run   # tests, the conformance suite included
-pnpm test-types   # type tests (tstyche)
-pnpm doctest      # documentation examples
-```
-
-Releases are made by CI from a tag: push `v<version>` matching `package.json`, and the release workflow runs every
-check, builds and packs the package, installs it in an empty project, and attaches it to a GitHub release and publishes it to npm by trusted
-publishing (no npm token is stored), with provenance.
-
 ## Status
 
-Unstable: the API may change between minor versions until 1.0. Developed as a standalone library first, to be proposed
-for integration into Effect once it has proven itself in use.
-
-### Migrating to 0.3.0: a codec states how it writes
-
-Some values have no finite decimal in the unit written (80 km/h is 200/9 m/s). Writing them is a choice, so a codec
-states it, with no default: `write: "fraction"` writes every value exactly (a decimal where one is finite, else a
-reduced fraction that the codec reads back), a precision rounds every value as it says, and one per dimension needs
-`"*"` for the dimensions it does not name. A vocabulary reads, and writes nothing.
-
-| 0.2                                                       | 0.3                                                                    |
-| --------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `encode(q, vocabulary)`                                   | `encode(q, codec(vocabulary, { write: "fraction" }))`                  |
-| `codec(vocabulary, {})`, refusing what has no decimal     | `{ write: "fraction" }`, or a precision with the mode `"unnecessary"`  |
-| `{ fractions: true }`                                     | `{ write: "fraction" }`                                                |
-| `{ precision: { scale: 2, mode: "half-even" } }`          | `{ write: { scale: 2, mode: "half-even" } }`                           |
-| `{ precision: { EUR: { scale: 2, mode: "half-even" } } }` | `{ write: { EUR: { scale: 2, mode: "half-even" }, "*": "fraction" } }` |
-| `codec(vocabulary, notations.fr)`                         | `codec(vocabulary, { ...notations.fr, write: "fraction" })`            |
-| a codec only for reading                                  | `decoder(vocabulary, { read: … })`, or `decode` with the vocabulary    |
-
-`fractions` and `precision` are refused when given at runtime, rather than ignored. The rounding mode `"unnecessary"`
-rounds nothing: `round`, `prorate`, `convertRounded`, `divideRounded`, `ratioRounded` and a codec's precision give
-`"inexact"` where rounding would change the value.
-
-### Migrating to 0.2.0: a codec writes the value, never the unit it was held in
-
-A quantity is a value: `1 km` and `1000 m` are equal, so they are written alike. The unit option `"as-is"` is gone,
-and the default is now `"base"`:
-
-| Before                                                                 | Now                                                                              |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `encode(decode("2 k€"))` gives `2 k€`                                  | gives `2000 €`: the base unit, whatever unit the value was read or computed in   |
-| `{ unit: "as-is" }`                                                    | an invalid codec: choose `"base"`, `"compact"`, or units per dimension           |
-| `{ fractions: true }` writes `1/60 h` back as `1/60 h`                 | writes its value, `60 s`; with `{ fractions: true, unit: { s: "h" } }`, `1/60 h` |
-| a dimension missing from `{ unit: { … } }` is written in its held unit | it is written in its base unit                                                   |
-
-To display a value in a unit, name the unit (`{ unit: { EUR: "k€" } }`, a ladder `{ m: ["mm", "m", "km"] }`, or
-`"compact"`). To give back exactly what someone typed, keep the text they typed beside the value: what was typed is
-part of the input, not of the quantity.
+Before 1.0 the API may still change between minor versions; the [CHANGELOG](CHANGELOG.md) says what changed and how to
+migrate. effect-quantity is developed as a standalone library first, to be proposed to Effect once it has proven itself
+in use. To work on it, see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## License
 
