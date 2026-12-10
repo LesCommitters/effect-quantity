@@ -287,7 +287,7 @@ const readAmount = (lexicon: Lexicon, input: string): Quantity => {
     if (parts !== undefined) {
       // Not every space before a digit separates parts: `€ 12.50`, `1.5 × 10^3 €` read as one amount
       try {
-        return readCompound(lexicon, parts, input)
+        return readCompound(lexicon, parts)
       } catch (compound) {
         try {
           return readSingle(lexicon, input)
@@ -327,8 +327,10 @@ const compoundParts = (input: string): Array<string> | undefined => {
 }
 
 // Parts of one dimension, units decreasing, summed exactly in the last unit; the first part's sign is the whole's
-const readCompound = (lexicon: Lexicon, parts: ReadonlyArray<string>, shown: string): Quantity => {
-  const values = parts.map((part) => (readSimple(lexicon, part) ?? readMatched(lexicon, part, part)) as QuantityImpl)
+const readCompound = (lexicon: Lexicon, parts: ReadonlyArray<string>): Quantity => {
+  const values = parts.map((part) =>
+    (readSimple(lexicon, part) ?? readMatched(lexicon, part, ` ${JSON.stringify(part)}`)) as QuantityImpl
+  )
   const first = values[0]
   // From the text, so that `-0 km 200 m` is negative
   const head = parts[0].charCodeAt(0)
@@ -338,21 +340,21 @@ const readCompound = (lexicon: Lexicon, parts: ReadonlyArray<string>, shown: str
     const smaller = values[i]
     const larger = values[i - 1]
     if (Dimension.isDimensionless(larger.unit.dimension) || Dimension.isDimensionless(smaller.unit.dimension)) {
-      return invalid(`each part of ${JSON.stringify(shown)} needs a unit`)
+      return invalid("each part needs a unit")
     }
     if (!Dimension.Equivalence(larger.unit.dimension, smaller.unit.dimension)) {
-      return invalid(`the parts of ${JSON.stringify(shown)} are of different dimensions`, "compoundOrder")
+      return invalid("its parts are of different dimensions", "compoundOrder")
     }
     // By their factors, not their scales: a foot and an inch share a scale
     if (
       !(compareValues(unchecked(larger.unit, 1, 0) as QuantityImpl, unchecked(smaller.unit, 1, 0) as QuantityImpl) > 0)
     ) {
-      return invalid(`the units of ${JSON.stringify(shown)} must decrease`, "compoundOrder")
+      return invalid("the units of its parts must decrease", "compoundOrder")
     }
     // A later part is less than one of the unit before: `1 h 70 min` is no compound amount
     const magnitude = unchecked(smaller.unit, absDigits(smaller.digits), smaller.exponent) as QuantityImpl
     if (!(compareValues(magnitude, unchecked(larger.unit, 1, 0) as QuantityImpl) < 0)) {
-      return invalid(`a part of ${JSON.stringify(shown)} is not less than one of the unit before it`, "compoundOrder")
+      return invalid("a part is not less than one of the unit before it", "compoundOrder")
     }
   }
   // The parts after the first carry no sign: they add to its magnitude
@@ -376,7 +378,7 @@ const readSingle = (lexicon: Lexicon, input: string): Quantity => {
     const fraction = readFraction(lexicon, input) ?? (text === input ? undefined : readFraction(lexicon, text))
     if (fraction !== undefined) return fraction
   }
-  return readMatched(lexicon, text, input)
+  return readMatched(lexicon, text, "")
 }
 
 // `n/d unit`: `n` of the unit divided by `d`, exactly; undefined when the text is not a fraction
@@ -411,10 +413,10 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
   const [, sign, whole, n, denominatorText, character, rest] = match
   const vulgar = character === undefined ? undefined : vulgarFractions.get(character)!
   const d = BigInt(vulgar === undefined ? denominatorText : vulgar[1])
-  if (d === BigInt(0)) return invalid(`a zero denominator in ${JSON.stringify(input)}`, "zeroDenominator")
+  if (d === BigInt(0)) return invalid("a zero denominator", "zeroDenominator")
   // After a whole part, a proper fraction only: `10 000/3` grouped by spaces is no `10 0/3`
   if (whole !== undefined && vulgar === undefined && (n.charCodeAt(0) === 48 || BigInt(n) >= d)) {
-    return invalid(`a whole part before an improper fraction in ${JSON.stringify(input)}`, "improperFraction")
+    return invalid("a whole part before an improper fraction", "improperFraction")
   }
   const numerator = BigInt(whole ?? 0) * d + BigInt(vulgar === undefined ? n : vulgar[0])
   // Read as the codec writes an integer, grouped: a strict codec takes it (`1234567/60 min`)
@@ -428,7 +430,7 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
       ? read * tenTo(q.exponent) !== signed
       : read !== signed * tenTo(-q.exponent)
   ) {
-    return invalid(`more digits after a fraction in ${JSON.stringify(input)}`)
+    return invalid("more digits after a fraction")
   }
   const unit = q.unit as UnitImpl
   return unchecked(
@@ -438,14 +440,14 @@ const readFraction = (lexicon: Lexicon, input: string): Quantity | undefined => 
   )
 }
 
-// Reads `input` with the codec's pattern; `shown` is the text as given, for messages
-const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity => {
+// Reads `input` with the codec's pattern; `part` quotes it in messages when it is a part of the text (a compound's)
+const readMatched = (lexicon: Lexicon, input: string, part: string): Quantity => {
   const read = lexicon.notation.read
   const match = (lexicon.pattern ??= amountPattern(lexicon.notation)).exec(input)
-  if (match === null) return invalid(`invalid amount ${JSON.stringify(shown)}`)
+  if (match === null) return invalid(`invalid amount${part}`)
   const [, sign, integer = "", fraction = "", e, power, superscript, rest] = match
   const digits = (lexicon.notation.group === "" ? integer : integer.replace(/\D/g, "")) + fraction
-  if (digits === "") return invalid(`invalid amount ${JSON.stringify(shown)}`)
+  if (digits === "") return invalid(`invalid amount${part}`)
   const exponent = e !== undefined
     ? readExponentText(e, read.maximumExponent)
     : power !== undefined
@@ -463,7 +465,7 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
   if (rest === undefined) {
     return read.unitless
       ? withinPrecision(lexicon, unchecked(one, value, at) as QuantityImpl)
-      : invalid(`expected a unit after the amount in ${JSON.stringify(shown)}`)
+      : invalid(`expected a unit after the amount${part}`)
   }
   // With spaces as group marks, `5 1/m` is also digits grouped: a unit one over a symbol is refused as ambiguous
   if (
@@ -471,7 +473,7 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
     lexicon.notation.group !== "" && isSpaceCode(lexicon.notation.group.charCodeAt(0))
   ) {
     return invalid(
-      `a unit starting with a digit after an amount grouped by spaces in ${JSON.stringify(shown)}`,
+      `a unit starting with a digit after an amount grouped by spaces${part}`,
       "ambiguous"
     )
   }
@@ -489,7 +491,7 @@ const readMatched = (lexicon: Lexicon, input: string, shown: string): Quantity =
   // What looks like more of the amount is reported as such, not as an unknown unit
   if (/^[\d.,'’]/.test(rest)) {
     const hint = /^\d/.test(rest) && lexicon.notation.group === "" ? ": digit groups need a codec with grouping" : ""
-    return invalid(`invalid amount ${JSON.stringify(shown)}${hint}`)
+    return invalid(`invalid amount${part}${hint}`)
   }
   throw unit.failure
 }
@@ -658,6 +660,42 @@ const readsWith = (lexicon: Lexicon, input: string, flags: ReadonlyArray<string>
 const isTextReason = (reason: QuantityError["reason"]): reason is ReadingReason =>
   reason !== undefined && textReasons.has(reason)
 
+// What each reading option reads, for the message of a text only it would read (quantity-spec TR1-TR18)
+const readingForms: { readonly [flag in typeof readingFlags[number]]: string } = {
+  scientific: "an exponent (5e3)",
+  timesTen: "a power of ten (5×10^3)",
+  plus: "a plus sign",
+  unicodeMinus: "a minus sign other than '-'",
+  bareFraction: "an amount starting with its decimal mark (.5)",
+  trailingPoint: "an amount ending with its decimal mark (5.)",
+  leadingZeros: "leading zeros",
+  extraSpace: "extra spaces",
+  attachedUnit: "a unit attached to its amount (5m)",
+  lookalikes: "a look-alike of a space, a quote or a minus",
+  ungrouped: "an amount without its digit groups",
+  unitless: "an amount with no unit",
+  unitBefore: "a unit before its amount",
+  parentheses: "an amount in parentheses",
+  anyCase: "a unit in another letter case",
+  compound: "a compound amount (1 h 30 min)",
+  fractions: "a fraction (1/3)",
+  spaceProduct: "units multiplied by a space (m s^-1)"
+}
+
+// A refusal's message from its reason, the one diagnosed (TR25), not the reader's first failure: the form and the
+// option that reads it; a unit alone; else what the reader said, an amount the notation's marks would not read
+const toldFor = (lexicon: Lexicon, named: ReadingReason, message: string): string => {
+  const form = (readingForms as Record<string, string | undefined>)[named]
+  if (form !== undefined) return `${form}: read with { read: { ${named}: true } }`
+  if (named === "noAmount") return "a unit with no amount"
+  if (named === "unknownSymbol" && !message.startsWith("unknown")) return "a symbol this codec does not know"
+  return message.startsWith("invalid amount") && named === "syntax"
+    ? `${message}: this codec reads amounts written as ${
+      JSON.stringify(`1${lexicon.notation.group}234${lexicon.notation.decimal}5`)
+    }`
+    : message
+}
+
 const readingReason = (lexicon: Lexicon, input: string, reason: QuantityError["reason"]): ReadingReason => {
   const notation = lexicon.notation
   const read = notation.read
@@ -722,9 +760,10 @@ const readAndCache = <A>(
     // factor's exponent is bounded by the reading, a text by its length)
     const { message, reason } = error as QuantityError
     const named = label === "Quantity" ? readingReason(lexicon, input, reason) : reason
+    const told = label === "Quantity" ? toldFor(lexicon, named as ReadingReason, message) : message
     result = Result.fail(
       new QuantityError({
-        message: `Invalid ${label} ${JSON.stringify(input)}: ${message}`,
+        message: `Invalid ${label} ${JSON.stringify(input)}: ${told}`,
         input,
         ...(named === undefined ? {} : { reason: named })
       })
@@ -847,7 +886,7 @@ const readSimpleOrNot = (lexicon: Lexicon, input: string): Quantity | undefined 
     const simple = readSimple(lexicon, input)
     if (simple !== undefined || !lexicon.notation.read.compound) return simple
     const parts = compoundParts(input)
-    return parts === undefined ? undefined : readCompound(lexicon, parts, input)
+    return parts === undefined ? undefined : readCompound(lexicon, parts)
   } catch {
     return undefined
   }

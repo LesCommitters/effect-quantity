@@ -88,7 +88,7 @@ describe("Quantity corner cases", () => {
   })
 
   it("says what is wrong after an amount", () => {
-    failsWith("5. €", "invalid amount")
+    failsWith("5. €", "read: { trailingPoint: true }")
     failsWith("200 000 €", "digit groups need a codec")
   })
 

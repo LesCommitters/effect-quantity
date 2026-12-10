@@ -3,6 +3,21 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.3.1
+
+Agrees with every case and property of quantity-spec 0.9.1.
+
+### Fixed
+
+- A refusal's message tells the reason it names: the form a reading option would read and that option
+  (`"3 h 20 min"`: a compound amount, read with `{ read: { compound: true } }`, where it said `unknown unit "h 20 min"`),
+  a unit alone, or the amounts the codec reads (`"12.50 EUR"` by a French codec). The text is quoted once.
+- A host error is never a `QuantityError`: only an exponent past the range is `"out-of-range"` in unit arithmetic.
+
+### Documented
+
+- The types are the contract: functions do not check their arguments' kinds at run time (README).
+
 ## 0.3.0
 
 Agrees with every case and property of quantity-spec 0.9.0.

@@ -34,6 +34,7 @@ import { gunzipSync } from "node:zlib"
 import { runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
+import { messageTells, refusals } from "./utils/messages.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 import { schemaCompare, schemaDimension, schemaRead, schemaValue, schemaWrite } from "./utils/schemaAdapter.ts"
 // vitest's own describe, for its options (concurrent, timeout)
@@ -1124,6 +1125,7 @@ const readOf = (c: any): unknown => {
       `unit ${unitText}`
     )
   }
+  if (Result.isFailure(r)) messageTells(c.args[0], r.failure.reason, r.failure.message)
   return Result.isSuccess(r) ? valueOf(r.success as Quantity.Quantity) : (r.failure.reason ?? "unnamed")
 }
 
@@ -1721,6 +1723,12 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       new: detail.filter((_, i) => !listed.includes(found[i])),
       fixed: listed.filter((a) => !found.includes(a))
     }, { new: [], fixed: [] })
+  })
+
+  // Not the specification's: its reasons are normative, its messages free. The library's own promise, on its cases
+  it("tells each refusal's reason in its message, with the option that reads the text", () => {
+    deepStrictEqual(refusals.violations, [])
+    assertTrue(refusals.support > 1000, `${refusals.support} refusals told`)
   })
 
   it("is held to every property of the specification (spec/properties.json)", () => {

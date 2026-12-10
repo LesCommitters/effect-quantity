@@ -946,7 +946,10 @@ export const multiplyUnit: {
   let products = self.products
   const cached = products?.get(that)
   if (cached !== undefined) return cached
-  const dimension = withinDimension(() => Dimension.multiply(self.dimension, that.dimension))
+  // Read before the dimension arithmetic: a value typed away fails here as the host's error, not as a reason
+  const a = self.dimension
+  const b = that.dimension
+  const dimension = withinDimension(() => Dimension.multiply(a, b))
   const scale = checkScale(self.scale + that.scale)
   const product = (self.decimal && that.decimal
     ? uncheckedUnit(dimension, scale)
@@ -997,7 +1000,8 @@ const raisedUnit = (self: Unit, n: number): Unit => {
   const impl = self as UnitImpl
   const k = BigInt(Math.abs(n))
   const [numerator, denominator] = n < 0 ? [impl.denominator, impl.numerator] : [impl.numerator, impl.denominator]
-  const dimension = withinDimension(() => powDimension(self.dimension, n))
+  const base = self.dimension
+  const dimension = withinDimension(() => powDimension(base, n))
   const scale = checkScale(n * self.scale) || 0
   if (impl.decimal) return uncheckedUnit(dimension, scale)
   // Bounded before the power is computed, by a lower bound on its bits: an integer of two or more at least doubles
@@ -1011,7 +1015,8 @@ const withinDimension = <A>(f: () => A): A => {
   try {
     return f()
   } catch (e) {
-    // Dimension arithmetic throws only DimensionError (an exponent past the safe integers): past the range
+    // Dimension arithmetic on dimensions throws only DimensionError (an exponent past the safe integers): past the
+    // range. Its callers read the dimensions before, so a value typed away fails there with the host's error
     throw new QuantityError({ message: (e as Dimension.DimensionError).message, reason: "out-of-range" })
   }
 }
