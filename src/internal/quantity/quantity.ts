@@ -21,6 +21,7 @@ import {
   type Decimals,
   decimalsIn$ as decimalsIn,
   dimensionKey$ as dimensionKey,
+  invalidMode$ as invalidMode,
   type Notation,
   type Precision,
   precisionFor$ as precisionFor,
@@ -46,9 +47,20 @@ export type Exponents = Dimension.Exponents
 
 // One dimension, known at compile time: quantities of a dimension known only at runtime are refined first
 // (`refine`, `hasDimension`), so that an operation on them cannot meet two dimensions and throw
-type SameAs<A extends Exponents, B extends Exponents> = Unknown<A> extends true ?
-  { readonly "dimension unknown at compile time: refine the quantity first": A }
+type SameAs<A extends Exponents, B extends Exponents> = string extends keyof A ? {
+    readonly "dimension unknown at compile time: refine the quantity first; a temperature is a QuantityPoint, not a Quantity: QuantityPoint.difference, QuantityPoint.translate":
+      A
+  }
+  : Unknown<A> extends true ? { readonly "dimension unknown at compile time: refine the quantity first": A }
   : Dimension.SameAs<A, B>
+
+// A number where a quantity goes: refused with what takes one
+type NotANumber<Hint extends string> = number & { readonly [K in Hint]: never }
+
+// A vocabulary or a decoder where an encoder goes: refused with what writes
+type ReadsOnly = Decoder & {
+  readonly "a vocabulary only reads: to write, make a codec, Quantity.codec(vocabulary, { write: \"fraction\" })": never
+}
 
 // A dimension not fully known: any name, an exponent not a literal, or an exponent that may be absent
 type Unknown<A> = string extends keyof A ? true
@@ -1173,7 +1185,7 @@ const isRoundingMode = (mode: unknown): mode is RoundingMode => roundingModes.in
 
 // Refuses an unknown mode, even where the result happens to be exact
 const checkMode = (mode: RoundingMode): void => {
-  if (!isRoundingMode(mode)) invalid(`invalid rounding mode ${JSON.stringify(mode)}`)
+  if (!isRoundingMode(mode)) invalid(invalidMode(mode))
 }
 
 // Set when `"unnecessary"` meets a value that is not a multiple: a rounding operation clears it, rounds, and is
@@ -2086,9 +2098,12 @@ export const subtract: Binary<"quantity"> = dual(
  */
 export const multiply: {
   <B extends Exponents>(
-    that: Quantity<B>
+    that: Quantity<B> | NotANumber<"multiply takes a quantity: scale by a number with Quantity.times">
   ): <A extends Exponents>(self: Quantity<A>) => Quantity<Dimension.Multiply<A, B>>
-  <A extends Exponents, B extends Exponents>(self: Quantity<A>, that: Quantity<B>): Quantity<Dimension.Multiply<A, B>>
+  <A extends Exponents, B extends Exponents>(
+    self: Quantity<A>,
+    that: Quantity<B> | NotANumber<"multiply takes a quantity: scale by a number with Quantity.times">
+  ): Quantity<Dimension.Multiply<A, B>>
 } = dual(
   2,
   (self: Quantity, that: Quantity): Quantity =>
@@ -2143,13 +2158,21 @@ export const multiply: {
  */
 export const divide: {
   <B extends Exponents>(
-    that: Quantity<B>
+    that:
+      | Quantity<B>
+      | NotANumber<
+        "divide takes a quantity: a number is a quantity of Quantity.one, Quantity.make(amount, Quantity.one)"
+      >
   ): <A extends Exponents>(
     self: Quantity<A>
   ) => Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A>,
-    that: Quantity<B>
+    that:
+      | Quantity<B>
+      | NotANumber<
+        "divide takes a quantity: a number is a quantity of Quantity.one, Quantity.make(amount, Quantity.one)"
+      >
   ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
 } = dual(2, (self: QuantityImpl, that: QuantityImpl): Outcome<Quantity, "division-by-zero" | "out-of-range"> => {
   if (signDigits(that.digits) === 0) return "division-by-zero"
@@ -4716,11 +4739,11 @@ const makeWriter = (lexicon: Lexicon): Writer => {
  */
 export const encode: {
   <D extends string>(
-    encoder: Encoder<D>
+    encoder: Encoder<D> | ReadsOnly
   ): <E extends Exponents>(self: Quantity<E> & Encodable<E, D>) => Result.Result<string, QuantityError>
   <E extends Exponents, D extends string>(
     self: Quantity<E>,
-    encoder: Encoder<D> & Encodable<E, D>
+    encoder: (Encoder<D> & Encodable<E, D>) | ReadsOnly
   ): Result.Result<string, QuantityError>
 } = dual(
   2,

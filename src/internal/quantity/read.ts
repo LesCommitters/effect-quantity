@@ -6,6 +6,7 @@ import * as internal from "../../internal/dimension.ts"
 import {
   decimalsIn$ as decimalsIn,
   type Notation,
+  notationNames$ as notationNames,
   precisionFor$ as precisionFor,
   type Reading,
   spaceSeparators$ as spaceSeparators,
@@ -692,7 +693,7 @@ const toldFor = (lexicon: Lexicon, named: ReadingReason, message: string): strin
   return message.startsWith("invalid amount") && named === "syntax"
     ? `${message}: this codec reads amounts written as ${
       JSON.stringify(`1${lexicon.notation.group}234${lexicon.notation.decimal}5`)
-    }`
+    }; for another notation, make it with one of Quantity.notations (${notationNames})`
     : message
 }
 

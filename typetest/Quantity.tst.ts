@@ -799,3 +799,19 @@ describe("a unit chosen per value: a ladder", () => {
     expect(Quantity.codec).type.not.toBeCallableWith(Billing, { unit: { EUR: (): "€" | "k€" => "€" } })
   })
 })
+
+describe("second contact: a refusal names what goes there", () => {
+  it("names a point, a vocabulary and a number where a quantity or a codec goes", () => {
+    const room = QuantityPoint.makeUnsafe(amount, QuantitySI.celsius)
+    // @ts-expect-error a temperature is a QuantityPoint
+    Quantity.sum(room, room)
+    // @ts-expect-error a vocabulary only reads
+    Quantity.encode(metres, QuantitySI.vocabulary)
+    // @ts-expect-error a vocabulary only reads
+    pipe(metres, Quantity.encode(QuantitySI.vocabulary))
+    // @ts-expect-error multiply takes a quantity: scale by a number with Quantity.times
+    Quantity.multiply(metres, 3)
+    // @ts-expect-error divide takes a quantity
+    Quantity.divide(metres, 3)
+  })
+})
