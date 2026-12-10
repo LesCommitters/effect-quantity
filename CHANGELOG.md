@@ -3,6 +3,56 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.4.0
+
+Agrees with every case and property of quantity-spec 0.9.1.
+
+`Quantity` was one flat module of some 130 names, quantities, units, vocabularies and codecs together. It is now three,
+and nothing is removed yet: every moved or renamed name stays in `Quantity`, marked `@deprecated`, as the same binding,
+until 0.5.0.
+
+### Added
+
+- `QuantityUnit`: units, with the bare verbs `Dimension` has: `make`, `define`, `multiply`, `divide`, `pow`, `invert`,
+  `format`, `refine`, `parse`, `parseUnsafe`, `Equivalence`, `isUnit`, `one`, and the types `Unit` and `Exponent`.
+- `QuantityCodec`: vocabularies, codecs and notations, and reading and writing text: `vocabulary`, `makeVocabulary`,
+  `isVocabulary`, `merge`, `codec`, `decoder`, `encoder`, `make`, `notations`, `readings`, `decode`, `decodeUnsafe`,
+  `encode`, and their types.
+- `Unit.exponent`: the power of ten of a unit's factor.
+
+### Changed
+
+- A unit's power of ten is its `exponent`, not its `scale`: `QuantityUnit.Exponent`, `QuantityUnit.toExponent`, and the
+  field `exponent`. `scale` collided with `QuantityPoint.Scale`, a temperature scale. The rounding option `scale` in
+  `{ scale, mode }` is the number of decimal places, the specification's name, and does not change; nor does the
+  `scale` field of the JSON form `QuantitySchema` writes, which is stored data.
+- Refusals and type errors that name a function name its new place (`QuantityCodec.notations`, `QuantityUnit.one`).
+
+### Deprecated
+
+- Every name in the table below, in `Quantity`, and the unit's `scale` field. They are removed in 0.5.0.
+
+### Migrating: 0.3 to 0.4
+
+Nothing breaks: the old names work, and editors strike them through. To move:
+
+| 0.3                                                                                                                                                                                                        | 0.4                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `Quantity.Unit`                                                                                                                                                                                            | `QuantityUnit.Unit`                                                                                  |
+| `Quantity.makeUnit`, `defineUnit`                                                                                                                                                                          | `QuantityUnit.make`, `define`                                                                        |
+| `Quantity.multiplyUnit`, `divideUnit`, `powUnit`, `invertUnit`                                                                                                                                             | `QuantityUnit.multiply`, `divide`, `pow`, `invert`                                                   |
+| `Quantity.formatUnit`, `refineUnit`                                                                                                                                                                        | `QuantityUnit.format`, `refine`                                                                      |
+| `Quantity.parseUnit`, `parseUnitUnsafe`                                                                                                                                                                    | `QuantityUnit.parse`, `parseUnsafe`                                                                  |
+| `Quantity.UnitEquivalence`, `isUnit`, `one`                                                                                                                                                                | `QuantityUnit.Equivalence`, `isUnit`, `one`                                                          |
+| `Quantity.Scale`, `toScale`, `unit.scale`                                                                                                                                                                  | `QuantityUnit.Exponent`, `toExponent`, `unit.exponent`                                               |
+| `Quantity.vocabulary`, `makeVocabulary`, `isVocabulary`, `merge`                                                                                                                                           | `QuantityCodec.vocabulary`, `makeVocabulary`, `isVocabulary`, `merge`                                |
+| `Quantity.codec`, `decoder`, `encoder`, `makeCodec`                                                                                                                                                        | `QuantityCodec.codec`, `decoder`, `encoder`, `make`                                                  |
+| `Quantity.notations`, `readings`, `decode`, `decodeUnsafe`, `encode`                                                                                                                                       | the same names in `QuantityCodec`                                                                    |
+| `Quantity.Vocabulary`, `Codec`, `CodecBase`, `Decoder`, `Encoder`, `Decoded`, `DimensionsOf`, `Marks`, `PlainMarks`, `Merged`, `UnitTable`, `VocabularyCheck`, `VocabularyDefinition`, `VocabularyUnits` | the same names in `QuantityCodec`                                                                    |
+| `Quantity.CodecOptions`, `CodecCheck`, `DecoderOptions`, `EncoderOptions`, `ReadOptions`, `Write`, `Precision`, `Decimals`, `SignificantDigits`, `UnitChoice`, `UnitText`                                  | the same names in `QuantityCodec`                                                                    |
+
+`Quantity.make`, `multiply`, `divide`, `pow`, `format`, `refine` and `Equivalence` are about quantities and stay.
+
 ## 0.3.4
 
 Agrees with every case and property of quantity-spec 0.9.1.
