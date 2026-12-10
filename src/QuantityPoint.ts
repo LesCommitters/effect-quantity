@@ -40,6 +40,7 @@ import * as Dimension from "./Dimension.ts"
 import * as unchecked from "./internal/quantity.ts"
 import { canonicalAmount } from "./internal/quantity/quantity.ts"
 import * as Quantity from "./Quantity.ts"
+import * as QuantityUnit from "./QuantityUnit.ts"
 
 type Exponents = Dimension.Exponents
 
@@ -57,7 +58,7 @@ const ScaleTypeId = "~effect/QuantityPoint/Scale"
  */
 export interface Scale<out D extends Exponents = Exponents> extends Pipeable, Inspectable {
   readonly [ScaleTypeId]: { readonly _D: (_: never) => D }
-  readonly unit: Quantity.Unit<D>
+  readonly unit: QuantityUnit.Unit<D>
   readonly origin: Quantity.Quantity<D>
   readonly symbol: string
   /** The lowest point of the scale, as a quantity from the dimension's zero, if it has one (`0 K`). */
@@ -87,11 +88,16 @@ export interface Point<out D extends Exponents = Exponents> extends Pipeable, Eq
 const variance = { _D: identity }
 
 class ScaleImpl {
-  readonly unit: Quantity.Unit
+  readonly unit: QuantityUnit.Unit
   readonly origin: Quantity.Quantity
   readonly symbol: string
   readonly lowest: Quantity.Quantity | undefined
-  constructor(unit: Quantity.Unit, origin: Quantity.Quantity, symbol: string, lowest: Quantity.Quantity | undefined) {
+  constructor(
+    unit: QuantityUnit.Unit,
+    origin: Quantity.Quantity,
+    symbol: string,
+    lowest: Quantity.Quantity | undefined
+  ) {
     this.unit = unit
     this.origin = origin
     this.symbol = symbol
@@ -108,7 +114,7 @@ class ScaleImpl {
     return {
       _id: "Scale",
       symbol: this.symbol,
-      unit: Quantity.formatUnit(this.unit),
+      unit: QuantityUnit.format(this.unit),
       origin: Quantity.format(this.origin)
     }
   }
@@ -186,14 +192,14 @@ export const isScale = (u: unknown): u is Scale => hasProperty(u, ScaleTypeId)
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityPoint, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const K = Quantity.makeUnit(Dimension.make("K"))
+ * const K = QuantityUnit.make(Dimension.make("K"))
  * // 5/9 K: positive amounts define units
- * const fiveKelvin = Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(5n), K))
- * const nine = Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(9n), Quantity.one))
+ * const fiveKelvin = QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(5n), K))
+ * const nine = QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(9n), QuantityUnit.one))
  * if (!Quantity.isDefined(fiveKelvin) || !Quantity.isDefined(nine)) throw new Error("not positive")
- * const degreeF = Quantity.divideUnit(fiveKelvin, nine)
+ * const degreeF = QuantityUnit.divide(fiveKelvin, nine)
  * const zero = { lowest: Quantity.make(BigDecimal.fromBigInt(0n), K) }
  * const kelvin = QuantityPoint.makeScale(K, Quantity.make(BigDecimal.fromBigInt(0n), K), "K", zero)
  * const celsius = QuantityPoint.makeScale(K, Quantity.make(BigDecimal.fromStringUnsafe("273.15"), K), "°C", zero)
@@ -212,7 +218,7 @@ export const isScale = (u: unknown): u is Scale => hasProperty(u, ScaleTypeId)
  * @since 0.1.0
  */
 export const makeScale = <D extends Exponents>(
-  unit: Quantity.Unit<D>,
+  unit: QuantityUnit.Unit<D>,
   origin: Quantity.Quantity<NoInfer<D>>,
   symbol: string,
   options?: { readonly lowest?: Quantity.Quantity<NoInfer<D>> | undefined } | undefined
@@ -221,7 +227,7 @@ export const makeScale = <D extends Exponents>(
   for (const [name, q] of [["origin", origin], ["lowest point", lowest]] as const) {
     if (q !== undefined && !Dimension.equals(q.unit.dimension, unit.dimension)) {
       throw new Quantity.QuantityError({
-        message: `the ${name} ${Quantity.format(q)} is not of the dimension of ${Quantity.formatUnit(unit)}`
+        message: `the ${name} ${Quantity.format(q)} is not of the dimension of ${QuantityUnit.format(unit)}`
       })
     }
   }
@@ -570,9 +576,9 @@ export const parse = (text: string, scales: Iterable<Scale>): Result.Result<Poin
   const numerator = BigDecimal.fromStringUnsafe(match[1])
   let unit = scale.unit
   if (match[2] !== undefined) {
-    const denominator = Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe(match[2]), Quantity.one))
+    const denominator = QuantityUnit.define(Quantity.make(BigDecimal.fromStringUnsafe(match[2]), QuantityUnit.one))
     if (!Quantity.isDefined(denominator)) return fail("a fraction's denominator is not zero")
-    unit = Quantity.divideUnit(unit, denominator)
+    unit = QuantityUnit.divide(unit, denominator)
   }
   const point = pointIn(scale, Quantity.make(numerator, unit))
   return Quantity.isDefined(point) ? Result.succeed(point) : fail(`below the lowest point of ${scale.symbol}`)

@@ -1,11 +1,11 @@
-import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
-const euro = Quantity.makeUnit(Dimension.make("EUR"))
-const item = Quantity.makeUnit(Dimension.make("item"))
-const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.divideUnit(euro, item))
+const euro = QuantityUnit.make(Dimension.make("EUR"))
+const item = QuantityUnit.make(Dimension.make("item"))
+const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.divide(euro, item))
 const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
 
 // An invoice rounds each amount it prints to the cent, then adds the rounded amounts: what it prints adds up
@@ -26,9 +26,9 @@ const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStri
 const total = Quantity.sum(subtotal, vat)
 
 // Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
-const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-const receipt = Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, receipt))
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, receipt))
 deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
 strictEqual(write(subtotal), "11.02 €")
 strictEqual(write(vat), "2.20 €")

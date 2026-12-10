@@ -279,7 +279,7 @@ class Lexicon extends internal.Value {
     } else {
       this.units = Object.fromEntries(tokens)
       let largest = 0
-      for (const [, unit] of tokens) largest = Math.max(largest, Math.abs(unit.scale))
+      for (const [, unit] of tokens) largest = Math.max(largest, Math.abs(unit.exponent))
       this.largestScale = largest
     }
   }
@@ -299,7 +299,7 @@ Object.defineProperty(Lexicon.prototype, VocabularyTypeId, { value: VocabularyTy
 
 // The lexicon behind a vocabulary; refuses, clearly, a plain object passed by untyped code
 const lexiconOf = (vocabulary: Encoder | Decoder): Lexicon =>
-  vocabulary instanceof Lexicon ? vocabulary : invalid("expected a Vocabulary made by Quantity.vocabulary")
+  vocabulary instanceof Lexicon ? vocabulary : invalid("expected a Vocabulary made by QuantityCodec.vocabulary")
 
 const parsedLimit = 1024
 
@@ -576,21 +576,21 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  *
  * ```ts import.meta.vitest
  * import { Equal } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Travel = Quantity.vocabulary({ m: { km: 3, mi: "1609.344" }, s: { min: "60", h: "3600" } })
+ * const Travel = QuantityCodec.vocabulary({ m: { km: 3, mi: "1609.344" }, s: { min: "60", h: "3600" } })
  *
- * Equal.equals(Quantity.decodeUnsafe("1 mi", Travel), Quantity.decodeUnsafe("1609.344 m", Travel)) // => true
- * Equal.equals(Quantity.decodeUnsafe("90 min", Travel), Quantity.decodeUnsafe("1.5 h", Travel)) // => true
+ * Equal.equals(QuantityCodec.decodeUnsafe("1 mi", Travel), QuantityCodec.decodeUnsafe("1609.344 m", Travel)) // => true
+ * Equal.equals(QuantityCodec.decodeUnsafe("90 min", Travel), QuantityCodec.decodeUnsafe("1.5 h", Travel)) // => true
  * ```
  *
  * **Example** (A billing vocabulary)
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const Billing = Quantity.vocabulary({
+ * const Billing = QuantityCodec.vocabulary({
  *   EUR: { "€": 0, "k€": 3, "ct": -2 },
  *   seat: {},
  *   "1": { "%": -2, "bp": -4 }
@@ -598,9 +598,9 @@ export const isVocabulary = (u: unknown): u is Vocabulary => hasProperty(u, Voca
  *
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("12.5"), Billing.units["k€"])
  * // written by a codec, which states how (D79), from its value: in the base unit by default, or the one it names
- * Quantity.encode(price, Quantity.codec(Billing, { write: "fraction" })) // => Result.succeed("12500 €")
- * Quantity.encode(price, Quantity.codec(Billing, { unit: { EUR: "k€" }, write: "fraction" })) // => Result.succeed("12.5 k€")
- * Quantity.formatUnit(Billing.units.seat) // => "seat"
+ * QuantityCodec.encode(price, QuantityCodec.codec(Billing, { write: "fraction" })) // => Result.succeed("12500 €")
+ * QuantityCodec.encode(price, QuantityCodec.codec(Billing, { unit: { EUR: "k€" }, write: "fraction" })) // => Result.succeed("12.5 k€")
+ * QuantityUnit.format(Billing.units.seat) // => "seat"
  * ```
  *
  * @see {@link makeVocabulary} for a definition known only at runtime
@@ -627,10 +627,10 @@ export const vocabulary = <const V extends VocabularyDefinition>(
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const definition: Quantity.VocabularyDefinition = JSON.parse(`{ "EUR": { "€": 0, "k€": 1.5 } }`)
- * const result = Quantity.makeVocabulary(definition)
+ * const definition: QuantityCodec.VocabularyDefinition = JSON.parse(`{ "EUR": { "€": 0, "k€": 1.5 } }`)
+ * const result = QuantityCodec.makeVocabulary(definition)
  * Result.isFailure(result) // => true
  * ```
  *
@@ -649,7 +649,7 @@ const definitionOf = (lexicon: Lexicon): { [dimension: string]: { [symbol: strin
   for (const [token, unit] of lexicon.tokens) {
     if (lexicon.dimensions.includes(token)) continue
     const dimension = Dimension.isDimensionless(unit.dimension) ? dimensionlessKey : Dimension.format(unit.dimension) // Its exact factor: a power of ten as its exponent, any other as a reduced fraction (`3600`, `1609344/1000`)
-    ;(definition[dimension] ??= {})[token] = (unit as UnitImpl).decimal ? unit.scale : factorText(unit)
+    ;(definition[dimension] ??= {})[token] = (unit as UnitImpl).decimal ? unit.exponent : factorText(unit)
   }
   return definition
 }
@@ -658,8 +658,8 @@ const definitionOf = (lexicon: Lexicon): { [dimension: string]: { [symbol: strin
 const factorText = (unit: Unit): string => {
   let p = unit.numerator
   let q = unit.denominator
-  if (unit.scale >= 0) p *= tenTo(unit.scale)
-  else q *= tenTo(-unit.scale)
+  if (unit.exponent >= 0) p *= tenTo(unit.exponent)
+  else q *= tenTo(-unit.exponent)
   let a = p
   let b = q
   while (b !== BigInt(0)) [a, b] = [b, a % b]
@@ -782,15 +782,15 @@ type Conflicts<A, B> = string extends keyof A ? never : string extends keyof B ?
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
- * const Physics = Quantity.vocabulary({ m: { km: 3 } })
- * const Both = Result.getOrThrow(Quantity.merge(Finance, Physics))
- * const price = Quantity.decodeUnsafe("2 k€/km", Both)
+ * const Finance = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+ * const Physics = QuantityCodec.vocabulary({ m: { km: 3 } })
+ * const Both = Result.getOrThrow(QuantityCodec.merge(Finance, Physics))
+ * const price = QuantityCodec.decodeUnsafe("2 k€/km", Both)
  *
  * Quantity.format(price) // => "2 EUR·m^-1"
- * Result.isFailure(Quantity.merge(Finance, Quantity.vocabulary({ EUR: { "k€": 6 } }))) // => true
+ * Result.isFailure(QuantityCodec.merge(Finance, QuantityCodec.vocabulary({ EUR: { "k€": 6 } }))) // => true
  * ```
  *
  * @stability unstable

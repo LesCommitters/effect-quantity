@@ -21,7 +21,7 @@ temperatures. With effect-quantity none of that happens silently:
   an open conformance suite for quantity libraries, and agree with every case.
 
 ```ts
-import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal } from "effect"
 
 const { km, h } = QuantitySI.units
@@ -31,12 +31,12 @@ const time = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), h)
 const speed = Quantity.divide(distance, time) // a quantity, or "division-by-zero"
 if (Quantity.isDefined(speed)) {
   // a codec states how it writes what has no finite decimal: exactly, or rounded as it says
-  const exactly = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
-  const inKmh = Quantity.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" }, write: "fraction" })
-  const cents = Quantity.codec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-even" } })
-  Quantity.encode(speed, exactly) // Result.succeed("200/9 m·s^-1"): the base unit, exactly
-  Quantity.encode(speed, inKmh) // Result.succeed("80 km/h")
-  Quantity.encode(speed, cents) // Result.succeed("22.22 m·s^-1")
+  const exactly = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
+  const inKmh = QuantityCodec.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" }, write: "fraction" })
+  const cents = QuantityCodec.codec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-even" } })
+  QuantityCodec.encode(speed, exactly) // Result.succeed("200/9 m·s^-1"): the base unit, exactly
+  QuantityCodec.encode(speed, inKmh) // Result.succeed("80 km/h")
+  QuantityCodec.encode(speed, cents) // Result.succeed("22.22 m·s^-1")
 }
 ```
 
@@ -78,7 +78,7 @@ Effect.gen(function*() {
 
 A reason is the answer for values of the right kinds. The types are the contract, as in Effect: functions do not check
 at run time that their arguments are quantities, units or points, so a value typed away (`as any`, plain JavaScript)
-may throw a `TypeError` or answer nonsense. Data from outside comes in through a codec (`Quantity.decode`) or a
+may throw a `TypeError` or answer nonsense. Data from outside comes in through a codec (`QuantityCodec.decode`) or a
 schema (`QuantitySchema`), and `Quantity.isQuantity` narrows an `unknown`.
 
 ## Recipes
@@ -88,17 +88,17 @@ Every recipe below is type-checked and run by the test suite, exactly as written
 ### Money: exact sums, rounding where you say, a total split to the cent
 
 ```ts
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // The currencies you handle, and a codec writing them as a French invoice does, to the cent
-const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-const invoice = Quantity.codec(Money, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } })
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+const invoice = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
 // Text read is of a dimension known at run time only: refined to euros, it is typed as euros
 const EUR = Dimension.make("EUR")
-const read = (text: string) => Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe(text, invoice), EUR))
-const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, invoice))
+const read = (text: string) => Result.getOrThrow(Quantity.refine(QuantityCodec.decodeUnsafe(text, invoice), EUR))
+const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, invoice))
 const cent = read("0,01 €")
 
 // Sums are exact: no rounding happens unless you ask for it
@@ -122,14 +122,14 @@ deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
 ### A cart: prices per item, a percentage, an invoice that adds up
 
 ```ts
-import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
-const euro = Quantity.makeUnit(Dimension.make("EUR"))
-const item = Quantity.makeUnit(Dimension.make("item"))
-const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.divideUnit(euro, item))
+const euro = QuantityUnit.make(Dimension.make("EUR"))
+const item = QuantityUnit.make(Dimension.make("item"))
+const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.divide(euro, item))
 const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
 
 // An invoice rounds each amount it prints to the cent, then adds the rounded amounts: what it prints adds up
@@ -150,9 +150,9 @@ const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStri
 const total = Quantity.sum(subtotal, vat)
 
 // Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
-const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-const receipt = Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, receipt))
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, receipt))
 deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
 strictEqual(write(subtotal), "11.02 €")
 strictEqual(write(vat), "2.20 €")
@@ -162,15 +162,15 @@ strictEqual(write(total), "13.22 €")
 ### Currencies: a rate is a quantity, minor units
 
 ```ts
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
-const EUR = Quantity.makeUnit(Dimension.make("EUR"))
-const USD = Quantity.makeUnit(Dimension.make("USD"))
+const EUR = QuantityUnit.make(Dimension.make("EUR"))
+const USD = QuantityUnit.make(Dimension.make("USD"))
 const amount = BigDecimal.fromStringUnsafe
-const rate = Quantity.make(amount("1.0832"), Quantity.divideUnit(USD, EUR))
+const rate = Quantity.make(amount("1.0832"), QuantityUnit.divide(USD, EUR))
 
 // Euros times dollars per euro is dollars: exact, then rounded once, to the dollar cent
 const price = Quantity.make(amount("19.99"), EUR)
@@ -184,9 +184,9 @@ if (!Quantity.isDefined(charged)) throw new Error(charged)
 const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-even", unit: EUR })
 if (!Quantity.isDefined(refunded)) throw new Error(refunded)
 
-const Money = Quantity.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
 const write = (q: Quantity.Quantity) =>
-  Result.getOrThrow(Quantity.encode(q, Quantity.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
+  Result.getOrThrow(QuantityCodec.encode(q, QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
 strictEqual(write(charged), "21.65 $")
 strictEqual(write(refunded), "19.99 €")
 
@@ -201,7 +201,7 @@ strictEqual(write(Quantity.timesBigInt(usCent, 2165n)), "21.65 $")
 ### Converting and displaying
 
 ```ts
-import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { strictEqual } from "node:assert"
 
@@ -214,18 +214,18 @@ const speed = Quantity.divide(distance, time)
 if (!Quantity.isDefined(speed)) throw new Error(speed)
 
 // Convert to a unit: exact, or "non-terminating" when no finite decimal exists in it
-const kmh = Quantity.convert(speed, Quantity.divideUnit(km, h))
+const kmh = Quantity.convert(speed, QuantityUnit.divide(km, h))
 if (!Quantity.isDefined(kmh)) throw new Error(kmh)
 
 // format writes the value itself, in base units, for logs and keys: the unit it was made in is not part of it
 strictEqual(Quantity.format(kmh), "2813/480 m·s^-1")
 
 // Display: a codec chooses the unit (keys are dimensions) and how to write what has no finite decimal
-const display = Quantity.codec(QuantitySI.vocabulary, {
+const display = QuantityCodec.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },
   unit: { "m·s^-1": "km/h", m: ["m", "km"] }
 })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, display))
+const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, display))
 strictEqual(write(speed), "21.1 km/h")
 strictEqual(write(distance), "42.2 km")
 strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")
@@ -234,18 +234,18 @@ strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m"
 ### Reading what people type
 
 ```ts
-import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
 import { Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // People type amounts in their notation: a decoder reads the notation it is made with
-const french = Quantity.decoder(QuantitySI.vocabulary, { ...Quantity.notations.fr })
-const english = Quantity.decoder(QuantitySI.vocabulary, { ...Quantity.notations.en })
+const french = QuantityCodec.decoder(QuantitySI.vocabulary, { ...QuantityCodec.notations.fr })
+const english = QuantityCodec.decoder(QuantitySI.vocabulary, { ...QuantityCodec.notations.en })
 
 // A length from a form: read, then refined to a length, or refused with a message to show
-const length = (text: string, decoder: Quantity.Decoder) =>
-  Quantity.decode(text, decoder).pipe(Result.flatMap(Quantity.refine(Dimension.make("m"))))
-const shown = (text: string, decoder: Quantity.Decoder) =>
+const length = (text: string, decoder: QuantityCodec.Decoder) =>
+  QuantityCodec.decode(text, decoder).pipe(Result.flatMap(Quantity.refine(Dimension.make("m"))))
+const shown = (text: string, decoder: QuantityCodec.Decoder) =>
   Result.match(length(text, decoder), { onSuccess: Quantity.format, onFailure: (e) => e.message })
 
 strictEqual(shown("12,5 km", french), "12500 m")
@@ -254,14 +254,14 @@ strictEqual(shown("12.5 kg", english), "expected a quantity of m, got a quantity
 strictEqual(shown("12.5 kmm", english), "Invalid Quantity \"12.5 kmm\": unknown unit \"kmm\"")
 strictEqual(
   shown("12.5 km", french),
-  "Invalid Quantity \"12.5 km\": invalid amount: this codec reads amounts written as \"1\u202F234,5\"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)"
+  "Invalid Quantity \"12.5 km\": invalid amount: this codec reads amounts written as \"1\u202F234,5\"; for another notation, make it with one of QuantityCodec.notations (en, fr, de, ch, si, in)"
 )
 ```
 
 ### Storing: JSON, one dimension at a boundary, text
 
 ```ts
-import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
@@ -279,36 +279,38 @@ const refused = Schema.decodeUnknownExit(Mass)({ amount: "3", dimension: "m", sc
 strictEqual(String(refused).includes("Expected a Quantity of kg, got a Quantity of m"), true)
 
 // Text, for a column or a form: a codec reads back exactly what it writes
-const text = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
-const written = Result.getOrThrow(Quantity.encode(mass, text))
+const text = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
+const written = Result.getOrThrow(QuantityCodec.encode(mass, text))
 strictEqual(written, "1.25 kg")
-strictEqual(Quantity.equals(Quantity.decodeUnsafe(written, text), mass), true)
+strictEqual(Quantity.equals(QuantityCodec.decodeUnsafe(written, text), mass), true)
 ```
 
 ### Compound amounts: `3 h 20 min`
 
 ```ts
-import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
 import { Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // "3 h 20 min" is one amount in several units: a codec reads it when asked to
-const plain = Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })
-const refused = Quantity.decode("3 h 20 min", plain)
+const plain = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
+const refused = QuantityCodec.decode("3 h 20 min", plain)
 strictEqual(
   Result.isFailure(refused) && refused.failure.message,
   "Invalid Quantity \"3 h 20 min\": a compound amount (1 h 30 min): read with { read: { compound: true } }"
 )
 
-const lenient = Quantity.codec(QuantitySI.vocabulary, { write: "fraction", read: { compound: true } })
+const lenient = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", read: { compound: true } })
 // read, then refined to a time: its dimension is known at run time only
-const duration = Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe("3 h 20 min", lenient), Dimension.make("s")))
+const duration = Result.getOrThrow(
+  Quantity.refine(QuantityCodec.decodeUnsafe("3 h 20 min", lenient), Dimension.make("s"))
+)
 const minutes = Quantity.convert(duration, QuantitySI.units.min)
 if (!Quantity.isDefined(minutes)) throw new Error(minutes)
 strictEqual(Quantity.format(minutes), "12000 s")
 strictEqual(
   Result.getOrThrow(
-    Quantity.encode(minutes, Quantity.codec(QuantitySI.vocabulary, { write: "fraction", unit: { s: "min" } }))
+    QuantityCodec.encode(minutes, QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", unit: { s: "min" } }))
   ),
   "200 min"
 )
@@ -317,7 +319,7 @@ strictEqual(
 ### Temperatures: points on a scale
 
 ```ts
-import { Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityPoint, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal } from "effect"
 import { strictEqual } from "node:assert"
 
@@ -346,7 +348,10 @@ if (first === undefined) throw new Error("no reading")
 const spread = Quantity.makeReducerSum(QuantitySI.units.K).combineAll(
   rest.map((r) => QuantityPoint.difference(r, first))
 )
-const shift = Quantity.divide(spread, Quantity.make(BigDecimal.fromStringUnsafe(String(readings.length)), Quantity.one))
+const shift = Quantity.divide(
+  spread,
+  Quantity.make(BigDecimal.fromStringUnsafe(String(readings.length)), QuantityUnit.one)
+)
 if (!Quantity.isDefined(shift)) throw new Error(shift)
 const mean = QuantityPoint.translate(first, shift)
 if (!Quantity.isDefined(mean)) throw new Error(mean)
@@ -363,7 +368,9 @@ strictEqual(QuantityPoint.format(shown), "69 °F")
 | Module             | What it holds                                                                              |
 | ------------------ | ------------------------------------------------------------------------------------------ |
 | `Dimension`        | dimensions as exponents of base dimensions, at compile time and at run time                |
-| `Quantity`         | quantities, units, vocabularies, text codecs, exact arithmetic, rounding, allocation       |
+| `Quantity`         | quantities: exact arithmetic, rounding, allocation, conversion                             |
+| `QuantityUnit`     | units: factors exact, products, quotients, powers, and units read from text                |
+| `QuantityCodec`    | vocabularies, text codecs and notations: reading and writing quantities as text            |
 | `QuantityPoint`    | points on affine scales (temperatures)                                                     |
 | `QuantitySI`       | the SI vocabulary (generated from the specification's), temperature scales, `Duration`     |
 | `QuantitySchema`   | `effect/Schema` schemas for dimensions and quantities, checks, and representation revivers |

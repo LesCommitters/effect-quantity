@@ -1,14 +1,14 @@
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // The currencies you handle, and a codec writing them as a French invoice does, to the cent
-const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-const invoice = Quantity.codec(Money, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } })
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+const invoice = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
 // Text read is of a dimension known at run time only: refined to euros, it is typed as euros
 const EUR = Dimension.make("EUR")
-const read = (text: string) => Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe(text, invoice), EUR))
-const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, invoice))
+const read = (text: string) => Result.getOrThrow(Quantity.refine(QuantityCodec.decodeUnsafe(text, invoice), EUR))
+const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, invoice))
 const cent = read("0,01 €")
 
 // Sums are exact: no rounding happens unless you ask for it

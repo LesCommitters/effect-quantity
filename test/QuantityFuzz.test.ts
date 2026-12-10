@@ -236,7 +236,7 @@ const core = (
   if (rest === "") return read.unitless ? Quantity.make(amount, Quantity.one) : undefined
   const unit = Quantity.parseUnit(rest, Billing)
   // A unit's power of ten is bounded like an exponent, though never below the vocabulary's own (k€: 3)
-  if (Result.isFailure(unit) || Math.abs(unit.success.scale) > Math.max(read.maximumExponent, 3)) return undefined
+  if (Result.isFailure(unit) || Math.abs(unit.success.exponent) > Math.max(read.maximumExponent, 3)) return undefined
   return Quantity.make(amount, unit.success)
 }
 

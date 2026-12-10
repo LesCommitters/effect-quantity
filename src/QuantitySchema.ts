@@ -17,6 +17,8 @@ import * as SchemaTransformation from "effect/SchemaTransformation"
 import * as Dimension_ from "./Dimension.ts"
 import * as uncheckedQuantity from "./internal/quantity.ts"
 import * as Quantity_ from "./Quantity.ts"
+import * as QuantityCodec from "./QuantityCodec.ts"
+import * as QuantityUnit from "./QuantityUnit.ts"
 
 // A decode-only link: what Schema's own internal `linkDecoding` is, from public parts
 const linkDecoding =
@@ -156,28 +158,32 @@ const QuantityParts = Schema.Struct({
   )
 })
 // The unit `numerator / denominator × 10^scale` of the dimension's base unit, made with public operations
-const unitFromParts = (dimension: Dimension_.Dimension, scale: number, factor: string | undefined): Quantity_.Unit => {
+const unitFromParts = (
+  dimension: Dimension_.Dimension,
+  scale: number,
+  factor: string | undefined
+): QuantityUnit.Unit => {
   // The scale and factors were checked by the parts' schema
-  const unit = Quantity_.makeUnit(dimension, Quantity_.toScale(scale) as Quantity_.Scale)
+  const unit = QuantityUnit.make(dimension, QuantityUnit.toExponent(scale) as QuantityUnit.Exponent)
   if (factor === undefined) return unit
   const [numerator, denominator = "1"] = factor.split("/")
-  const by = (n: string, of: Quantity_.Unit) =>
-    Quantity_.defineUnit(Quantity_.make(BigDecimal_.fromBigInt(globalThis.BigInt(n)), of)) as Quantity_.Unit
-  return Quantity_.divideUnit(by(numerator, unit), by(denominator, Quantity_.one)) as Quantity_.Unit
+  const by = (n: string, of: QuantityUnit.Unit) =>
+    QuantityUnit.define(Quantity_.make(BigDecimal_.fromBigInt(globalThis.BigInt(n)), of)) as QuantityUnit.Unit
+  return QuantityUnit.divide(by(numerator, unit), by(denominator, QuantityUnit.one)) as QuantityUnit.Unit
 }
 const quantityFromParts = SchemaTransformation.transform<Quantity_.Quantity, typeof QuantityParts.Type>({
   decode: (parts) => Quantity_.make(parts.amount, unitFromParts(parts.dimension, parts.scale, parts.factor)),
   encode: (quantity) => {
     const unit = quantity.unit
-    const parts = { amount: quantity.amount, dimension: unit.dimension, scale: unit.scale }
+    const parts = { amount: quantity.amount, dimension: unit.dimension, scale: unit.exponent }
     const one = globalThis.BigInt(1)
     if (unit.denominator === one) return unit.numerator === one ? parts : { ...parts, factor: `${unit.numerator}` }
     // A fraction is written whole and reduced, at scale 0: `5/18` rather than `25/9` at scale -1
     const ten = globalThis.BigInt(10)
     let p = unit.numerator
     let q = unit.denominator
-    if (unit.scale >= 0) p *= ten ** globalThis.BigInt(unit.scale)
-    else q *= ten ** globalThis.BigInt(-unit.scale)
+    if (unit.exponent >= 0) p *= ten ** globalThis.BigInt(unit.exponent)
+    else q *= ten ** globalThis.BigInt(-unit.exponent)
     let a = p
     let b = q
     while (b !== globalThis.BigInt(0)) [a, b] = [b, a % b]
@@ -188,7 +194,7 @@ const quantityFromParts = SchemaTransformation.transform<Quantity_.Quantity, typ
 // the bounds' dimension fixes the dimension. Bounds not exact in that unit are rounded inwards.
 const boundedQuantityArbitrary = (
   constraint: Schema.Annotations.ToArbitrary.GenerationConstraint<Quantity_.Quantity>,
-  fixed?: Quantity_.Unit
+  fixed?: QuantityUnit.Unit
 ) => {
   const unit = fixed ?? (constraint.minimum ?? constraint.maximum)!.unit
   const inUnit = (bound: Quantity_.Quantity, mode: "ceil" | "floor") => {
@@ -238,7 +244,7 @@ export interface Quantity extends Schema.declare<Quantity_.Quantity> {
  * **Details**
  *
  * The JSON codec encodes a quantity as its amount, its dimension's normal
- * form, and its unit's scale, so no vocabulary is needed:
+ * form, and its unit's power of ten (`scale`), so no vocabulary is needed:
  * `{ "amount": "1.5", "dimension": "EUR", "scale": 3 }`. A unit whose factor
  * is not a power of ten adds the rest of its factor: a mile is
  * `{ "dimension": "m", "scale": -3, "factor": "1609344" }`, a kilometre per
@@ -308,10 +314,10 @@ export interface QuantityOf<D extends Dimension_.Exponents> extends Schema.refin
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Schema } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const Price = QuantitySchema.QuantityOf(Dimension.make("EUR"))
- * const metres = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("m")))
+ * const metres = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(Dimension.make("m")))
  *
  * Schema.decodeUnknownExit(Price)(metres) // fails: Expected a Quantity of EUR, got a Quantity of m
  * ```
@@ -548,9 +554,9 @@ export interface QuantityFromAmount<D extends Dimension_.Exponents>
  *
  * ```ts import.meta.vitest
  * import { Schema } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const Price = QuantitySchema.QuantityFromAmount(EUR)
  *
  * Quantity.format(Schema.decodeUnknownSync(Price)("12.50")) // => "12.5 EUR"
@@ -561,7 +567,7 @@ export interface QuantityFromAmount<D extends Dimension_.Exponents>
  * @since 0.1.0
  */
 export const QuantityFromAmount = <D extends Dimension_.Exponents>(
-  unit: Quantity_.Unit<D>
+  unit: QuantityUnit.Unit<D>
 ): QuantityFromAmount<D> =>
   Schema.String.annotate({ expected: "a decimal amount" }).pipe(
     Schema.decodeTo(
@@ -585,7 +591,7 @@ export const QuantityFromAmount = <D extends Dimension_.Exponents>(
           return typeof converted === "string"
             ? Effect.fail(
               new SchemaIssue.InvalidValue(
-                { message: `${described(quantity)} has no finite decimal in ${Quantity_.formatUnit(unit)}` },
+                { message: `${described(quantity)} has no finite decimal in ${QuantityUnit.format(unit)}` },
                 quantity,
                 options
               )
@@ -625,8 +631,8 @@ const encodedAmount = (
 }
 // Quantities a codec writes: amounts in units of its own symbols, one or two raised to powers from -3 to 3, kept
 // when the codec writes them (a unit with no finite decimal for the amount, or none the codec can name, is left out)
-const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
-  const units = (codec as unknown as { readonly units: Quantity_.UnitTable }).units
+const codecQuantityArbitrary = (codec: QuantityCodec.Codec) => {
+  const units = (codec as unknown as { readonly units: QuantityCodec.UnitTable }).units
   // A codec reading only short texts writes no longer ones: amounts of half as many digits, few decimals, leave room
   // for the sign, the separators and a unit (every reading has a bound, 16384 characters by default: only a short one
   // narrows what is generated)
@@ -638,12 +644,14 @@ const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
   if (symbols.length === 0) {
     return linkDecoding<Quantity_.Quantity>()(
       Schema.Int.check(Schema.isBetween({ minimum: -bound, maximum: bound })),
-      SchemaGetter.transform((n: number) => Quantity_.make(BigDecimal_.fromBigInt(globalThis.BigInt(n)), Quantity_.one))
+      SchemaGetter.transform((n: number) =>
+        Quantity_.make(BigDecimal_.fromBigInt(globalThis.BigInt(n)), QuantityUnit.one)
+      )
     )
   }
   const Symbol = Schema.Literals(symbols as [string, ...Array<string>])
   const Exponent = Schema.Literals([1, 2, 3, -1, -2, -3])
-  const raise = Quantity_.powUnit as (unit: Quantity_.Unit, n: number) => Quantity_.Unit
+  const raise = QuantityUnit.pow as (unit: QuantityUnit.Unit, n: number) => QuantityUnit.Unit
   type Parts = {
     readonly digits: number
     readonly scale: number
@@ -655,7 +663,7 @@ const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
     const first = raise(units[parts.first], parts.exponent)
     const unit = parts.second === undefined
       ? first
-      : Quantity_.multiplyUnit(first, raise(units[parts.second.symbol], parts.second.exponent))
+      : QuantityUnit.multiply(first, raise(units[parts.second.symbol], parts.second.exponent))
     return Quantity_.make(BigDecimal_.make(globalThis.BigInt(parts.digits), parts.scale), unit)
   }
   return linkDecoding<Quantity_.Quantity>()(
@@ -667,7 +675,7 @@ const codecQuantityArbitrary = (codec: Quantity_.Codec) => {
       second: Schema.optionalKey(Schema.Struct({ symbol: Symbol, exponent: Exponent }))
     }).check(
       Schema.makeFilter((parts: Parts) =>
-        Result_.isSuccess(Quantity_.encode(build(parts), codec)) ? undefined : "a quantity the codec writes"
+        Result_.isSuccess(QuantityCodec.encode(build(parts), codec)) ? undefined : "a quantity the codec writes"
       )
     ),
     SchemaGetter.transform(build)
@@ -686,7 +694,7 @@ export interface QuantityFromString extends Schema.decodeTo<Quantity, Schema.Str
 }
 /**
  * Creates a schema that reads a quantity from text through a vocabulary
- * (`"12.5 k€/seat"`) and writes it back with `Quantity.encode`.
+ * (`"12.5 k€/seat"`) and writes it back with `QuantityCodec.encode`.
  *
  * **Details**
  *
@@ -703,11 +711,11 @@ export interface QuantityFromString extends Schema.decodeTo<Quantity, Schema.Str
  * @category schemas
  * @since 0.1.0
  */
-export const QuantityFromString = (codec: Quantity_.Codec): QuantityFromString =>
+export const QuantityFromString = (codec: QuantityCodec.Codec): QuantityFromString =>
   Schema.String.annotate({ expected: "a string that will be decoded as a Quantity" }).pipe(
     Schema.decodeTo(
       Quantity.annotate({ toCodecArbitrary: () => codecQuantityArbitrary(codec) }),
-      resultStringTransformation(Quantity_.decode(codec), Quantity_.encode(codec))
+      resultStringTransformation(QuantityCodec.decode(codec), QuantityCodec.encode(codec))
     )
   )
 
@@ -854,9 +862,9 @@ export const isBetweenQuantityReviver: SchemaRepresentation.FilterReviver<{
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Schema, SchemaRepresentation } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const metre = Quantity.makeUnit(Dimension.make("m"))
+ * const metre = QuantityUnit.make(Dimension.make("m"))
  * const metres = (s: string) => Quantity.make(BigDecimal.fromStringUnsafe(s), metre)
  * const Length = QuantitySchema.Quantity.check(QuantitySchema.isGreaterThanOrEqualToQuantity(metres("1.5")))
  *

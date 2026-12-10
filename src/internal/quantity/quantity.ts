@@ -61,7 +61,8 @@ type NotANumber<Hint extends string> = number & { readonly [K in Hint]: never }
 
 // A vocabulary or a decoder where an encoder goes: refused with what writes
 type ReadsOnly = Decoder & {
-  readonly "a vocabulary only reads: to write, make a codec, Quantity.codec(vocabulary, { write: \"fraction\" })": never
+  readonly "a vocabulary only reads: to write, make a codec, QuantityCodec.codec(vocabulary, { write: \"fraction\" })":
+    never
 }
 
 // A dimension known at compile time, as a bound: one not known is refused, and the call falls to an overload naming why
@@ -131,9 +132,9 @@ export interface Rounding<M extends RoundingMode = RoundingMode> {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  * const exactly = (amount: string) =>
  *   Quantity.round(Quantity.make(BigDecimal.fromStringUnsafe(amount), EUR), { quantum: cent, mode: "unnecessary" })
@@ -354,7 +355,7 @@ type WithOptions<O extends keyof Options<Exponents>, R extends keyof Results<Exp
  *
  * **Details**
  *
- * The factor is `numerator / denominator × 10^scale`. An amount `a` denotes
+ * The factor is `numerator / denominator × 10^exponent`. An amount `a` denotes
  * `a × factor` of the dimension's base unit: `k€` is `EUR` with factor
  * `10^3`, a mile is `m` with factor `1609.344`, an hour is `s` with factor
  * `3600`, a kilometre per hour is `m·s^-1` with factor `5/18`. Most units are
@@ -363,7 +364,7 @@ type WithOptions<O extends keyof Options<Exponents>, R extends keyof Results<Exp
  *
  * **Gotchas**
  *
- * Products and powers of units add and multiply their scales. A result
+ * Products and powers of units add and multiply their exponents. A result
  * past a safe integer (2^53) is a defect, as a numeric overflow is: no unit
  * in use comes near it, and literals of 16 digits or more do not compile.
  *
@@ -376,40 +377,42 @@ type WithOptions<O extends keyof Options<Exponents>, R extends keyof Results<Exp
 export interface Unit<out D extends Exponents = Exponents> extends Pipeable, Equal.Equal, Inspectable {
   readonly [UnitTypeId]: { readonly _D: Types.Covariant<D> }
   readonly dimension: Dimension.Dimension<D>
-  readonly scale: Scale
-  /** With `denominator` and `scale`, the unit's factor: `numerator / denominator × 10^scale`. */
+  readonly exponent: Exponent
+  /** @deprecated Use `exponent` (removed in 0.5.0) */
+  readonly scale: Exponent
+  /** With `denominator` and `exponent`, the unit's factor: `numerator / denominator × 10^exponent`. */
   readonly numerator: bigint
-  /** With `numerator` and `scale`, the unit's factor: `numerator / denominator × 10^scale`. */
+  /** With `numerator` and `exponent`, the unit's factor: `numerator / denominator × 10^exponent`. */
   readonly denominator: bigint
 }
 
 /**
- * A unit's scale: a safe integer, the power of ten of the unit. A `number`
- * known only at runtime becomes one through `toScale`, so a unit of any other
- * scale cannot be built.
+ * A unit's exponent: a safe integer, the power of ten of the unit. A `number`
+ * known only at runtime becomes one through `toExponent`, so a unit of any other
+ * exponent cannot be built.
  *
  * @stability unstable
  * @category models
  * @since 0.1.0
  */
-export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
+export type Exponent = Brand.Branded<number, "effect/Quantity/Exponent">
 
 /**
- * Checks a number known only at runtime as a scale: `"out-of-domain"` unless
+ * Checks a number known only at runtime as an exponent: `"out-of-domain"` unless
  * it is an integer, and `"out-of-range"` for an integer past the safe integers,
  * which a number cannot hold exactly.
  *
- * **Example** (A scale read from configuration)
+ * **Example** (An exponent read from configuration)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const scale: number = JSON.parse("3")
+ * const exponent: number = JSON.parse("3")
  *
- * const checked = Quantity.toScale(scale)
- * Quantity.isDefined(checked) && Quantity.formatUnit(Quantity.makeUnit(Dimension.make("EUR"), checked)) // => "EUR×10^3"
- * Quantity.toScale(0.5) // => "out-of-domain"
- * Quantity.toScale(2 ** 53) // => "out-of-range"
+ * const checked = QuantityUnit.toExponent(exponent)
+ * Quantity.isDefined(checked) && QuantityUnit.format(QuantityUnit.make(Dimension.make("EUR"), checked)) // => "EUR×10^3"
+ * QuantityUnit.toExponent(0.5) // => "out-of-domain"
+ * QuantityUnit.toExponent(2 ** 53) // => "out-of-range"
  * ```
  *
  * @see {@link makeUnit} for making a unit of it
@@ -417,12 +420,12 @@ export type Scale = Brand.Branded<number, "effect/Quantity/Scale">
  * @category constructors
  * @since 0.1.0
  */
-export const toScale = (n: number): Outcome<Scale, "out-of-domain" | "out-of-range"> =>
-  Number.isSafeInteger(n) ? (n + 0) as Scale : Number.isInteger(n) ? "out-of-range" : "out-of-domain"
+export const toExponent = (n: number): Outcome<Exponent, "out-of-domain" | "out-of-range"> =>
+  Number.isSafeInteger(n) ? (n + 0) as Exponent : Number.isInteger(n) ? "out-of-range" : "out-of-domain"
 
-// A scale argument: a checked Scale, or an integer literal
-type ScaleArgument<S> = S extends Brand.Brand<"effect/Quantity/Scale"> ? unknown
-  : IntegerLiteral<S, "check it with toScale", "scales are integers">
+// An exponent argument: a checked Exponent, or an integer literal
+type ExponentArgument<S> = S extends Brand.Brand<"effect/Quantity/Exponent"> ? unknown
+  : IntegerLiteral<S, "check it with toExponent", "exponents are integers">
 
 /**
  * Represents an exact decimal amount in a unit.
@@ -586,7 +589,9 @@ interface UnitImpl extends Omit<Unit<any>, "pipe"> {}
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 class UnitImpl extends internal.Value {
   readonly dimension: Dimension.Dimension
-  readonly scale: Scale
+  readonly exponent: Exponent
+  /** @deprecated Use `exponent` (removed in 0.5.0) */
+  readonly scale: Exponent
   readonly numerator: bigint
   readonly denominator: bigint
   // A power of ten (numerator and denominator 1): the units every fast path takes
@@ -599,10 +604,11 @@ class UnitImpl extends internal.Value {
   conversions: Map<UnitImpl, Conversion> | undefined = undefined
   // Its text, written once: units are interned
   text: string | undefined = undefined
-  constructor(dimension: Dimension.Dimension, scale: number, numerator: bigint, denominator: bigint) {
+  constructor(dimension: Dimension.Dimension, exponent: number, numerator: bigint, denominator: bigint) {
     super()
     this.dimension = dimension
-    this.scale = scale as Scale
+    this.exponent = exponent as Exponent
+    this.scale = this.exponent
     this.numerator = numerator
     this.denominator = denominator
     this.decimal = numerator === bigOne && denominator === bigOne
@@ -613,7 +619,7 @@ class UnitImpl extends internal.Value {
   }
   // Hashed when first asked, most units made by arithmetic never being so; `Hash.hash` keeps it
   [Hash.symbol](): number {
-    const h = Hash.combine(Hash.hash(this.dimension), Hash.number(this.scale))
+    const h = Hash.combine(Hash.hash(this.dimension), Hash.number(this.exponent))
     return this.decimal ? h : Hash.combine(h, Hash.string(`${this.numerator}/${this.denominator}`))
   }
   override toString() {
@@ -695,7 +701,7 @@ const lehmerBits = 48
 // Below 2^96 a remainder costs little: Euclid alone
 const lehmerFrom = BigInt(1) << BigInt(2 * lehmerBits)
 
-// A unit of a dimension and a factor `numerator / denominator × 10^scale`, positive: reduced, with the powers
+// A unit of a dimension and a factor `numerator / denominator × 10^exponent`, positive: reduced, with the powers
 // of ten of both moved into the scale, so equal factors are equal fields
 // A power of ten of the base unit: the units every fast path makes, interned by scale
 const uncheckedUnit = <D extends Exponents>(dimension: Dimension.Dimension<D>, scale: number): Unit<D> => {
@@ -872,31 +878,31 @@ const smallFactoredUnit = <D extends Exponents>(
 export const isUnit = (u: unknown): u is Unit => hasProperty(u, UnitTypeId)
 
 /**
- * Creates a unit from a dimension and a decimal scale, `0` by default: an
+ * Creates a unit from a dimension and a power of ten, `0` by default: an
  * integer literal, so that the unit is valid by construction.
  *
  * **Example** (Declaring scaled units)
  *
  * ```ts import.meta.vitest
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const kiloEuro = Quantity.makeUnit(EUR, 3)
- * const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
+ * const kiloEuro = QuantityUnit.make(EUR, 3)
+ * const percent = QuantityUnit.make(Dimension.dimensionless, -2)
  *
- * Quantity.formatUnit(kiloEuro) // => "EUR×10^3"
- * Quantity.formatUnit(percent) // => "1×10^-2"
+ * QuantityUnit.format(kiloEuro) // => "EUR×10^3"
+ * QuantityUnit.format(percent) // => "1×10^-2"
  * ```
  *
- * @see {@link toScale} for a scale known only at runtime
+ * @see {@link toExponent} for an exponent known only at runtime
  * @stability unstable
  * @category constructors
  * @since 0.1.0
  */
 export const makeUnit = <D extends Exponents, const S extends number = 0>(
   dimension: Dimension.Dimension<D>,
-  scale?: S & ScaleArgument<S>
-): Unit<D> => uncheckedUnit(dimension, scale === undefined ? 0 : checkScale(scale))
+  exponent?: S & ExponentArgument<S>
+): Unit<D> => uncheckedUnit(dimension, exponent === undefined ? 0 : checkScale(exponent))
 
 /**
  * Defines a unit as a positive quantity of its dimension: a mile is
@@ -915,16 +921,16 @@ export const makeUnit = <D extends Exponents, const S extends number = 0>(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const m = Quantity.makeUnit(Dimension.make("m"))
- * const mile = Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("1609.344"), m))
+ * const m = QuantityUnit.make(Dimension.make("m"))
+ * const mile = QuantityUnit.define(Quantity.make(BigDecimal.fromStringUnsafe("1609.344"), m))
  * if (!Quantity.isDefined(mile)) throw new Error(mile) // a positive amount defines a unit
  * const twoMiles = Quantity.make(BigDecimal.fromBigInt(2n), mile)
  *
  * const inMetres = Quantity.convert(twoMiles, m)
  * Quantity.isDefined(inMetres) && Quantity.format(inMetres) // => "3218.688 m"
- * Quantity.formatUnit(mile) // => "m×1609.344"
+ * QuantityUnit.format(mile) // => "m×1609.344"
  * ```
  *
  * @see {@link makeUnit} for a power of ten of the base unit
@@ -938,7 +944,7 @@ export const defineUnit = <D extends Exponents>(quantity: Quantity<D>): Outcome<
   const unit = self.unit as UnitImpl
   return factoredUnit(
     unit.dimension,
-    self.exponent + unit.scale,
+    self.exponent + unit.exponent,
     toBigInt(self.digits) * unit.numerator,
     unit.denominator
   ) as unknown as Unit<D>
@@ -954,7 +960,7 @@ export const defineUnit = <D extends Exponents>(quantity: Quantity<D>): Outcome<
 export const one: Unit<{}> = uncheckedUnit(Dimension.dimensionless, 0)
 
 /**
- * Multiplies two units: dimensions multiply and scales add.
+ * Multiplies two units: dimensions multiply and exponents add.
  *
  * @stability unstable
  * @category math
@@ -971,7 +977,7 @@ export const multiplyUnit: {
   const a = self.dimension
   const b = that.dimension
   const dimension = withinDimension(() => Dimension.multiply(a, b))
-  const scale = checkScale(self.scale + that.scale)
+  const scale = checkScale(self.exponent + that.exponent)
   const product = (self.decimal && that.decimal
     ? uncheckedUnit(dimension, scale)
     : (checkFactorBits(
@@ -985,7 +991,7 @@ export const multiplyUnit: {
 })
 
 /**
- * Raises a unit to an integer power: the dimension's exponents and the scale
+ * Raises a unit to an integer power: the dimension's exponents and the unit's exponent
  * are multiplied.
  *
  * @stability unstable
@@ -1023,7 +1029,7 @@ const raisedUnit = (self: Unit, n: number): Unit => {
   const [numerator, denominator] = n < 0 ? [impl.denominator, impl.numerator] : [impl.numerator, impl.denominator]
   const base = self.dimension
   const dimension = withinDimension(() => powDimension(base, n))
-  const scale = checkScale(n * self.scale) || 0
+  const scale = checkScale(n * self.exponent) || 0
   if (impl.decimal) return uncheckedUnit(dimension, scale)
   // Bounded before the power is computed, by a lower bound on its bits: an integer of two or more at least doubles
   // with each power
@@ -1047,7 +1053,7 @@ const dimensionNamed = Dimension.make as (name: string) => Dimension.Dimension
 const powDimension = Dimension.pow as (self: Dimension.Dimension, n: number) => Dimension.Dimension
 
 /**
- * Inverts a unit: the dimension is inverted and the scale negated.
+ * Inverts a unit: the dimension is inverted and the exponent negated.
  *
  * @stability unstable
  * @category math
@@ -1058,8 +1064,8 @@ export const invertUnit = <A extends Exponents>(self: Unit<A>): Unit<Dimension.I
   if (impl.inverse === undefined) {
     const dimension = Dimension.invert(impl.dimension)
     const inverse = (impl.decimal
-      ? uncheckedUnit(dimension, -impl.scale || 0)
-      : factoredUnit(dimension, -impl.scale || 0, impl.denominator, impl.numerator)) as UnitImpl
+      ? uncheckedUnit(dimension, -impl.exponent || 0)
+      : factoredUnit(dimension, -impl.exponent || 0, impl.denominator, impl.numerator)) as UnitImpl
     impl.inverse = inverse
     inverse.inverse = impl
   }
@@ -1079,14 +1085,14 @@ export const divideUnit: {
 } = dual(2, (self: Unit, that: Unit): Unit => multiplyUnit(self, invertUnit(that)))
 
 /**
- * Provides structural equivalence for units: equal dimensions and scales.
+ * Provides structural equivalence for units: equal dimensions and exponents.
  *
  * @stability unstable
  * @category instances
  * @since 0.1.0
  */
 export const UnitEquivalence: Equ.Equivalence<Unit> = Equ.make((self, that) =>
-  self.scale === that.scale && self.numerator === that.numerator && self.denominator === that.denominator &&
+  self.exponent === that.exponent && self.numerator === that.numerator && self.denominator === that.denominator &&
   (self.dimension === that.dimension || Dimension.Equivalence(self.dimension, that.dimension))
 )
 
@@ -1107,15 +1113,15 @@ export const formatUnit = (self: Unit): string => {
   const impl = self as UnitImpl
   if (impl.text !== undefined) return impl.text
   const dimension = Dimension.format(self.dimension)
-  if (impl.decimal) return impl.text = self.scale === 0 ? dimension : `${dimension}×10^${self.scale}`
+  if (impl.decimal) return impl.text = self.exponent === 0 ? dimension : `${dimension}×10^${self.exponent}`
   // A factor that is a decimal is written as one: `m×1609.344`; else as a reduced fraction: `m·s^-1×5/18`
   if (impl.denominator === bigOne) {
-    return impl.text = `${dimension}×${canonicalNumber(impl.numerator, bigOne, self.scale)}`
+    return impl.text = `${dimension}×${canonicalNumber(impl.numerator, bigOne, self.exponent)}`
   }
   let p = impl.numerator
   let q = impl.denominator
-  if (self.scale >= 0) p *= tenTo(self.scale)
-  else q *= tenTo(-self.scale)
+  if (self.exponent >= 0) p *= tenTo(self.exponent)
+  else q *= tenTo(-self.exponent)
   const g = gcd(p, q)
   return impl.text = `${dimension}×${p / g}/${q / g}`
 }
@@ -1300,7 +1306,7 @@ const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome
   const u = unit as UnitImpl
   let factored: Unit
   try {
-    factored = factoredUnit(u.dimension, u.scale, u.numerator, u.denominator * d)
+    factored = factoredUnit(u.dimension, u.exponent, u.numerator, u.denominator * d)
   } catch {
     // A factor past the bound: factoredUnit throws nothing else
     return "out-of-range"
@@ -1485,7 +1491,7 @@ Object.defineProperty(QuantityImpl.prototype, TypeId, { value: variance })
 // (`exponent + scale`, plus the trailing zeros of the digits times the unit's numerator), so that equal values,
 // however written, are made or refused alike, and sums of exponents stay safe integers
 const unchecked = <D extends Exponents>(unit: Unit<D>, digits: Digits, exponent: number): Quantity<D> => {
-  const k = exponent + unit.scale
+  const k = exponent + unit.exponent
   // Far inside the bound no count of trailing zeros can reach it: the normal form is only worked out near it
   if (k > halfExponent || k < -halfExponent) {
     // Zero has no magnitude: an exponent past the bound is brought back to it, the value unchanged
@@ -1545,14 +1551,14 @@ const compareValues = (self: QuantityImpl, that: QuantityImpl): -1 | 0 | 1 => {
   const x = self.unit as UnitImpl
   const y = that.unit as UnitImpl
   if (x.decimal && y.decimal) {
-    return compareAt(self.digits, self.exponent + x.scale, that.digits, that.exponent + y.scale)
+    return compareAt(self.digits, self.exponent + x.exponent, that.digits, that.exponent + y.exponent)
   }
   // Factors cross-multiplied: positive denominators keep the order
   return compareAt(
     multiplyDigits(self.digits, demote(x.numerator * y.denominator)),
-    self.exponent + x.scale,
+    self.exponent + x.exponent,
     multiplyDigits(that.digits, demote(y.numerator * x.denominator)),
-    that.exponent + y.scale
+    that.exponent + y.exponent
   )
 }
 
@@ -1561,7 +1567,7 @@ let convertedDigits: Digits = 0
 // `d × 10^e` in `from` expressed in `to`, of one dimension: the digits go to `convertedDigits`, the exponent is
 // returned; undefined when the result has no finite decimal (a minute in hours is 1/60)
 const convertDigits = (d: Digits, e: number, from: UnitImpl, to: UnitImpl): number | undefined => {
-  const exponent = e + from.scale - to.scale
+  const exponent = e + from.exponent - to.exponent
   if (from.decimal && to.decimal) {
     convertedDigits = d
     return exponent
@@ -1643,9 +1649,9 @@ const convertsExactly = (from: UnitImpl, to: UnitImpl): boolean => conversionOf(
 const commonUnit = (x: UnitImpl, y: UnitImpl): UnitImpl => {
   if (x === y || convertsExactly(y, x)) return x
   if (convertsExactly(x, y)) return y
-  const scale = Math.min(x.scale, y.scale)
-  const nx = x.numerator * tenTo(x.scale - scale)
-  const ny = y.numerator * tenTo(y.scale - scale)
+  const scale = Math.min(x.exponent, y.exponent)
+  const nx = x.numerator * tenTo(x.exponent - scale)
+  const ny = y.numerator * tenTo(y.exponent - scale)
   const lcm = x.denominator / gcd(x.denominator, y.denominator) * y.denominator
   return factoredUnit(x.dimension, scale, gcd(nx, ny), lcm) as UnitImpl
 }
@@ -1685,7 +1691,7 @@ const alignQuantum = (self: QuantityImpl, quantum: QuantityImpl): number | undef
 }
 
 // The exponent of `that`'s digits once expressed in `unit`
-const exponentIn = (self: QuantityImpl, unit: Unit): number => self.exponent + self.unit.scale - unit.scale
+const exponentIn = (self: QuantityImpl, unit: Unit): number => self.exponent + self.unit.exponent - unit.exponent
 
 let unalignedX: Digits = 0
 let unalignedY: Digits = 0
@@ -1726,11 +1732,11 @@ export const isQuantity = (u: unknown): u is Quantity => hasProperty(u, TypeId)
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Equal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
- * const b = Quantity.make(BigDecimal.fromBigInt(1500n), Quantity.makeUnit(EUR))
+ * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(EUR, 3))
+ * const b = Quantity.make(BigDecimal.fromBigInt(1500n), QuantityUnit.make(EUR))
  *
  * Equal.equals(a, b) // => true
  * ```
@@ -1774,10 +1780,10 @@ const assertSameDimension = (self: Unit, that: Unit): void => {
  *
  * ```ts import.meta.vitest
  * import { Schema } from "effect"
- * import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityCodec, QuantitySchema } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const Price = QuantitySchema.QuantityFromString(Quantity.vocabulary({ EUR: {}, m: {} })).pipe(
+ * const Price = QuantitySchema.QuantityFromString(QuantityCodec.vocabulary({ EUR: {}, m: {} })).pipe(
  *   Schema.refine(Quantity.hasDimension(EUR))
  * )
  *
@@ -1807,10 +1813,10 @@ export const hasDimension = <D extends Exponents>(
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const parsed = Quantity.decodeUnsafe("12.5 EUR", Quantity.vocabulary({ EUR: {}, m: {} }))
+ * const parsed = QuantityCodec.decodeUnsafe("12.5 EUR", QuantityCodec.vocabulary({ EUR: {}, m: {} }))
  *
  * Result.isSuccess(Quantity.refine(parsed, EUR)) // => true
  * Result.isFailure(Quantity.refine(parsed, Dimension.make("m"))) // => true
@@ -1846,11 +1852,11 @@ export const refine: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
- * const thousands = Result.getOrThrow(Quantity.refineUnit(Result.getOrThrow(Quantity.parseUnit("k€", Billing)), EUR))
+ * const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+ * const thousands = Result.getOrThrow(QuantityUnit.refine(Result.getOrThrow(QuantityUnit.parse("k€", Billing)), EUR))
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("1250"), Billing.units["€"])
  *
  * const converted = Quantity.convert(price, thousands)
@@ -1896,11 +1902,11 @@ export const refineUnit: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const price = Quantity.make(BigDecimal.fromStringUnsafe("1.25"), Quantity.makeUnit(EUR, 3))
- * const converted = Quantity.convert(price, Quantity.makeUnit(EUR))
+ * const price = Quantity.make(BigDecimal.fromStringUnsafe("1.25"), QuantityUnit.make(EUR, 3))
+ * const converted = Quantity.convert(price, QuantityUnit.make(EUR))
  * Quantity.isDefined(converted) && Quantity.format(converted) // => "1250 EUR"
  *
  * const { min, h } = QuantitySI.units
@@ -1989,7 +1995,7 @@ export const convertRounded: {
 // `self` in `unit` as an exact, reduced fraction of integers, `n/d`
 const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
   const from = self.unit as UnitImpl
-  const e = self.exponent + from.scale - unit.scale
+  const e = self.exponent + from.exponent - unit.exponent
   let n = toBigInt(self.digits) * from.numerator * unit.denominator
   let d = from.denominator * unit.numerator
   if (e >= 0) n *= tenTo(e)
@@ -2001,7 +2007,7 @@ const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
 // The digits of `self` in `unit`, rounded to `scale` decimals
 const roundedIn = (self: QuantityImpl, unit: UnitImpl, scale: number, mode: RoundingMode): Digits => {
   const from = self.unit as UnitImpl
-  const k = self.exponent + from.scale - unit.scale + scale
+  const k = self.exponent + from.exponent - unit.exponent + scale
   if (from.decimal && unit.decimal) return divideShifted(self.digits, k, 1, mode)
   const p = from.numerator * unit.denominator
   const q = from.denominator * unit.numerator
@@ -2040,13 +2046,13 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const a = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(EUR, 3))
- * const b = Quantity.make(BigDecimal.fromBigInt(250n), Quantity.makeUnit(EUR))
+ * const a = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(EUR, 3))
+ * const b = Quantity.make(BigDecimal.fromBigInt(250n), QuantityUnit.make(EUR))
  *
- * Quantity.formatUnit(Quantity.sum(a, b).unit) // => "EUR×10^3"
+ * QuantityUnit.format(Quantity.sum(a, b).unit) // => "EUR×10^3"
  * Quantity.format(Quantity.sum(a, b)) // => "1250 EUR"
  * ```
  *
@@ -2097,11 +2103,11 @@ export const subtract: Binary<"quantity"> = dual(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
- * const seat = Quantity.makeUnit(Dimension.make("seat"))
- * const price = Quantity.make(BigDecimal.fromBigInt(40n), Quantity.divideUnit(EUR, seat))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
+ * const seat = QuantityUnit.make(Dimension.make("seat"))
+ * const price = Quantity.make(BigDecimal.fromBigInt(40n), QuantityUnit.divide(EUR, seat))
  * const seats = Quantity.make(BigDecimal.fromBigInt(12n), seat)
  *
  * Quantity.format(Quantity.multiply(price, seats)) // => "480 EUR"
@@ -2147,21 +2153,21 @@ export const multiply: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const hundred = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
  *
- * const eighth = Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(8n), Quantity.one))
+ * const eighth = Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(8n), QuantityUnit.one))
  * Quantity.isDefined(eighth) && Quantity.format(eighth) // => "12.5 EUR"
- * const third = Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one))
+ * const third = Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(3n), QuantityUnit.one))
  * Quantity.isDefined(third) && Quantity.convert(third, EUR) // => "non-terminating"
- * Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(0n), Quantity.one)) // => "division-by-zero"
+ * Quantity.divide(hundred, Quantity.make(BigDecimal.fromBigInt(0n), QuantityUnit.one)) // => "division-by-zero"
  *
  * // 1 km in 3 min is exactly 20 km/h
  * const { km, h, min } = QuantitySI.units
  * const speed = Quantity.divide(Quantity.make(BigDecimal.fromBigInt(1n), km), Quantity.make(BigDecimal.fromBigInt(3n), min))
- * const kmh = Quantity.divideUnit(km, h)
+ * const kmh = QuantityUnit.divide(km, h)
  * Quantity.isDefined(speed) && Quantity.equals(speed, Quantity.make(BigDecimal.fromBigInt(20n), kmh)) // => true
  * ```
  *
@@ -2176,7 +2182,7 @@ export const divide: {
     that:
       | Quantity<B>
       | NotANumber<
-        "divide takes a quantity: a number is a quantity of Quantity.one, Quantity.make(amount, Quantity.one)"
+        "divide takes a quantity: a number is a quantity of QuantityUnit.one, Quantity.make(amount, QuantityUnit.one)"
       >
   ): <A extends Exponents>(
     self: Quantity<A>
@@ -2186,7 +2192,7 @@ export const divide: {
     that:
       | Quantity<B>
       | NotANumber<
-        "divide takes a quantity: a number is a quantity of Quantity.one, Quantity.make(amount, Quantity.one)"
+        "divide takes a quantity: a number is a quantity of QuantityUnit.one, Quantity.make(amount, QuantityUnit.one)"
       >
   ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
 } = dual(2, (self: QuantityImpl, that: QuantityImpl): Outcome<Quantity, "division-by-zero" | "out-of-range"> => {
@@ -2272,7 +2278,7 @@ export const pow: {
       const inBase = unchecked(
         uncheckedUnit(from.dimension, 0),
         multiplyDigits(self.digits, demote(from.numerator)),
-        self.exponent + from.scale
+        self.exponent + from.exponent
       )
       return (pow as (self: Quantity, n: number) => Outcome<Quantity, "division-by-zero" | "out-of-range">)(inBase, n)
     }
@@ -2306,21 +2312,21 @@ export const pow: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const hundred = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
- * const three = Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one)
+ * const three = Quantity.make(BigDecimal.fromBigInt(3n), QuantityUnit.one)
  *
  * const third = Quantity.divideRounded(hundred, three, { scale: 2, mode: "half-even" })
  * Quantity.isDefined(third) && Quantity.format(third) // => "33.33 EUR"
  *
  * // a share of one, to two decimals of the unit asked
- * const kiloEuro = Quantity.makeUnit(Dimension.make("EUR"), 3)
+ * const kiloEuro = QuantityUnit.make(Dimension.make("EUR"), 3)
  * const share = Quantity.divideRounded(Quantity.make(BigDecimal.fromBigInt(1n), kiloEuro), hundred, {
  *   scale: 2,
  *   mode: "half-even",
- *   unit: Quantity.one
+ *   unit: QuantityUnit.one
  * })
  * Quantity.isDefined(share) && Quantity.format(share) // => "10"
  * ```
@@ -2368,7 +2374,7 @@ export const divideRounded: {
     // The exact quotient in the unit asked, rounded once: its factor over the quotient's moves into the digits
     const from = quotient as UnitImpl
     const to = unit as UnitImpl
-    const k = self.exponent - that.exponent + from.scale - to.scale + scale
+    const k = self.exponent - that.exponent + from.exponent - to.exponent + scale
     const digits = divideShifted(
       multiplyDigits(self.digits, demote(from.numerator * to.denominator)),
       k,
@@ -2461,9 +2467,9 @@ export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const price = Quantity.make(BigDecimal.fromBigInt(40n), Quantity.makeUnit(Dimension.make("EUR")))
+ * const price = Quantity.make(BigDecimal.fromBigInt(40n), QuantityUnit.make(Dimension.make("EUR")))
  *
  * Quantity.format(Quantity.times(price, 12)) // => "480 EUR"
  * ```
@@ -2497,9 +2503,9 @@ export const times: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const price = Quantity.make(BigDecimal.fromBigInt(2n), Quantity.makeUnit(Dimension.make("EUR")))
+ * const price = Quantity.make(BigDecimal.fromBigInt(2n), QuantityUnit.make(Dimension.make("EUR")))
  *
  * Quantity.format(Quantity.timesBigInt(price, 123456789012345678901n)) // => "246913578024691357802 EUR"
  * ```
@@ -2527,9 +2533,9 @@ export const timesBigInt: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const hours = Quantity.make(BigDecimal.fromBigInt(8n), Quantity.makeUnit(Dimension.make("h")))
+ * const hours = Quantity.make(BigDecimal.fromBigInt(8n), QuantityUnit.make(Dimension.make("h")))
  *
  * Quantity.format(Quantity.timesBigDecimal(hours, BigDecimal.fromStringUnsafe("1.5"))) // => "12 h"
  * ```
@@ -2569,9 +2575,9 @@ export const timesBigDecimal: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const price = Quantity.make(BigDecimal.fromBigInt(40n), Quantity.makeUnit(Dimension.make("EUR")))
+ * const price = Quantity.make(BigDecimal.fromBigInt(40n), QuantityUnit.make(Dimension.make("EUR")))
  * const seats: number = JSON.parse("12")
  *
  * const total = Quantity.timesNumber(price, seats)
@@ -2612,18 +2618,18 @@ export const timesNumber: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const spent = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
- * const budget = Quantity.make(BigDecimal.fromBigInt(6000n), Quantity.makeUnit(EUR))
+ * const spent = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(EUR, 3))
+ * const budget = Quantity.make(BigDecimal.fromBigInt(6000n), QuantityUnit.make(EUR))
  *
  * const share = Quantity.ratio(spent, budget)
  * Quantity.isDefined(share) && BigDecimal.format(share.amount) // => "0.25"
  *
  * // a third of the budget: exact, and its decimal only when asked for
- * const third = Quantity.ratio(Quantity.make(BigDecimal.fromBigInt(2000n), Quantity.makeUnit(EUR)), budget)
- * const rounded = Quantity.isDefined(third) ? Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }) : third
+ * const third = Quantity.ratio(Quantity.make(BigDecimal.fromBigInt(2000n), QuantityUnit.make(EUR)), budget)
+ * const rounded = Quantity.isDefined(third) ? Quantity.convertRounded(third, QuantityUnit.one, { scale: 4, mode: "half-even" }) : third
  * Quantity.isDefined(rounded) && BigDecimal.format(rounded.amount) // => "0.3333"
  * ```
  *
@@ -2747,9 +2753,9 @@ const quotientAndRemainder = (
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const result = Quantity.divideAndRemainder(
  *   Quantity.make(BigDecimal.fromBigInt(23n), EUR),
  *   Quantity.make(BigDecimal.fromBigInt(5n), EUR)
@@ -2850,9 +2856,9 @@ export const decompose: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const kg = Quantity.makeUnit(Dimension.make("kg"))
+ * const kg = QuantityUnit.make(Dimension.make("kg"))
  * const stock = Quantity.make(BigDecimal.fromStringUnsafe("17.5"), kg)
  * const box = Quantity.make(BigDecimal.fromBigInt(4n), kg)
  *
@@ -2891,9 +2897,9 @@ export const remainder: WithConvention<"remainder"> = dual(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("2.345"), EUR)
  *
@@ -2939,9 +2945,9 @@ const roundBy = (mode: BigDecimal.RoundingMode) =>
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const h = Quantity.makeUnit(Dimension.make("h"))
+ * const h = QuantityUnit.make(Dimension.make("h"))
  * const hour = Quantity.make(BigDecimal.fromBigInt(1n), h)
  *
  * const worked = Quantity.make(BigDecimal.fromStringUnsafe("7.8"), h)
@@ -2965,9 +2971,9 @@ export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const min = Quantity.makeUnit(Dimension.make("min"))
+ * const min = QuantityUnit.make(Dimension.make("min"))
  * const quarter = Quantity.make(BigDecimal.fromBigInt(15n), min)
  *
  * const call = Quantity.make(BigDecimal.fromBigInt(31n), min)
@@ -2991,9 +2997,9 @@ export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  *
  * const refund = Quantity.make(BigDecimal.fromStringUnsafe("-2.349"), EUR)
@@ -3114,9 +3120,9 @@ const allocateIn = (
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  * const total = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
  *
@@ -3146,9 +3152,9 @@ const maximumParts = 1_000_000
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  * const total = Quantity.make(BigDecimal.fromBigInt(100n), EUR)
  *
@@ -3191,9 +3197,9 @@ export const split: WithOptions<"split", "allocated"> = dual(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const euros = (n: bigint) => Quantity.make(BigDecimal.fromBigInt(n), EUR)
  *
  * const bands = Quantity.partition(euros(25000n), { breakpoints: [euros(10000n), euros(20000n)] })
@@ -3255,9 +3261,9 @@ export const partition: WithOptions<"partition", "partitioned"> = dual(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const monthly = Quantity.make(BigDecimal.fromBigInt(30n), EUR)
  * const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), EUR)
  *
@@ -3343,9 +3349,9 @@ export const ReducerMultiply: Reducer.Reducer<Quantity> = Reducer.make<Quantity>
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
  * const prices = [1n, 2n, 3n].map((n) => Quantity.make(BigDecimal.fromBigInt(n), EUR))
  *
  * Quantity.format(Quantity.makeReducerSum(EUR).combineAll(prices)) // => "6 EUR"
@@ -3374,7 +3380,7 @@ export const makeReducerSum = <D extends Exponents>(unit: Unit<D>): Reducer.Redu
   )
 
 // The exponent of a quantity's amount in its dimension's base unit, near enough to cluster amounts by
-const magnitudeOf = (q: QuantityImpl): number => q.exponent + q.unit.scale
+const magnitudeOf = (q: QuantityImpl): number => q.exponent + q.unit.exponent
 
 // A sum taken cluster by cluster: amounts sorted by exponent, a new cluster wherever two are further apart than an
 // exact sum aligns; each cluster summed, those summing to zero dropped, the others summed
@@ -3413,7 +3419,7 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
       let e: number
       if (q.unit === unit) e = q.exponent
       else if (q.unit.dimension === unit.dimension && (q.unit as UnitImpl).decimal) {
-        e = q.exponent + q.unit.scale - unit.scale
+        e = q.exponent + q.unit.exponent - unit.exponent
       } else break
       if (e !== exponent) {
         if (e > exponent) {
@@ -3470,10 +3476,10 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const euros = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(EUR))
+ * const euros = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(EUR))
  *
  * Quantity.format(Quantity.sumAll([euros("12.5"), euros("7.25"), euros("0.25")])) // => "20 EUR"
  * ```
@@ -3518,11 +3524,11 @@ type NonEmptySameAs<C extends ReadonlyArray<Quantity>> = C extends
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Hash } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const EUR = Dimension.make("EUR")
- * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
- * const b = Quantity.make(BigDecimal.fromStringUnsafe("1500"), Quantity.makeUnit(EUR))
+ * const a = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(EUR, 3))
+ * const b = Quantity.make(BigDecimal.fromStringUnsafe("1500"), QuantityUnit.make(EUR))
  *
  * Quantity.hash(a) === Quantity.hash(b) // => true
  * Quantity.hash(a) === Hash.hash(a) // => true
@@ -3536,7 +3542,7 @@ export const hash = (self: Quantity): number => {
   const impl = self as QuantityImpl
   // The value in its canonical form, so equal values hash equally: for a power of ten, the value in the base unit
   const decimal = (impl.unit as UnitImpl).decimal
-  const e = decimal ? strip(impl.digits, impl.exponent + impl.unit.scale) : canonical(impl)
+  const e = decimal ? strip(impl.digits, impl.exponent + impl.unit.exponent) : canonical(impl)
   const d = strippedDigits
   const h = typeof d === "number" ? Hash.number(d) : Hash.string(d.toString())
   const c = Hash.combine(h, e)
@@ -3564,7 +3570,7 @@ const canonical = (self: QuantityImpl): number => {
   }
   const g = gcd(n, unit.denominator)
   canonicalDenominator = unit.denominator / g
-  return strip(demote(n / g), self.exponent + unit.scale)
+  return strip(demote(n / g), self.exponent + unit.exponent)
 }
 
 /**
@@ -3813,11 +3819,11 @@ export const between: WithOptions<"range", "boolean"> = dual(
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const m = Dimension.make("m")
- * const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(m))
- * const millimetres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(m, -3))
+ * const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(m))
+ * const millimetres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(m, -3))
  *
  * Quantity.equalsWithin(metres("1"), millimetres("1000.5"), millimetres("1")) // => true
  * Quantity.equalsWithin(metres("1"), millimetres("1002"), millimetres("1")) // => false
@@ -3872,12 +3878,12 @@ export type Relation = "approximately" | "essentially"
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const m = Quantity.makeUnit(Dimension.make("m"))
+ * const m = QuantityUnit.make(Dimension.make("m"))
  * const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), m)
  * const percent = (amount: string) =>
- *   Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(Dimension.dimensionless, -2))
+ *   Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(Dimension.dimensionless, -2))
  *
  * Quantity.equalsWithinRelative(metres("100"), metres("101"), percent("1")) // => true
  * Quantity.equalsWithinRelative(metres("100"), metres("103"), percent("1")) // => false
@@ -3939,10 +3945,10 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal } from "effect"
- * import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const EUR = Quantity.makeUnit(Dimension.make("EUR"))
- * const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
+ * const EUR = QuantityUnit.make(Dimension.make("EUR"))
+ * const percent = QuantityUnit.make(Dimension.dimensionless, -2)
  * const fee = Quantity.multiply(
  *   Quantity.make(BigDecimal.fromBigInt(1000n), EUR),
  *   Quantity.make(BigDecimal.fromBigInt(5n), percent)
@@ -3960,7 +3966,7 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
 export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> => {
   const impl = self as unknown as QuantityImpl
   if ((impl.unit as UnitImpl).decimal) {
-    const e = strip(impl.digits, impl.exponent + impl.unit.scale)
+    const e = strip(impl.digits, impl.exponent + impl.unit.exponent)
     return unchecked(uncheckedUnit(self.unit.dimension, 0), strippedDigits, e)
   }
   const e = canonical(impl)
@@ -3985,14 +3991,14 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
  *
- * const vocabulary = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+ * const vocabulary = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 } })
  * const amount = Quantity.make(BigDecimal.fromBigInt(1500n), vocabulary.units["€"])
  *
- * Quantity.UnitEquivalence(Quantity.toCompact(amount, vocabulary).unit, vocabulary.units["k€"]) // => true
+ * QuantityUnit.Equivalence(Quantity.toCompact(amount, vocabulary).unit, vocabulary.units["k€"]) // => true
  * // a codec writes the value alone: `compact` writes it so
- * Quantity.encode(amount, Quantity.codec(vocabulary, { unit: "compact", write: "fraction" })) // => Result.succeed("1.5 k€")
+ * QuantityCodec.encode(amount, QuantityCodec.codec(vocabulary, { unit: "compact", write: "fraction" })) // => Result.succeed("1.5 k€")
  * ```
  *
  * @stability unstable
@@ -4012,7 +4018,7 @@ export const toCompact: {
 // factor named twice (`L`, `l`) is chosen once
 const compactUnit = (lexicon: Lexicon, self: QuantityImpl): Unit | undefined => {
   const unit = pick(compactChoices(lexicon, self.unit.dimension), self).one.unit
-  return unit.scale === 0 ? undefined : unit
+  return unit.exponent === 0 ? undefined : unit
 }
 
 // The units `compactUnit` chooses among for a dimension, one of each, largest first, a factor's earliest candidate
@@ -4027,7 +4033,7 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
   const found: Array<Unit> = []
   const add = (unit: Unit) => {
     // A factor already found keeps its earliest unit
-    if (!found.some((one) => one.scale === unit.scale)) found.push(unit)
+    if (!found.some((one) => one.exponent === unit.exponent)) found.push(unit)
   }
   let named = false
   for (const [, unit] of lexicon.names) {
@@ -4047,7 +4053,7 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
     const numerator = square !== undefined
       ? { name: square[0], scale: 0, i: square[1] }
       : pair !== undefined
-      ? { name: undefined, scale: pair.a.scale, i: pair.i }
+      ? { name: undefined, scale: pair.a.exponent, i: pair.i }
       : undefined
     if (numerator !== undefined) {
       for (const [, unit] of lexicon.names) {
@@ -4055,10 +4061,10 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
         const fits = numerator.name === undefined
           ? Dimension.Equivalence(unit.dimension, pair!.a.dimension)
           : of.length === 1 && of[0][0] === numerator.name && of[0][1] === 1
-        if (!fits || unit.scale === numerator.scale) continue
+        if (!fits || unit.exponent === numerator.scale) continue
         const impl = unit as UnitImpl
         if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
-        add(uncheckedUnit(dimension, (unit.scale - numerator.scale) * numerator.i))
+        add(uncheckedUnit(dimension, (unit.exponent - numerator.scale) * numerator.i))
       }
     }
   }
@@ -4068,9 +4074,9 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
   // Only units the codec reads (TW21): within its bound on a unit's power of ten, or the vocabulary's own (TR20)
   const bound = Math.max(lexicon.notation.read.maximumExponent, lexicon.largestScale)
   // Largest first; a stable sort keeps the order found among equal factors, of which there is one each
-  const rungs = found.filter((unit) => Math.abs(unit.scale) <= bound).sort((a, b) => b.scale - a.scale)
+  const rungs = found.filter((unit) => Math.abs(unit.exponent) <= bound).sort((a, b) => b.exponent - a.exponent)
     .map((unit) => rung(unit, () => vocabularyToken(lexicon, unit)))
-  const base = rungs.find((one) => one.one.unit.scale === 0)!
+  const base = rungs.find((one) => one.one.unit.exponent === 0)!
   return internal.remember(byDimension, parsedLimit, dimension, {
     rungs,
     zero: base,
@@ -4247,7 +4253,7 @@ export const canonicalAmount = (self: Quantity, unit: Unit): string =>
   canonicalNumber(
     self.amount.value * self.unit.numerator * unit.denominator,
     self.unit.denominator * unit.numerator,
-    self.unit.scale - self.amount.scale - unit.scale
+    self.unit.exponent - self.amount.scale - unit.exponent
   )
 
 /**
@@ -4271,7 +4277,7 @@ export const format = (self: Quantity): string => {
   const amount = canonicalNumber(
     self.amount.value * self.unit.numerator,
     self.unit.denominator,
-    self.unit.scale - self.amount.scale
+    self.unit.exponent - self.amount.scale
   )
   return Dimension.isDimensionless(self.unit.dimension) ? amount : `${amount} ${Dimension.format(self.unit.dimension)}`
 }
@@ -4326,7 +4332,7 @@ const interpretedWriter = (lexicon: Lexicon): Writer => lexicon.interpreted ??= 
 
 // A unit's identity as a key: units equal by `UnitEquivalence` have equal keys
 const unitKey = (unit: Unit): string =>
-  `${dimensionKey(unit.dimension)}|${unit.scale}|${unit.numerator}/${unit.denominator}`
+  `${dimensionKey(unit.dimension)}|${unit.exponent}|${unit.numerator}/${unit.denominator}`
 
 const powerExponents = [1, -1, 2, -2, 3, -3] as const
 
@@ -4377,7 +4383,7 @@ const composedToken = (lexicon: Lexicon, unit: Unit): string => {
 }
 
 // A symbol that is coherent (factor one), and one that names a base unit (`m`, `kg`, `s`)
-const coherent = (unit: Unit): boolean => unit.scale === 0 && (unit as UnitImpl).decimal
+const coherent = (unit: Unit): boolean => unit.exponent === 0 && (unit as UnitImpl).decimal
 const baseSymbol = (symbol: string, unit: Unit): boolean =>
   coherent(unit) && pureName(unit) === symbol &&
   unit.dimension.exponents.length === 1 && unit.dimension.exponents[0][1] === 1
@@ -4459,7 +4465,7 @@ const vocabularyToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
     }
     const named = lexicon.tokens.get(name)
     if (
-      named === undefined || named.scale !== 0 || !(named as UnitImpl).decimal ||
+      named === undefined || named.exponent !== 0 || !(named as UnitImpl).decimal ||
       !Dimension.Equivalence(named.dimension, dimensionNamed(name))
     ) {
       return invalid(`the vocabulary cannot write the unit ${formatUnit(unit)}`, "unreadable")
@@ -4577,8 +4583,8 @@ const pick = (choices: Choices, self: QuantityImpl): Rung => {
   // Held in a power of ten, the amount reaches 10^k when its order of magnitude, its digits' count less one with the
   // exponents, is k or more
   if (choices.decimal && (self.unit as UnitImpl).decimal) {
-    const order = digitCount(absDigits(self.digits)) - 1 + self.exponent + self.unit.scale
-    for (const one of rungs) if (order >= one.one.unit.scale) return one
+    const order = digitCount(absDigits(self.digits)) - 1 + self.exponent + self.unit.exponent
+    for (const one of rungs) if (order >= one.one.unit.exponent) return one
     return choices.none
   }
   const magnitude = unchecked(self.unit, absDigits(self.digits), self.exponent) as QuantityImpl
@@ -4747,16 +4753,16 @@ const makeWriter = (lexicon: Lexicon): Writer => {
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const vocabulary = Quantity.vocabulary({ EUR: { "k€": 3 }, seat: {} })
+ * const vocabulary = QuantityCodec.vocabulary({ EUR: { "k€": 3 }, seat: {} })
  *
- * const price = Quantity.decodeUnsafe("1.5 k€/seat", vocabulary)
+ * const price = QuantityCodec.decodeUnsafe("1.5 k€/seat", vocabulary)
  * // the base unit by default: the text depends on the value alone
- * const exactly = Quantity.codec(vocabulary, { write: "fraction" })
- * Result.getOrThrow(Quantity.encode(price, exactly)) // => "1500 EUR·seat^-1"
- * const inKilo = Quantity.codec(vocabulary, { unit: { EUR: "k€" }, write: "fraction" })
- * Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe("2000 EUR", vocabulary), inKilo)) // => "2 k€"
+ * const exactly = QuantityCodec.codec(vocabulary, { write: "fraction" })
+ * Result.getOrThrow(QuantityCodec.encode(price, exactly)) // => "1500 EUR·seat^-1"
+ * const inKilo = QuantityCodec.codec(vocabulary, { unit: { EUR: "k€" }, write: "fraction" })
+ * Result.getOrThrow(QuantityCodec.encode(QuantityCodec.decodeUnsafe("2000 EUR", vocabulary), inKilo)) // => "2 k€"
  * ```
  *
  * @see {@link decode} for the inverse operation

@@ -11,7 +11,7 @@ import { check } from "./checks.ts"
 export const hostValue = (q: Quantity.Quantity): void => {
   // Long values print as the short ones do: their texts, a thousand digits and more, are not written again here
   const a = BigDecimal.normalize(q.amount)
-  if (Math.abs(a.scale - q.unit.scale) > 1000 || a.value.toString(16).length > 800) return
+  if (Math.abs(a.scale - q.unit.exponent) > 1000 || a.value.toString(16).length > 800) return
   let text: string
   try {
     text = Quantity.format(q)
@@ -34,7 +34,7 @@ export const hostValue = (q: Quantity.Quantity): void => {
     () => `${text}: its unit or dimension prints otherwise`
   )
   check(
-    Equal.equals(u, Quantity.makeUnit(d, u.scale)) === (u.numerator === 1n && u.denominator === 1n) &&
+    Equal.equals(u, Quantity.makeUnit(d, u.exponent)) === (u.numerator === 1n && u.denominator === 1n) &&
       !Equal.equals(u, d) && !Equal.equals(d, u) && Equal.equals(d, Dimension.parseUnsafe(Dimension.format(d))),
     () => `${text}: its unit or dimension equal to another kind of value`
   )

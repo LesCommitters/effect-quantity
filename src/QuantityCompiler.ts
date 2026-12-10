@@ -15,11 +15,12 @@ import * as Result from "effect/Result"
 import type { Notation } from "./internal/quantity/codec.ts"
 import { type CompiledWriter, compilerAccess } from "./internal/quantity/compiler.ts"
 import * as Quantity from "./Quantity.ts"
+import type * as QuantityCodec from "./QuantityCodec.ts"
 
 // One precision for every dimension, rather than one per dimension
 // As Quantity decides it: a record of precisions per dimension has no mode of its own
-const isPrecision = (value: unknown): value is Quantity.Precision =>
-  typeof value === "object" && value !== null && typeof (value as Quantity.Precision).mode === "string"
+const isPrecision = (value: unknown): value is QuantityCodec.Precision =>
+  typeof value === "object" && value !== null && typeof (value as QuantityCodec.Precision).mode === "string"
 
 // The source of a writer specialized to a notation, or undefined where only the interpreter applies.
 // Only validated constants are inlined: separators and modes come from fixed lists, tokens stay at runtime.
@@ -72,7 +73,7 @@ const writerSource = (notation: Notation): string | undefined => {
     const d = self.digits
     // Units with a factor other than a power of ten convert exactly in the interpreted writer
     if (typeof d !== "number" || !self.unit.decimal || !e.unit.decimal) return R.fallback(lexicon, self)
-    const x = self.exponent + self.unit.scale - e.unit.scale
+    const x = self.exponent + self.unit.exponent - e.unit.exponent
     ${rounding}
     const negative = c < 0
     const m = negative ? -c : c
@@ -118,21 +119,21 @@ const writerSource = (notation: Notation): string | undefined => {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity, QuantityCompiler } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec, QuantityCompiler } from "@lescommitters/effect-quantity"
  *
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const invoice = Quantity.codec(Billing, { ...Quantity.notations.de, write: { scale: 2, mode: "half-even" } })
+ * const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+ * const invoice = QuantityCodec.codec(Billing, { ...QuantityCodec.notations.de, write: { scale: 2, mode: "half-even" } })
  * QuantityCompiler.compile(invoice)
  *
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])
- * Quantity.encode(total, invoice) // => Result.succeed("1.234,50 €")
+ * QuantityCodec.encode(total, invoice) // => Result.succeed("1.234,50 €")
  * ```
  *
  * @stability unstable
  * @category compiling
  * @since 0.1.0
  */
-export const compile = (encoder: Quantity.Encoder): void => {
+export const compile = (encoder: QuantityCodec.Encoder): void => {
   const access = compilerAccess(encoder)
   const source = writerSource(access.notation)
   if (source === undefined) return
@@ -172,7 +173,7 @@ const notationKey = (notation: unknown): string =>
  * @category compiling
  * @since 0.1.0
  */
-export const compileModule = (encoders: ReadonlyArray<Quantity.Encoder>): string => {
+export const compileModule = (encoders: ReadonlyArray<QuantityCodec.Encoder>): string => {
   const writers = encoders.map((encoder) => {
     const source = writerSource(compilerAccess(encoder).notation)
     return source === undefined ? "undefined" : `(R, lexicon) => {\n  ${source}\n}`
@@ -205,7 +206,7 @@ export const install = (encoders) => installCompiled(encoders, writers, notation
  * @since 0.1.0
  */
 export const installCompiled = (
-  encoders: ReadonlyArray<Quantity.Encoder>,
+  encoders: ReadonlyArray<QuantityCodec.Encoder>,
   // The generated module's functions: their parameters are internal to Quantity
   writers: ReadonlyArray<((runtime: never, lexicon: never) => unknown) | undefined>,
   // The notations the writers were generated for, as the module records them

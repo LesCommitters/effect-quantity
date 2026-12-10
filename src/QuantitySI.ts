@@ -32,15 +32,15 @@
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Equal } from "effect"
- * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
  *
  * const { km, h, m, s } = QuantitySI.units
- * const speed = Quantity.make(BigDecimal.fromBigInt(90n), Quantity.divideUnit(km, h))
- * const inSI = Quantity.convert(speed, Quantity.divideUnit(m, s))
+ * const speed = Quantity.make(BigDecimal.fromBigInt(90n), QuantityUnit.divide(km, h))
+ * const inSI = Quantity.convert(speed, QuantityUnit.divide(m, s))
  * Quantity.isDefined(inSI) && Quantity.format(inSI) // => "25 m·s^-1"
  *
  * // text reads with the same vocabulary
- * Equal.equals(Quantity.decodeUnsafe("90 km/h", QuantitySI.vocabulary), speed) // => true
+ * Equal.equals(QuantityCodec.decodeUnsafe("90 km/h", QuantitySI.vocabulary), speed) // => true
  * ```
  *
  * @stability unstable
@@ -51,7 +51,9 @@ import * as Duration from "effect/Duration"
 import * as Option from "effect/Option"
 import * as Dimension from "./Dimension.ts"
 import * as Quantity from "./Quantity.ts"
+import * as QuantityCodec from "./QuantityCodec.ts"
 import * as QuantityPoint from "./QuantityPoint.ts"
+import * as QuantityUnit from "./QuantityUnit.ts"
 
 /**
  * The SI vocabulary: base dimensions, named derived units, common prefixed
@@ -62,7 +64,7 @@ import * as QuantityPoint from "./QuantityPoint.ts"
  * @category constructors
  * @since 0.1.0
  */
-export const vocabulary = /* @__PURE__ */ Quantity.vocabulary({
+export const vocabulary = /* @__PURE__ */ QuantityCodec.vocabulary({
   // generated from the quantity-spec SI vocabulary (scripts/quantity/generate.ts): do not edit
   m: {
     km: 3,
@@ -108,7 +110,7 @@ export const vocabulary = /* @__PURE__ */ Quantity.vocabulary({
 })
 
 // A call rather than a property read, so that bundlers can drop it, and the vocabulary, when unused
-function unitsOf<U extends Quantity.UnitTable>(vocabulary: Quantity.Vocabulary<U>): U {
+function unitsOf<U extends QuantityCodec.UnitTable>(vocabulary: QuantityCodec.Vocabulary<U>): U {
   return vocabulary.units
 }
 
@@ -154,7 +156,7 @@ function unitsOf<U extends Quantity.UnitTable>(vocabulary: Quantity.Vocabulary<U
 export const units = /* @__PURE__ */ unitsOf(vocabulary)
 
 // Units made apart from the vocabulary, so that the scales and durations do not keep it in a bundle
-const K = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("K"))
+const K = /* @__PURE__ */ QuantityUnit.make(/* @__PURE__ */ Dimension.make("K"))
 
 // Thermodynamic temperature is never negative: each temperature scale's lowest point is absolute zero, and a point
 // below it is "out-of-domain" (quantity-spec D52, D61)
@@ -189,10 +191,10 @@ export const celsius: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ Q
 )
 
 // The degree Fahrenheit: 5/9 of a kelvin
-const degreeFahrenheit = /* @__PURE__ */ Quantity.divideUnit(
+const degreeFahrenheit = /* @__PURE__ */ QuantityUnit.divide(
   // Positive amounts: defined units
-  Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(BigInt(5)), K)) as Quantity.Unit<{ readonly K: 1 }>,
-  Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(BigInt(9)), Quantity.one)) as Quantity.Unit<{}>
+  QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(BigInt(5)), K)) as QuantityUnit.Unit<{ readonly K: 1 }>,
+  QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(BigInt(9)), QuantityUnit.one)) as QuantityUnit.Unit<{}>
 )
 
 /**
@@ -210,7 +212,7 @@ export const fahrenheit: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ *
   { lowest: absoluteZero }
 )
 
-const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.make("s"), -9)
+const nanosecond = /* @__PURE__ */ QuantityUnit.make(/* @__PURE__ */ Dimension.make("s"), -9)
 
 /**
  * A `Duration` as a quantity of seconds, exactly; `"out-of-range"` for an

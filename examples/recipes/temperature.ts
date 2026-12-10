@@ -1,4 +1,4 @@
-import { Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityPoint, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal } from "effect"
 import { strictEqual } from "node:assert"
 
@@ -27,7 +27,10 @@ if (first === undefined) throw new Error("no reading")
 const spread = Quantity.makeReducerSum(QuantitySI.units.K).combineAll(
   rest.map((r) => QuantityPoint.difference(r, first))
 )
-const shift = Quantity.divide(spread, Quantity.make(BigDecimal.fromStringUnsafe(String(readings.length)), Quantity.one))
+const shift = Quantity.divide(
+  spread,
+  Quantity.make(BigDecimal.fromStringUnsafe(String(readings.length)), QuantityUnit.one)
+)
 if (!Quantity.isDefined(shift)) throw new Error(shift)
 const mean = QuantityPoint.translate(first, shift)
 if (!Quantity.isDefined(mean)) throw new Error(mean)

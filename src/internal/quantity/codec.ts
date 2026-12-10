@@ -119,16 +119,16 @@ const roundingModes: ReadonlyArray<RoundingMode> = [
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Time = Quantity.vocabulary({ s: { min: "60", h: "3600" } })
- * const minute = Quantity.decodeUnsafe("1 min", Time)
+ * const Time = QuantityCodec.vocabulary({ s: { min: "60", h: "3600" } })
+ * const minute = QuantityCodec.decodeUnsafe("1 min", Time)
  *
- * const exactly = Quantity.codec(Time, { unit: { s: "h" }, write: "fraction" })
- * const rounded = Quantity.codec(Time, { unit: { s: "h" }, write: { scale: 3, mode: "half-even" } })
+ * const exactly = QuantityCodec.codec(Time, { unit: { s: "h" }, write: "fraction" })
+ * const rounded = QuantityCodec.codec(Time, { unit: { s: "h" }, write: { scale: 3, mode: "half-even" } })
  *
- * Quantity.encode(minute, exactly) // => Result.succeed("1/60 h")
- * Quantity.encode(minute, rounded) // => Result.succeed("0.017 h")
+ * QuantityCodec.encode(minute, exactly) // => Result.succeed("1/60 h")
+ * QuantityCodec.encode(minute, rounded) // => Result.succeed("0.017 h")
  * ```
  *
  * @stability unstable
@@ -276,11 +276,11 @@ export interface ReadOptions {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
  *
- * const three = Quantity.codec(QuantitySI.vocabulary, { write: { significant: 3, mode: "half-even" } })
+ * const three = QuantityCodec.codec(QuantitySI.vocabulary, { write: { significant: 3, mode: "half-even" } })
  * const write = (s: string) =>
- *   Result.getOrThrow(Quantity.encode(Quantity.make(BigDecimal.fromStringUnsafe(s), QuantitySI.units.m), three))
+ *   Result.getOrThrow(QuantityCodec.encode(Quantity.make(BigDecimal.fromStringUnsafe(s), QuantitySI.units.m), three))
  * write("12345") // => "12300 m"
  * write("0.012345") // => "0.0123 m"
  * write("9.996") // => "10.0 m"
@@ -333,14 +333,14 @@ export type Reading = { readonly [K in keyof ReadOptions]-?: Exclude<ReadOptions
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const strict = Quantity.decoder(Billing, { read: Quantity.readings.strict })
+ * const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+ * const strict = QuantityCodec.decoder(Billing, { read: QuantityCodec.readings.strict })
  *
- * Result.isSuccess(Quantity.decode("5 €", strict)) // => true
- * Result.isSuccess(Quantity.decode("5e3 €", strict)) // => false
- * Result.isSuccess(Quantity.decode(" 5€", strict)) // => false
+ * Result.isSuccess(QuantityCodec.decode("5 €", strict)) // => true
+ * Result.isSuccess(QuantityCodec.decode("5e3 €", strict)) // => false
+ * Result.isSuccess(QuantityCodec.decode(" 5€", strict)) // => false
  * ```
  *
  * @stability unstable
@@ -424,13 +424,13 @@ export const readings: {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0 } })
- * const invoice = Quantity.codec(Billing, { ...Quantity.notations.fr, write: { scale: 2, mode: "half-even" } })
+ * const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+ * const invoice = QuantityCodec.codec(Billing, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])
  *
- * Quantity.encode(total, invoice) // => Result.succeed("1\u202F234,50 €")
+ * QuantityCodec.encode(total, invoice) // => Result.succeed("1\u202F234,50 €")
  * ```
  *
  * @stability unstable
@@ -461,13 +461,13 @@ const notationNames = Object.keys(notations).join(", ")
  * **Example** (Millimetres, metres, kilometres by size)
  *
  * ```ts import.meta.vitest
- * import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
  * import { Result } from "effect"
  *
  * const codec = Result.getOrThrow(
- *   Quantity.makeCodec(QuantitySI.vocabulary, { unit: { m: ["mm", "m", "km"] }, write: "fraction" })
+ *   QuantityCodec.make(QuantitySI.vocabulary, { unit: { m: ["mm", "m", "km"] }, write: "fraction" })
  * )
- * const write = (text: string) => Result.getOrThrow(Quantity.encode(Quantity.decodeUnsafe(text, codec), codec))
+ * const write = (text: string) => Result.getOrThrow(QuantityCodec.encode(QuantityCodec.decodeUnsafe(text, codec), codec))
  *
  * write("0.25 m") // => "250 mm"
  * write("12 m") // => "12 m"
@@ -527,7 +527,7 @@ const decimalsIn = (precision: Precision, self: QuantityImpl, unit: UnitImpl): D
   if (signDigits(self.digits) === 0) return { scale: n - 1, mode }
   const from = self.unit as UnitImpl
   const magnitude = BigInt(absDigits(self.digits))
-  const place = self.exponent + from.scale - unit.scale +
+  const place = self.exponent + from.exponent - unit.exponent +
     leadingPlace(magnitude * from.numerator * unit.denominator, from.denominator * unit.numerator)
   const scale = n - 1 - place
   return { scale: digitCount(roundedIn(self, unit, scale, mode)) > n ? scale - 1 : scale, mode }
@@ -897,18 +897,18 @@ export type CodecCheck<Units, O> =
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
- * const invoice = Quantity.codec(Billing, {
+ * const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+ * const invoice = QuantityCodec.codec(Billing, {
  *   decimal: ",",
  *   group: " ",
  *   write: { scale: 2, mode: "half-even" }
  * })
  *
  * const total = Quantity.make(BigDecimal.fromStringUnsafe("1234.5"), Billing.units["€"])
- * Quantity.encode(total, invoice) // => Result.succeed("1 234,50 €")
- * Quantity.decodeUnsafe("1 234,5 €", invoice).amount // => BigDecimal.fromStringUnsafe("1234.5")
+ * QuantityCodec.encode(total, invoice) // => Result.succeed("1 234,50 €")
+ * QuantityCodec.decodeUnsafe("1 234,5 €", invoice).amount // => BigDecimal.fromStringUnsafe("1234.5")
  * ```
  *
  * @see {@link makeCodec} for options known only at runtime, as a `Result`
@@ -993,13 +993,13 @@ const pairLexicons = (encoder: Lexicon, decoder: Lexicon): Lexicon => {
  *
  * ```ts import.meta.vitest
  * import { BigDecimal, Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
- * const us = Quantity.encoder(Money, { group: ",", space: "", position: "before", write: "fraction" })
+ * const Money = QuantityCodec.vocabulary({ USD: { "$": 0 } })
+ * const us = QuantityCodec.encoder(Money, { group: ",", space: "", position: "before", write: "fraction" })
  *
  * const price = Quantity.make(BigDecimal.fromStringUnsafe("-1234.5"), Money.units["$"])
- * Quantity.encode(price, us) // => Result.succeed("-$1,234.5")
+ * QuantityCodec.encode(price, us) // => Result.succeed("-$1,234.5")
  * ```
  *
  * @see {@link codec} for writing and reading
@@ -1037,13 +1037,13 @@ export const encoder: {
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
- * const typed = Quantity.decoder(Money, { group: ",", read: { ungrouped: false } })
+ * const Money = QuantityCodec.vocabulary({ USD: { "$": 0 } })
+ * const typed = QuantityCodec.decoder(Money, { group: ",", read: { ungrouped: false } })
  *
- * Result.isSuccess(Quantity.decode("$1,234.50", typed)) // => true
- * Result.isFailure(Quantity.decode("$1234.50", typed)) // => true
+ * Result.isSuccess(QuantityCodec.decode("$1,234.50", typed)) // => true
+ * Result.isFailure(QuantityCodec.decode("$1234.50", typed)) // => true
  * ```
  *
  * @see {@link makeCodec} for options known only at runtime, as a `Result` (a codec reads too)
@@ -1073,12 +1073,12 @@ export const decoder: {
  *
  * ```ts import.meta.vitest
  * import { Result } from "effect"
- * import { Quantity } from "@lescommitters/effect-quantity"
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
  *
- * const Money = Quantity.vocabulary({ USD: { "$": 0 } })
+ * const Money = QuantityCodec.vocabulary({ USD: { "$": 0 } })
  * const scale: number = JSON.parse("2.5")
  *
- * Result.isFailure(Quantity.makeCodec(Money, { write: { scale, mode: "half-even" } })) // => true
+ * Result.isFailure(QuantityCodec.make(Money, { write: { scale, mode: "half-even" } })) // => true
  * ```
  *
  * @see {@link codec} for options checked at compile time

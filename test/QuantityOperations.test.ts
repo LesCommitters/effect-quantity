@@ -32,7 +32,7 @@ const ofDecimal = (x: BigDecimal.BigDecimal): Rational =>
 // The value of a quantity in the base unit of its dimension
 const value = (x: Quantity.Quantity, withFactor = false): Rational => {
   const a = x.amount
-  const v = ofDecimal(BigDecimal.make(a.value, a.scale - x.unit.scale))
+  const v = ofDecimal(BigDecimal.make(a.value, a.scale - x.unit.exponent))
   return withFactor ? { n: v.n * x.unit.numerator, d: v.d * x.unit.denominator } : v
 }
 
@@ -257,7 +257,7 @@ describe("Quantity operations", () => {
         fc.property(quantity, fc.integer({ min: -3, max: 6 }), mode, (x, scale, mode) => {
           const quantum = Quantity.make(BigDecimal.make(1n, scale), euro)
           const expected = BigDecimal.round(
-            BigDecimal.make(x.amount.value, x.amount.scale - x.unit.scale),
+            BigDecimal.make(x.amount.value, x.amount.scale - x.unit.exponent),
             { scale, mode }
           )
           assertTrue(sameValue(defined(Quantity.round(x, { quantum, mode })), ofDecimal(expected)))
@@ -332,7 +332,7 @@ describe("Quantity operations", () => {
           assertTrue(Quantity.isDefined(r))
           // decimals of the base unit: the values' quotient rounded, whatever units they are written in (D55)
           const valueOf = (q: Quantity.Quantity) =>
-            mul(ofDecimal(q.amount), ofDecimal(BigDecimal.make(1n, -q.unit.scale)))
+            mul(ofDecimal(q.amount), ofDecimal(BigDecimal.make(1n, -q.unit.exponent)))
           const k = roundRational(mul(div(valueOf(x), valueOf(y)), ofDecimal(BigDecimal.make(1n, -scale))), mode)
           strictEqual(cmp(valueOf(r), ofDecimal(BigDecimal.make(k, scale))), 0)
           assertTrue(Equal.equals(Quantity.divideRounded(y, { scale, mode })(x), r))
@@ -573,7 +573,7 @@ describe("Quantity operations", () => {
         fc.property(quantity, (x) => {
           const n = Quantity.normalize(x)
           assertTrue(Equal.equals(n, x))
-          strictEqual(n.unit.scale, 0)
+          strictEqual(n.unit.exponent, 0)
           assertTrue(n.amount.value === 0n ? n.amount.scale === 0 : n.amount.value % 10n !== 0n)
         }),
         runs
