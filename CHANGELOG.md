@@ -5,7 +5,7 @@ whole suite it agrees with. Until 1.0, a minor version may change behaviour; eac
 
 ## 0.4.1
 
-Agrees with every case and property of quantity-spec 0.9.3.
+Agrees with every case and property of quantity-spec 0.9.4.
 
 ### Added
 
