@@ -13,6 +13,16 @@ const height = QuantityPoint.makeScale(m, Quantity.make(BigDecimal.fromBigInt(0n
 const high = QuantityPoint.makeUnsafe(amount, height)
 
 describe("QuantityPoint", () => {
+  it("compares points of one dimension, data first or last", () => {
+    expect(QuantityPoint.min(warm, cold)).type.toBe<QuantityPoint.Point<{ readonly K: 1 }>>()
+    expect(pipe(warm, QuantityPoint.max(cold))).type.toBe<QuantityPoint.Point<{ readonly K: 1 }>>()
+    expect(QuantityPoint.equals(warm, cold)).type.toBe<boolean>()
+    expect(pipe(warm, QuantityPoint.isLessThanOrEqualTo(cold))).type.toBe<boolean>()
+    expect(QuantityPoint.isGreaterThanOrEqualTo).type.not.toBeCallableWith(warm, high)
+    expect(QuantityPoint.min).type.not.toBeCallableWith(warm, high)
+    expect(QuantityPoint.equals(high)).type.not.toBeCallableWith(warm)
+  })
+
   it("keeps the dimension of its scale", () => {
     expect(warm).type.toBe<QuantityPoint.Point<{ readonly K: 1 }>>()
     expect(QuantityPoint.make(amount, QuantitySI.celsius)).type.toBe<

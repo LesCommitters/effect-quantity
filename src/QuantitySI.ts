@@ -59,7 +59,7 @@ import * as QuantityPoint from "./QuantityPoint.ts"
  * them (its SI vocabulary, which this one is generated from).
  *
  * @stability unstable
- * @category vocabularies
+ * @category constructors
  * @since 0.1.0
  */
 export const vocabulary = /* @__PURE__ */ Quantity.vocabulary({
@@ -148,7 +148,7 @@ function unitsOf<U extends Quantity.UnitTable>(vocabulary: Quantity.Vocabulary<U
  * (generated from the vocabulary by scripts/quantity/generate.ts)
  *
  * @stability unstable
- * @category units
+ * @category constructors
  * @since 0.1.0
  */
 export const units = /* @__PURE__ */ unitsOf(vocabulary)
@@ -164,7 +164,7 @@ const absoluteZero = /* @__PURE__ */ Quantity.make(BigDecimal.fromBigInt(BigInt(
  * The Kelvin scale: points of absolute temperature.
  *
  * @stability unstable
- * @category temperatures
+ * @category constructors
  * @since 0.1.0
  */
 export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
@@ -178,7 +178,7 @@ export const kelvin: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ Qu
  * The Celsius scale: kelvin degrees, its zero at `273.15 K`.
  *
  * @stability unstable
- * @category temperatures
+ * @category constructors
  * @since 0.1.0
  */
 export const celsius: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
@@ -200,7 +200,7 @@ const degreeFahrenheit = /* @__PURE__ */ Quantity.divideUnit(
  * absolute zero.
  *
  * @stability unstable
- * @category temperatures
+ * @category constructors
  * @since 0.1.0
  */
 export const fahrenheit: QuantityPoint.Scale<{ readonly K: 1 }> = /* @__PURE__ */ QuantityPoint.makeScale(
@@ -228,7 +228,7 @@ const nanosecond = /* @__PURE__ */ Quantity.makeUnit(/* @__PURE__ */ Dimension.m
  * ```
  *
  * @stability unstable
- * @category durations
+ * @category converting
  * @since 0.1.0
  */
 export const fromDuration = (
@@ -258,7 +258,7 @@ const maxNanos = BigInt("9223372036854775807")
  * ```
  *
  * @stability unstable
- * @category durations
+ * @category converting
  * @since 0.1.0
  */
 export const toDuration = (

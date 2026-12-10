@@ -948,7 +948,7 @@ export const defineUnit = <D extends Exponents>(quantity: Quantity<D>): Outcome<
  * The dimensionless unit at scale `0`, the unit of plain numbers.
  *
  * @stability unstable
- * @category constants
+ * @category constructors
  * @since 0.1.0
  */
 export const one: Unit<{}> = uncheckedUnit(Dimension.dimensionless, 0)

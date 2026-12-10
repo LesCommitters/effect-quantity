@@ -38,6 +38,7 @@ import { hasProperty } from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Dimension from "./Dimension.ts"
 import * as unchecked from "./internal/quantity.ts"
+import { canonicalAmount } from "./internal/quantity/quantity.ts"
 import * as Quantity from "./Quantity.ts"
 
 type Exponents = Dimension.Exponents
@@ -453,6 +454,68 @@ export const isGreaterThan: {
 } = dual(2, (self: Point, that: Point): boolean => Order(self, that) > 0)
 
 /**
+ * Checks whether a point is below or at another of its dimension, on any scales.
+ *
+ * @stability unstable
+ * @category predicates
+ * @since 0.3.4
+ */
+export const isLessThanOrEqualTo: {
+  <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
+  <D extends Exponents, E extends Exponents>(self: Point<D>, that: Point<E> & Dimension.SameAs<D, E>): boolean
+} = /* @__PURE__ */ order.isLessThanOrEqualTo(Order) as any
+
+/**
+ * Checks whether a point is above or at another of its dimension, on any scales.
+ *
+ * @stability unstable
+ * @category predicates
+ * @since 0.3.4
+ */
+export const isGreaterThanOrEqualTo: {
+  <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
+  <D extends Exponents, E extends Exponents>(self: Point<D>, that: Point<E> & Dimension.SameAs<D, E>): boolean
+} = /* @__PURE__ */ order.isGreaterThanOrEqualTo(Order) as any
+
+/**
+ * Returns the lower of two points of one dimension, on any scales: the first when they are at the same
+ * place (`20 °C` and `68 °F`).
+ *
+ * @stability unstable
+ * @category math
+ * @since 0.3.4
+ */
+export const min: {
+  <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => Point<D>
+  <D extends Exponents, E extends Exponents>(self: Point<D>, that: Point<E> & Dimension.SameAs<D, E>): Point<D>
+} = /* @__PURE__ */ order.min(Order) as any
+
+/**
+ * Returns the higher of two points of one dimension, on any scales: the first when they are at the same
+ * place (`20 °C` and `68 °F`).
+ *
+ * @stability unstable
+ * @category math
+ * @since 0.3.4
+ */
+export const max: {
+  <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => Point<D>
+  <D extends Exponents, E extends Exponents>(self: Point<D>, that: Point<E> & Dimension.SameAs<D, E>): Point<D>
+} = /* @__PURE__ */ order.max(Order) as any
+
+/**
+ * Checks whether two points of one dimension are at the same place, on any scales (`20 °C` and `68 °F`).
+ *
+ * @stability unstable
+ * @category predicates
+ * @since 0.3.4
+ */
+export const equals: {
+  <E extends Exponents>(that: Point<E>): <D extends Exponents>(self: Point<D> & Dimension.SameAs<E, D>) => boolean
+  <D extends Exponents, E extends Exponents>(self: Point<D>, that: Point<E> & Dimension.SameAs<D, E>): boolean
+} = /* @__PURE__ */ dual(2, Equivalence) as any
+
+/**
  * Formats a point as the canonical text of its coordinate on its scale, or on
  * another scale of its dimension, then that scale's symbol (`20 °C`): the
  * coordinate exact, in plain digits, or `p/q` in lowest terms when it has no
@@ -465,8 +528,8 @@ export const isGreaterThan: {
  */
 export const format = (self: Point, scale?: Scale | undefined): string =>
   scale === undefined || scale === self.scale
-    ? `${Quantity.canonicalAmount(self.offset, self.scale.unit)} ${self.scale.symbol}`
-    : `${Quantity.canonicalAmount(fromOrigin(self, scale), scale.unit)} ${scale.symbol}`
+    ? `${canonicalAmount(self.offset, self.scale.unit)} ${self.scale.symbol}`
+    : `${canonicalAmount(fromOrigin(self, scale), scale.unit)} ${scale.symbol}`
 
 // A coordinate as `format` writes it: plain digits, or a fraction of integers
 const coordinate = /^(-?\d+(?:\.\d+)?)(?:\/(\d+))?$/

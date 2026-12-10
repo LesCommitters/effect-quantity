@@ -138,4 +138,8 @@ describe("Quantity review findings", () => {
       "failure: Invalid Quantity \"12,5 km\": invalid amount: this codec reads amounts written as \"1234.5\"; for another notation, make it with one of Quantity.notations (en, fr, de, ch, si, in)"
     )
   })
+
+  it("the public module exports no internal helper", () => {
+    for (const name of ["canonicalAmount", "compilerAccess"]) assertTrue(!(name in Quantity), name)
+  })
 })

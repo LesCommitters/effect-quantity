@@ -330,7 +330,7 @@ export const isDimension = (u: unknown): u is Dimension => hasProperty(u, TypeId
  * The dimension of plain numbers and rates, with no exponents.
  *
  * @stability unstable
- * @category constants
+ * @category constructors
  * @since 0.1.0
  */
 export const dimensionless: Dimension<{}> = unchecked([])
