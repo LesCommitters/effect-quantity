@@ -815,6 +815,9 @@ describe("a unit chosen per value: a ladder", () => {
 describe("second contact: a refusal names what goes there", () => {
   it("names a point, a vocabulary and a number where a quantity or a codec goes", () => {
     const room = QuantityPoint.makeUnsafe(amount, QuantitySI.celsius)
+    // a mismatch names both dimensions, in a pipe too
+    // @ts-expect-error DimensionMismatch<{ readonly m: 1; }, { readonly EUR: 1; }>
+    euros.pipe(Quantity.sum(metres))
     // @ts-expect-error the other argument is not a Quantity of a known dimension: a number, a QuantityPoint
     Quantity.sum(room, room)
     // the quantum is the argument at fault, not the quantity rounded
