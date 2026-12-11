@@ -9,6 +9,8 @@ temperatures. With effect-quantity none of that happens silently:
   unless you say how.
 - **Checked by the compiler.** Adding metres to seconds does not compile, and a length divided by a time is typed as
   a speed, `Quantity<{ m: 1; s: -1 }>`.
+- **Kinds that do not mix.** A net and a gross price, or a torque and an energy, share a dimension but not a meaning:
+  declared as kinds, they are values of their own that neither add nor compare.
 - **Temperatures done right.** A temperature is a point on a scale: two of them subtract to a difference in kelvins,
   and never add.
 - **Failures you can see.** Division by zero, or an amount with no finite decimal, comes back as a typed reason
@@ -362,18 +364,46 @@ if (!Quantity.isDefined(shown)) throw new Error(shown)
 strictEqual(QuantityPoint.format(shown), "69 °F")
 ```
 
+### Kinds: a net price is not a gross price
+
+```ts
+import { Dimension, Quantity, QuantityKind, QuantityUnit } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal } from "effect"
+import { strictEqual } from "node:assert"
+
+// A net and a gross price are both euros to a dimension (as a torque and an energy are both N·m): as kinds, they
+// are values that do not mix
+const euro = QuantityUnit.make(Dimension.make("EUR"))
+const Cent = Quantity.step("Cent", Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro))
+const Net = QuantityKind.make("NetPrice", euro, { step: Cent })
+const Gross = QuantityKind.make("GrossPrice", euro, { step: Cent })
+
+const net = Net.sum(Net("1200"), Net("299.99"))
+strictEqual(String(net), "NetPrice(1499.99 EUR)")
+strictEqual(Equal.equals(Net("1"), Gross("1")), false)
+// Net.sum(net, Gross("1")) does not compile, and throws if forced
+// Net("0.005") throws: a net price is a whole number of cents
+
+// Crossing kinds is your code, in one place: forget the kind, compute with Quantity, name the result
+const vat = Quantity.make(BigDecimal.fromStringUnsafe("1.2"), QuantityUnit.one)
+const toGross = (price: typeof net) =>
+  Gross.from(Quantity.round(Quantity.multiply(QuantityKind.forget(price), vat), { quantum: Cent, mode: "half-even" }))
+strictEqual(String(toGross(net)), "GrossPrice(1799.99 EUR)")
+```
+
 ## Modules
 
-| Module             | What it holds                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------ |
-| `Dimension`        | dimensions as exponents of base dimensions, at compile time and at run time                |
-| `Quantity`         | quantities: exact arithmetic, rounding, allocation, conversion                             |
-| `QuantityUnit`     | units: factors exact, products, quotients, powers, and units read from text                |
-| `QuantityCodec`    | vocabularies, text codecs and notations: reading and writing quantities as text            |
-| `QuantityPoint`    | points on affine scales (temperatures)                                                     |
-| `QuantitySI`       | the SI vocabulary (generated from the specification's), temperature scales, `Duration`     |
-| `QuantitySchema`   | `effect/Schema` schemas for dimensions and quantities, checks, and representation revivers |
-| `QuantityCompiler` | compiled writers for `Quantity` encoders                                                   |
+| Module             | What it holds                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `Dimension`        | dimensions as exponents of base dimensions, at compile time and at run time                    |
+| `Quantity`         | quantities: exact arithmetic, rounding, allocation, conversion                                 |
+| `QuantityUnit`     | units: factors exact, products, quotients, powers, and units read from text                    |
+| `QuantityCodec`    | vocabularies, text codecs and notations: reading and writing quantities as text                |
+| `QuantityPoint`    | points on affine scales (temperatures)                                                         |
+| `QuantityKind`     | kinds of quantity: one dimension, different meanings (net and gross prices, torque and energy) |
+| `QuantitySI`       | the SI vocabulary (generated from the specification's), temperature scales, `Duration`         |
+| `QuantitySchema`   | `effect/Schema` schemas for dimensions and quantities, checks, and representation revivers     |
+| `QuantityCompiler` | compiled writers for `Quantity` encoders                                                       |
 
 ## Status
 
