@@ -3,6 +3,21 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.4.2
+
+Agrees with every case and property of quantity-spec 0.9.6.
+
+### Added
+
+- Multiples of a step in types (quantity-spec D85). `Quantity.step("Nickel", chf("0.05"))` names a positive quantity, a
+  `Quantity.Step<D, "Nickel">`; rounding to it (`round`, `floor`, `ceil`, `truncate`, `convertRounded`,
+  `divideRounded`) gives a `Quantity.MultipleOf<D, "Nickel">`, with no `"out-of-domain"` for the quantum since a step is
+  positive. `sum`, `sumAll`, `subtract`, `min`, `max` and `clamp` of multiples of one step, and `negate`, `abs`, `times`,
+  `timesBigInt` and `convert` of one, keep the mark; other operations give a plain quantity. The mark is in the type
+  only: a multiple is the quantity itself, accepted wherever a quantity is.
+- `Quantity.isMultipleOf(x, quantum)`: whether a quantity is a whole number of a quantum, whatever their units; with a
+  step, a guard for values from outside, data-last for a filter.
+
 ## 0.4.1
 
 Agrees with every case and property of quantity-spec 0.9.4.

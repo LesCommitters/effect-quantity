@@ -41,6 +41,10 @@ const TypeId = "~effect/Quantity"
 
 const UnitTypeId = "~effect/Quantity/Unit"
 
+// Marks in types only: no value holds them (a multiple of a step is the quantity itself)
+declare const MultipleOfTypeId: unique symbol
+declare const StepTypeId: unique symbol
+
 const QuantityErrorTypeId = "~effect/Quantity/QuantityError"
 
 export type Exponents = Dimension.Exponents
@@ -322,6 +326,33 @@ type Binary<R extends keyof Results<Exponents>> = {
   <A extends Exponents, B extends Exponents>(self: Quantity<A> & SameAs<B, A>, that: Quantity<B>): Results<A>[R]
 }
 
+// A dual operation on two quantities that keeps multiples of one step (D85): two multiples of a step give one, read
+// before `Binary`, which takes the rest
+type Keeping = {
+  <A extends Exponents, N extends string>(
+    that: MultipleOf<A, N>
+  ): <S extends Quantity<A>>(self: S) => KeptBoth<S, MultipleOf<A, N>>
+  <A extends Exponents, N extends string>(self: MultipleOf<A, N>, that: MultipleOf<A, N>): MultipleOf<A, N>
+}
+
+// A dual rounding to a step, read before `Binary`: a multiple of it, with no reason (a step is positive)
+type ToStep = {
+  <A extends Exponents, N extends string>(step: Step<A, N>): (self: Quantity<A>) => MultipleOf<A, N>
+  <A extends Exponents, N extends string>(self: Quantity<NoInfer<A>>, step: Step<A, N>): MultipleOf<A, N>
+}
+
+// A dual rounding by a mode to a step, read before `WithMode`: a multiple of it, `"inexact"` its one reason when the
+// mode may be `"unnecessary"`
+type RoundToStep = {
+  <A extends Exponents, N extends string, M extends RoundingMode>(
+    options: { readonly quantum: Step<A, N>; readonly mode: M }
+  ): (self: Quantity<A>) => Outcome<MultipleOf<A, N>, InexactBy<M>>
+  <A extends Exponents, N extends string, M extends RoundingMode>(
+    self: Quantity<NoInfer<A>>,
+    options: { readonly quantum: Step<A, N>; readonly mode: M }
+  ): Outcome<MultipleOf<A, N>, InexactBy<M>>
+}
+
 // What a division's remainder is when the dividend or the divisor is negative (quantity-spec D50)
 /**
  * The sign of a remainder, which mathematics leaves to a choice (Boute, 1992): `"floored"` takes the sign of the
@@ -492,6 +523,74 @@ export interface Quantity<out D extends Exponents = Exponents> extends Pipeable,
   readonly amount: BigDecimal.BigDecimal
   readonly unit: Unit<D>
 }
+
+/**
+ * A quantity known to be a multiple of the step named `N`, a whole number
+ * of it, whatever its unit (quantity-spec D85): what a rounding to the step
+ * gives, checked by `isMultipleOf` for a value from outside, and kept by the
+ * operations that keep multiples of one step (sum, subtract, negate, abs,
+ * min, max, clamp between multiples, integer times, convert).
+ *
+ * **Details**
+ *
+ * A mark in the type only: at runtime it is the quantity itself, equal to
+ * the same value never rounded, and it is accepted wherever a quantity is.
+ * The mark says what the value is, not how it was made: an amount read from
+ * text and checked is one as much as an amount rounded. `N` is the step's
+ * name, as a brand's: a multiple of the step `"Dime"` (0.10) is not a
+ * multiple of `"Nickel"` (0.05) for the compiler, as no arithmetic is done on
+ * names; check it again. A union of names is a multiple of each.
+ *
+ * **Gotchas**
+ *
+ * A multiple of a step is a fact about a value, not about its context: cash
+ * rounding applies, by law, to a total paid in cash, and an invoice keeps
+ * the exact total and the rounding as a line of its own (EN 16931). Keep
+ * those in your own record; mark its payable amount with this type.
+ *
+ * @see {@link step} for naming a step
+ * @see {@link isMultipleOf} for checking a value
+ * @stability unstable
+ * @category models
+ * @since 0.4.2
+ */
+export interface MultipleOf<out D extends Exponents, N extends string> extends Quantity<D> {
+  readonly [MultipleOfTypeId]: { readonly [K in N]: true }
+}
+
+/**
+ * A step: a positive quantity, named, that roundings take as their quantum
+ * to give multiples of it, `MultipleOf<D, N>`, with no reason for the
+ * quantum (it is positive). A step is a multiple of itself.
+ *
+ * @see {@link step} for making one
+ * @stability unstable
+ * @category models
+ * @since 0.4.2
+ */
+export interface Step<out D extends Exponents, N extends string> extends MultipleOf<D, N> {
+  readonly [StepTypeId]: true
+}
+
+// The names of the steps a quantity's type says it is a multiple of
+type StepsOf<S> = S extends { readonly [MultipleOfTypeId]: infer K } ? Extract<keyof K, string> : never
+
+// The dimension of a quantity's type
+type DimensionOf<S> = S extends Quantity<infer D> ? D : never
+
+// What an operation keeping multiples of one step gives from two operands: a multiple of the steps both are multiples of
+type KeptBoth<S, T> = Multiple<DimensionOf<S>, Extract<StepsOf<S>, StepsOf<T>>>
+
+// A quantity of dimension `D`, a multiple of the steps `N` when there are any (a name known only as `string` is none)
+type Multiple<D extends Exponents, N extends string> = [N] extends [never] ? Quantity<D>
+  : string extends N ? Quantity<D>
+  : MultipleOf<D, N>
+
+// What an operation keeping multiples of one step gives from `S`: a multiple of the steps it is a multiple of
+type Kept<S> = Multiple<DimensionOf<S>, StepsOf<S>>
+
+// A step's name, a literal: a name known only as `string` would make every step one
+type StepName<N extends string> = string extends N ? { readonly "a step is named by a string literal": N } : unknown
 
 /**
  * Error raised for invalid units, vocabularies, or text, and for quantities
@@ -1961,7 +2060,11 @@ export const refineUnit: {
 export const convert: {
   <B extends Exponents>(
     unit: Unit<B>
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<Quantity<A>, "non-terminating">
+  ): <S extends Quantity>(self: S & SameAs<B, DimensionOf<S>>) => Outcome<Kept<S>, "non-terminating">
+  <A extends Exponents, N extends string>(
+    self: MultipleOf<A, N>,
+    unit: Unit<NoInfer<A>>
+  ): Outcome<MultipleOf<A, N>, "non-terminating">
   <A extends Exponents, B extends Exponents>(
     self: Quantity<A>,
     unit: Unit<B> & SameAs<A, B>
@@ -2005,6 +2108,15 @@ export const convert: {
  * @since 0.1.0
  */
 export const convertRounded: {
+  <A extends Exponents, N extends string, M extends RoundingMode>(
+    unit: Unit<A>,
+    rounding: { readonly quantum: Step<A, N>; readonly mode: M; readonly scale?: never }
+  ): (self: Quantity<A>) => Outcome<MultipleOf<A, N>, "out-of-domain" | "out-of-range" | InexactBy<M>>
+  <A extends Exponents, N extends string, M extends RoundingMode>(
+    self: Quantity<NoInfer<A>>,
+    unit: Unit<NoInfer<A>>,
+    rounding: { readonly quantum: Step<A, N>; readonly mode: M; readonly scale?: never }
+  ): Outcome<MultipleOf<A, N>, "out-of-domain" | "out-of-range" | InexactBy<M>>
   <B extends Exponents, M extends RoundingMode>(
     unit: Unit<B>,
     rounding: Rounding<M> | QuantumRounding<B, M>
@@ -2123,7 +2235,7 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  * @category math
  * @since 0.1.0
  */
-export const sum: Binary<"quantity"> = dual(
+export const sum: Keeping & Binary<"quantity"> = dual(
   2,
   (self: Quantity, that: Quantity): Quantity => add(self as QuantityImpl, that as QuantityImpl, false)
 )
@@ -2147,7 +2259,7 @@ export const sum: Binary<"quantity"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const subtract: Binary<"quantity"> = dual(
+export const subtract: Keeping & Binary<"quantity"> = dual(
   2,
   (self: Quantity, that: Quantity): Quantity => add(self as QuantityImpl, that as QuantityImpl, true)
 )
@@ -2401,6 +2513,33 @@ export const pow: {
  * @since 0.1.0
  */
 export const divideRounded: {
+  <B extends Exponents, Q extends Exponents, N extends string, M extends RoundingMode>(
+    that: Quantity<B>,
+    rounding: {
+      readonly quantum: Step<Q, N>
+      readonly mode: M
+      readonly scale?: never
+      readonly unit?: Unit | undefined
+    }
+  ): <A extends Exponents>(
+    self: Quantity<A>
+  ) => Outcome<
+    MultipleOf<Dimension.Divide<A, B>, N>,
+    "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>
+  >
+  <A extends Exponents, B extends Exponents, N extends string, M extends RoundingMode>(
+    self: Quantity<A>,
+    that: Quantity<B>,
+    rounding: {
+      readonly quantum: Step<Dimension.Divide<A, B>, N>
+      readonly mode: M
+      readonly scale?: never
+      readonly unit?: Unit<Dimension.Divide<A, B>> | undefined
+    }
+  ): Outcome<
+    MultipleOf<Dimension.Divide<A, B>, N>,
+    "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>
+  >
   <B extends Exponents, M extends RoundingMode>(
     that: Quantity<B>,
     rounding: (Rounding<M> | QuantumRounding<Exponents, M>) & { readonly unit?: Unit | undefined }
@@ -2464,12 +2603,10 @@ export const divideRounded: {
  * @category math
  * @since 0.1.0
  */
-export const negate = <D extends Exponents>(self: Quantity<D>): Quantity<D> =>
-  unchecked(
-    self.unit,
-    negateDigits((self as unknown as QuantityImpl).digits),
-    (self as unknown as QuantityImpl).exponent
-  )
+export const negate: {
+  <A extends Exponents, N extends string>(self: MultipleOf<A, N>): MultipleOf<A, N>
+  <D extends Exponents>(self: Quantity<D>): Quantity<D>
+} = ((self: QuantityImpl): Quantity => unchecked(self.unit, negateDigits(self.digits), self.exponent)) as never
 
 /**
  * Returns the sign of a quantity's amount: `-1`, `0`, or `1`.
@@ -2515,7 +2652,10 @@ export const isNegative = (self: Quantity): boolean => sign(self) < 0
  * @category math
  * @since 0.1.0
  */
-export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign(self) < 0 ? negate(self) : self
+export const abs: {
+  <A extends Exponents, N extends string>(self: MultipleOf<A, N>): MultipleOf<A, N>
+  <D extends Exponents>(self: Quantity<D>): Quantity<D>
+} = ((self: Quantity): Quantity => sign(self) < 0 ? negate(self) : self) as never
 
 /**
  * Multiplies a quantity by an integer known at compile time, exactly,
@@ -2554,7 +2694,11 @@ export const abs = <D extends Exponents>(self: Quantity<D>): Quantity<D> => sign
  * @since 0.1.0
  */
 export const times: {
-  <const N extends number>(factor: N & Factor<N>): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
+  <const N extends number>(factor: N & Factor<N>): <S extends Quantity>(self: S) => Kept<S>
+  <A extends Exponents, S extends string, const N extends number>(
+    self: MultipleOf<A, S>,
+    factor: N & Factor<N>
+  ): MultipleOf<A, S>
   <D extends Exponents, const N extends number>(self: Quantity<D>, factor: N & Factor<N>): Quantity<D>
 } = dual(
   2,
@@ -2590,7 +2734,8 @@ export const times: {
  * @since 0.1.0
  */
 export const timesBigInt: {
-  (factor: bigint): <D extends Exponents>(self: Quantity<D>) => Quantity<D>
+  (factor: bigint): <S extends Quantity>(self: S) => Kept<S>
+  <A extends Exponents, N extends string>(self: MultipleOf<A, N>, factor: bigint): MultipleOf<A, N>
   <D extends Exponents>(self: Quantity<D>, factor: bigint): Quantity<D>
 } = dual(
   2,
@@ -2992,18 +3137,119 @@ export const remainder: WithConvention<"remainder"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const round: WithMode<"round", "rounded"> = dual(
+export const round: RoundToStep & WithMode<"round", "rounded"> = dual(
   2,
-  (self: QuantityImpl, options: { readonly quantum: Quantity; readonly mode: RoundingMode }) => {
-    const e = alignQuantum(self, options.quantum as QuantityImpl)
-    if (e === undefined) return "out-of-domain"
-    const quantum = alignedY
-    checkMode(options.mode)
-    inexact = false
-    const digits = divideDigits(alignedX, quantum, options.mode)
-    return inexact ? "inexact" : unchecked(alignedUnit, multiplyDigits(digits, quantum), e)
-  }
+  (self: QuantityImpl, options: { readonly quantum: Quantity; readonly mode: RoundingMode }) =>
+    roundTo(self, options.quantum as QuantityImpl, options.mode)
 )
+
+// `self` rounded by `mode` to a multiple of `quantum`, in the finer of their units
+const roundTo = (
+  self: QuantityImpl,
+  quantum: QuantityImpl,
+  mode: RoundingMode
+): Outcome<Quantity, "out-of-domain" | "inexact"> => {
+  const e = alignQuantum(self, quantum)
+  if (e === undefined) return "out-of-domain"
+  const step = alignedY
+  checkMode(mode)
+  inexact = false
+  const digits = divideDigits(alignedX, step, mode)
+  return inexact ? "inexact" : unchecked(alignedUnit, multiplyDigits(digits, step), e)
+}
+
+/**
+ * Names a step: a positive quantity whose multiples are marked in types,
+ * `MultipleOf<D, N>`. Rounding to the step gives one, `isMultipleOf` checks a
+ * value from outside, and the operations that keep multiples of one step keep
+ * the mark. The name is a string literal, as a brand's; the step is the
+ * quantity itself at runtime.
+ *
+ * **When to use**
+ *
+ * Use to state in a type that an amount is a whole number of a step: an
+ * amount payable in cash (0.05 CHF), a slot of a schedule (5 minutes), a
+ * pack size, a dose increment.
+ *
+ * **Example** (Cash amounts, to the nickel)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
+ *
+ * const CHF = QuantityUnit.make(Dimension.make("CHF"))
+ * const chf = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), CHF)
+ * const Nickel = Quantity.step("Nickel", chf("0.05"))
+ * type Cash = Quantity.MultipleOf<{ readonly CHF: 1 }, "Nickel">
+ *
+ * const payable: Cash = Quantity.round(chf("12.34"), { quantum: Nickel, mode: "half-even" })
+ * Quantity.format(payable) // => "12.35 CHF"
+ * Quantity.format(Quantity.sum(payable, payable)) // => "24.7 CHF"
+ * Quantity.isMultipleOf(chf("1.03"), Nickel) // => false
+ * ```
+ *
+ * **Gotchas**
+ *
+ * A quantum that is not positive is no step: it throws `QuantityError`, a
+ * defect, as a step is a constant of the program.
+ *
+ * @see {@link MultipleOf} for what the mark means
+ * @stability unstable
+ * @category constructors
+ * @since 0.4.2
+ */
+export const step = <const N extends string, D extends Exponents>(
+  name: N & StepName<N>,
+  quantum: Quantity<D> & SameAs<D, D>
+): Step<D, N> => {
+  if (sign(quantum) <= 0) {
+    throw new QuantityError({ message: `the step ${name} is a positive quantity, not ${format(quantum)}` })
+  }
+  return quantum as unknown as Step<D, N>
+}
+
+/**
+ * Checks whether a quantity is a multiple of a quantum of its dimension, a
+ * whole number of it, whatever their units (quantity-spec D85): zero is a
+ * multiple of every quantum. With a step, a guard: the quantity is then a
+ * `MultipleOf` it. With another quantum, `"out-of-domain"` when the quantum
+ * is not positive.
+ *
+ * **Example** (Amounts read from outside)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal } from "effect"
+ * import { Dimension, Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
+ *
+ * const min = QuantityUnit.make(Dimension.make("min"))
+ * const minutes = (n: bigint) => Quantity.make(BigDecimal.fromBigInt(n), min)
+ * const Slot = Quantity.step("Slot", minutes(15n))
+ *
+ * Quantity.isMultipleOf(minutes(45n), Slot) // => true
+ * Quantity.isMultipleOf(minutes(50n), Slot) // => false
+ * Quantity.isMultipleOf(minutes(50n), minutes(0n)) // => "out-of-domain"
+ * ```
+ *
+ * @see {@link step} for naming a step
+ * @see {@link round} for rounding to one
+ * @stability unstable
+ * @category predicates
+ * @since 0.4.2
+ */
+export const isMultipleOf: {
+  <A extends Exponents, N extends string>(step: Step<A, N>): (self: Quantity<A>) => self is MultipleOf<A, N>
+  <A extends Exponents, N extends string>(self: Quantity<NoInfer<A>>, step: Step<A, N>): self is MultipleOf<A, N>
+  <B extends Exponents>(
+    quantum: Quantity<B>
+  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<boolean, "out-of-domain">
+  <A extends Exponents, B extends Exponents>(
+    self: Quantity<A>,
+    quantum: Quantity<B> & SameAs<A, B>
+  ): Outcome<boolean, "out-of-domain">
+} = dual(2, (self: QuantityImpl, quantum: QuantityImpl): Outcome<boolean, "out-of-domain"> => {
+  const rounded = roundTo(self, quantum, "unnecessary")
+  return rounded === "out-of-domain" ? rounded : rounded !== "inexact"
+}) as never
 
 const roundBy = (mode: BigDecimal.RoundingMode) =>
 (
@@ -3040,7 +3286,7 @@ const roundBy = (mode: BigDecimal.RoundingMode) =>
  * @category math
  * @since 0.1.0
  */
-export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
+export const floor: ToStep & Binary<"rounded"> = dual(2, roundBy("floor"))
 
 /**
  * Rounds a quantity up to a multiple of a quantum of the same dimension,
@@ -3066,7 +3312,7 @@ export const floor: Binary<"rounded"> = dual(2, roundBy("floor"))
  * @category math
  * @since 0.1.0
  */
-export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
+export const ceil: ToStep & Binary<"rounded"> = dual(2, roundBy("ceil"))
 
 /**
  * Rounds a quantity toward zero to a multiple of a quantum of the same
@@ -3092,7 +3338,7 @@ export const ceil: Binary<"rounded"> = dual(2, roundBy("ceil"))
  * @category math
  * @since 0.1.0
  */
-export const truncate: Binary<"rounded"> = dual(2, roundBy("to-zero"))
+export const truncate: ToStep & Binary<"rounded"> = dual(2, roundBy("to-zero"))
 
 // Shares `self`, a whole number of quanta, by integer ratios (largest remainder method)
 const allocateIn = (
@@ -3572,6 +3818,10 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
 export const sumAll: {
   // The check of the dimension is a bound on D, not a part of the parameter: a parameter's part would be the
   // contextual type of the elements, and an element that is a generic call (multiply) would no longer infer
+  // Multiples of one step sum to a multiple of it (D85)
+  <D extends Known<D>, N extends string>(
+    collection: readonly [MultipleOf<D, N>, ...Array<MultipleOf<D, N>>]
+  ): MultipleOf<D, N>
   <D extends Known<D>>(collection: readonly [Quantity<D>, ...Array<Quantity<D>>]): Quantity<D>
   // Last, so that a refusal is told by it, naming its cause
   <const C extends ReadonlyArray<Quantity>>(
@@ -3827,7 +4077,7 @@ export const isGreaterThanOrEqualTo: Compare = dual(
  * @category math
  * @since 0.1.0
  */
-export const min: Binary<"quantity"> = dual(
+export const min: Keeping & Binary<"quantity"> = dual(
   2,
   (self: Quantity, that: Quantity) => compareSame(self, that) <= 0 ? self : that
 )
@@ -3841,7 +4091,7 @@ export const min: Binary<"quantity"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const max: Binary<"quantity"> = dual(
+export const max: Keeping & Binary<"quantity"> = dual(
   2,
   (self: Quantity, that: Quantity) => compareSame(self, that) >= 0 ? self : that
 )
@@ -3857,7 +4107,15 @@ export const max: Binary<"quantity"> = dual(
  * @category math
  * @since 0.1.0
  */
-export const clamp: WithOptions<"range", "clamped"> = dual(
+export const clamp: {
+  <A extends Exponents, N extends string>(
+    options: { readonly minimum: MultipleOf<A, N>; readonly maximum: MultipleOf<A, N> }
+  ): <S extends Quantity<A>>(self: S) => Outcome<KeptBoth<S, MultipleOf<A, N>>, "out-of-domain">
+  <A extends Exponents, N extends string>(
+    self: MultipleOf<A, N>,
+    options: { readonly minimum: MultipleOf<A, N>; readonly maximum: MultipleOf<A, N> }
+  ): Outcome<MultipleOf<A, N>, "out-of-domain">
+} & WithOptions<"range", "clamped"> = dual(
   2,
   (
     self: Quantity,
