@@ -1,7 +1,21 @@
 {
   "name": "@lescommitters/effect-quantity",
   "version": "0.7.0",
-  "description": "Exact decimal quantities with units and compile-time dimension checks, for Effect",
+  "description": "Exact money, measurements and temperatures for Effect: decimal amounts, exact units, dimensions checked by the compiler",
+  "keywords": [
+    "effect",
+    "quantity",
+    "units",
+    "unit-conversion",
+    "dimensional-analysis",
+    "money",
+    "currency",
+    "decimal",
+    "measurement",
+    "si",
+    "temperature",
+    "typescript"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
