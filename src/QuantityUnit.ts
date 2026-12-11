@@ -42,6 +42,7 @@ export {
   refineUnit as refine,
   toExponent,
   type Unit,
-  UnitEquivalence as Equivalence
+  UnitEquivalence as Equivalence,
+  withKind
 } from "./internal/quantity/quantity.ts"
 export { parseUnit as parse, parseUnitUnsafe as parseUnsafe } from "./internal/quantity/read.ts"

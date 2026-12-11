@@ -16,8 +16,12 @@ import { assertUndefined, defined } from "./utils/outcome.ts"
 const u = QuantitySI.units
 const { divide: div, multiply: mul, pow } = QuantityUnit
 const read = (text: string) => QuantityCodec.decodeUnsafe(text, QuantitySI.vocabulary)
+// The same factor of one dimension, whatever kind each names (a product names none)
 const equal = (a: QuantityUnit.Unit, b: QuantityUnit.Unit) =>
-  assertTrue(QuantityUnit.Equivalence(a, b), `${QuantityUnit.format(a)} ≠ ${QuantityUnit.format(b)}`)
+  assertTrue(
+    QuantityUnit.Equivalence(QuantityUnit.withKind(a, undefined), QuantityUnit.withKind(b, undefined)),
+    `${QuantityUnit.format(a)} ≠ ${QuantityUnit.format(b)}`
+  )
 
 describe("QuantitySI", () => {
   it("names derived units consistently with their definitions", () => {
@@ -41,8 +45,12 @@ describe("QuantitySI", () => {
     equal(u.H, div(u.Wb, u.A))
     equal(u.lx, div(u.lm, pow(u.m, 2)))
     equal(u.Gy, div(u.J, u.kg))
+    // one unit each, of two kinds (VIM 1.2): never added, subtracted or compared
     equal(u.Sv, u.Gy)
     equal(u.Bq, u.Hz)
+    assertTrue(!QuantityUnit.Equivalence(u.Sv, u.Gy) && !QuantityUnit.Equivalence(u.Bq, u.Hz))
+    assertTrue(u.Gy.kind === "absorbed dose" && u.Sv.kind === "dose equivalent" && u.J.kind === "energy")
+    assertTrue(read("1 N·m").unit.kind === "moment of force" && div(u.J, u.kg).kind === undefined)
     equal(u.kat, div(QuantityUnit.make(u.mmol.dimension), u.s))
   })
 
@@ -261,7 +269,8 @@ describe("Quantity.decompose", () => {
       ["1 ft/s^2", { plain: "1 ft/s^2", base: "0.3048 m·s^-2" }],
       ["1 ft^3/min", { plain: "1 ft^3/min", base: "0.0004719474432 m^3·s^-1" }],
       ["1 ha/h", { plain: "1 ha/h", base: "25/9 m^2·s^-1" }],
-      ["1 h^-1", { plain: "1 h^-1", base: "1/3600 Hz" }],
+      // a value of no kind in a text naming none (quantity-spec D88): not `Hz`, which names frequency
+      ["1 h^-1", { plain: "1 h^-1", base: "1/3600 s^-1" }],
       // a unit preferred is written as the codec names it; the base unit by its plainest name: a symbol of the unit
       // itself first, never two symbols of one dimension (`4 m`, not `4 J/N`)
       ["7 N/mm^2", { plain: "7 N/mm^2", base: "7000000 Pa" }],

@@ -8,6 +8,7 @@ import {
   type QuantityError,
   type QuantityImpl$ as QuantityImpl,
   type RoundingMode,
+  viewFor$ as viewFor,
   type Writer,
   type Written,
   writtenOf$ as writtenOf
@@ -23,7 +24,7 @@ const compilerRuntime = {
   powersOfTen,
   // The unit a codec of one unit per dimension writes a value in, and what follows the amount (choicesOf)
   written: (lexicon: Lexicon, self: QuantityImpl): Written =>
-    writtenOf(lexicon, choicesOf(lexicon, self.unit.dimension).rungs[0]),
+    writtenOf(viewFor(lexicon, undefined), choicesOf(viewFor(lexicon, undefined), self.unit.dimension).rungs[0]),
   divide: (x: number, y: number, mode: RoundingMode): number => divideDigits(x, y, mode) as number,
   fallback: (lexicon: Lexicon, self: QuantityImpl): string | QuantityError => interpretedWriter(lexicon)(self)
 }

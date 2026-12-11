@@ -17,9 +17,12 @@
  * - Readings on scales with an offset (temperatures in °C or °F) are not
  *   quantities but points: see `QuantityPoint`.
  *
- * As in dimensional analysis generally, a dimension does not tell kinds of
- * quantity apart: a torque in `N·m` equals an energy in `J`. Types of the
- * program, or base dimensions of their own, keep such kinds apart.
+ * A dimension does not tell kinds of quantity apart; units do (VIM 1.2): a
+ * unit may name a kind (`QuantityUnit.withKind`, `QuantityCodec.withKinds`,
+ * the SI's `Gy` and `Sv`, `N·m` and `J`). Adding, subtracting, comparing or
+ * rounding two kinds throws; a value of no kind takes the other's; converting
+ * and scaling keep the kind; products and quotients name none. `Equal` is
+ * still that of the values, kind or not. `QuantityKind` checks kinds in types.
  *
  * **Exactness**
  *

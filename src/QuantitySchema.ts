@@ -156,7 +156,9 @@ const QuantityParts = Schema.Struct({
     Schema.String.check(
       Schema.isPattern(new globalThis.RegExp(`^[1-9][0-9]{0,${quantityBound}}(/[1-9][0-9]{0,${quantityBound}})?$`))
     )
-  )
+  ),
+  // The kind the unit names (`QuantityUnit.withKind`); absent for none
+  kind: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1)))
 })
 // The unit `numerator / denominator × 10^scale` of the dimension's base unit, made with public operations
 const unitFromParts = (
@@ -173,10 +175,16 @@ const unitFromParts = (
   return QuantityUnit.divide(by(numerator, unit), by(denominator, QuantityUnit.one)) as QuantityUnit.Unit
 }
 const quantityFromParts = SchemaTransformation.transform<Quantity_.Quantity, typeof QuantityParts.Type>({
-  decode: (parts) => Quantity_.make(parts.amount, unitFromParts(parts.dimension, parts.scale, parts.factor)),
+  decode: (parts) =>
+    Quantity_.make(
+      parts.amount,
+      QuantityUnit.withKind(unitFromParts(parts.dimension, parts.scale, parts.factor), parts.kind)
+    ),
   encode: (quantity) => {
     const unit = quantity.unit
-    const parts = { amount: quantity.amount, dimension: unit.dimension, scale: unit.exponent }
+    const parts = unit.kind === undefined
+      ? { amount: quantity.amount, dimension: unit.dimension, scale: unit.exponent }
+      : { amount: quantity.amount, dimension: unit.dimension, scale: unit.exponent, kind: unit.kind }
     const one = globalThis.BigInt(1)
     if (unit.denominator === one) return unit.numerator === one ? parts : { ...parts, factor: `${unit.numerator}` }
     // A fraction is written whole and reduced, at scale 0: `5/18` rather than `25/9` at scale -1
@@ -737,15 +745,15 @@ export interface Kinded<
 }
 /**
  * Creates a schema for the values of a kind, from a schema of its
- * quantities: the quantity read, checked as a value of the kind; the value's
- * quantity written.
+ * quantities: the quantity read, checked as a value of the kind; the value,
+ * a quantity, written.
  *
  * **Details**
  *
  * The wire format is the quantity schema's: `QuantityFromAmount(euro)`
- * stores `"12.50"`, `QuantityOf(dimension)` the JSON form of
- * `Quantity`. The kind is the schema's, not the data's: decoding fails off
- * the kind's step, and encoding a value of another kind fails.
+ * stores `"12.50"`, `QuantityOf(dimension)` the JSON form of `Quantity`,
+ * its kind included. Decoding fails off the kind's step, and on a quantity
+ * of another kind.
  *
  * **Example** (Net prices stored as amounts in euros)
  *
@@ -757,7 +765,7 @@ export interface Kinded<
  * const Net = QuantityKind.make("NetPrice", euro)
  * const NetAmount = QuantitySchema.Kinded(Net, QuantitySchema.QuantityFromAmount(euro))
  *
- * String(Schema.decodeUnknownSync(NetAmount)("12.50")) // => "NetPrice(12.5 EUR)"
+ * Schema.decodeUnknownSync(NetAmount)("12.50").unit.kind // => "NetPrice"
  * ```
  *
  * @stability unstable
@@ -775,7 +783,13 @@ export const Kinded = <
       Schema.declare(kind.is, { expected: `a ${kind.name}` }),
       SchemaTransformation.transformEffect<QuantityKind.Kinded<K, D, N>, Quantity_.Quantity<D>>({
         decode: (quantity, options) => {
-          const checked = kind.check(quantity) as QuantityKind.Kinded<K, D, N> | "inexact"
+          let checked: QuantityKind.Kinded<K, D, N> | "inexact"
+          try {
+            checked = kind.check(quantity) as QuantityKind.Kinded<K, D, N> | "inexact"
+          } catch (e) {
+            // a quantity of another kind (the JSON form names its kind)
+            return Effect.fail(new SchemaIssue.InvalidValue({ message: (e as Error).message }, quantity, options))
+          }
           return checked === "inexact"
             ? Effect.fail(
               new SchemaIssue.InvalidValue(
@@ -786,7 +800,7 @@ export const Kinded = <
             )
             : Effect.succeed(checked)
         },
-        encode: (value) => Effect.succeed(value.quantity)
+        encode: (value) => Effect.succeed(value)
       })
     )
   ) as never

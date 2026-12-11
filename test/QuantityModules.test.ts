@@ -40,11 +40,13 @@ const codecMoves: ReadonlyArray<readonly [string, string]> = [
 
 describe("the modules of 0.5", () => {
   it("QuantityUnit exports the unit API with bare verbs", () => {
-    deepStrictEqual(names(QuantityUnit), unitMoves.map(([name]) => name).sort())
+    // and what 0.7 added: a unit naming a kind
+    deepStrictEqual(names(QuantityUnit), [...unitMoves.map(([name]) => name), "withKind"].sort())
   })
 
   it("QuantityCodec exports the vocabularies, codecs and notations", () => {
-    deepStrictEqual(names(QuantityCodec), codecMoves.map(([name]) => name).sort())
+    // and what 0.7 added: unit texts naming kinds
+    deepStrictEqual(names(QuantityCodec), [...codecMoves.map(([name]) => name), "withKinds"].sort())
   })
 
   it("no moved name stays in Quantity: the aliases deprecated in 0.4 are gone", () => {

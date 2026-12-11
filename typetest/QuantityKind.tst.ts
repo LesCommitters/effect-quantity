@@ -19,7 +19,7 @@ describe("a kind", () => {
     expect(Net).type.toBeAssignableTo<QuantityKind.Kind<"NetPrice", Eur>>()
     expect(Net.name).type.toBe<"NetPrice">()
     expect(net).type.toBe<QuantityKind.Kinded<"NetPrice", Eur>>()
-    expect(net.quantity).type.toBe<Quantity.Quantity<Eur>>()
+    expect(net).type.toBeAssignableTo<Quantity.Quantity<Eur>>()
     const name: string = "NetPrice"
     expect(QuantityKind.make).type.not.toBeCallableWith(name, euro)
   })
@@ -60,12 +60,14 @@ describe("a kind", () => {
     expect(Net.map).type.not.toBeCallableWith(gross, (q: Quantity.Quantity<Eur>) => q)
   })
   it("keeps its step in the values' quantities", () => {
-    expect(Priced("0.10").quantity).type.toBe<Quantity.MultipleOf<Eur, "Cent">>()
-    expect(QuantityKind.sum(Priced("1"), Priced("2")).quantity).type.toBe<Quantity.MultipleOf<Eur, "Cent">>()
+    expect(Priced("0.10")).type.toBeAssignableTo<Quantity.MultipleOf<Eur, "Cent">>()
+    expect(QuantityKind.sum(Priced("1"), Priced("2"))).type.toBeAssignableTo<Quantity.MultipleOf<Eur, "Cent">>()
   })
-  it("is no quantity: a plain operation needs the kind forgotten", () => {
-    expect(Quantity.sum).type.not.toBeCallableWith(net, at("1"))
+  it("is a quantity, which a quantity is not: crossing kinds forgets the kind", () => {
+    expect(Quantity.format).type.toBeCallableWith(net)
+    expect(Quantity.multiply(net, at("1"))).type.toBe<Quantity.Quantity<{ readonly EUR: 2 }>>()
     expect(QuantityKind.forget(net)).type.toBe<Quantity.Quantity<Eur>>()
+    expect(Gross.check(QuantityKind.forget(net))).type.toBe<QuantityKind.Kinded<"GrossPrice", Eur>>()
   })
 })
 

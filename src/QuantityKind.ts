@@ -1,14 +1,16 @@
 /**
- * Kinds of quantity: quantities of one dimension that mean different things,
- * such as a torque and an energy (both `N·m`), an absorbed dose and a dose
- * equivalent (both `J/kg`), or a net and a gross price (both `EUR`).
+ * Kinds of quantity in the types: quantities of one dimension that mean
+ * different things, such as a torque and an energy (both `N·m`), an absorbed
+ * dose and a dose equivalent (both `J/kg`), or a net and a gross price (both
+ * `EUR`).
  *
  * **The model**
  *
- * A dimension does not tell kinds apart: `Quantity` adds `1 N·m` and `1 J`,
- * and finds them equal. A value of a kind is a quantity and the kind's name,
- * equal only to a value of the same kind and quantity (VIM 1.2: only
- * quantities of one kind are compared).
+ * A value of a kind is a quantity whose unit names the kind
+ * (`QuantityUnit.withKind`): `Quantity` refuses to add, subtract, compare or
+ * round two kinds at run time (VIM 1.2), keeps the kind through conversions
+ * and scaling, and gives a product or a quotient none. This module puts the
+ * kind in the type as well, so that mixing two kinds does not compile.
  *
  * - A kind is declared once, with a name and the unit its bare amounts are
  *   read in, and optionally a step (`Quantity.step`) its values are
@@ -16,49 +18,46 @@
  *   (`Net.check`), and maps them within its dimension (`Net.map`).
  * - The operations are the same for every kind, and take values of one kind:
  *   `sum`, `subtract`, `min`, `max`, `negate`, `times`, `convert`, `Order`,
- *   `Equivalence`. They never leave the kind's step. Another kind is refused,
- *   by the types and at run time.
- * - Anything else, a product, a rounding, a change of kind, is a function
- *   of the quantity: `Net.map` keeps the kind and checks the step again;
- *   `forget` and another kind's `check` cross kinds.
+ *   `Equivalence`. They never leave the kind's step.
+ * - A value of a kind is a `Quantity`: any `Quantity` function takes it.
+ *   `forget` drops its kind, and another kind's `check` takes the quantity
+ *   then: crossing kinds is explicit.
+ *
+ * Values are the quantities themselves: no wrapper is allocated, and
+ * `Equal` is the quantities' (the values, kind or not).
  *
  * **Example** (net and gross prices)
  *
  * ```ts import.meta.vitest
  * import { Dimension, Quantity, QuantityKind, QuantityUnit } from "@lescommitters/effect-quantity"
- * import { Equal } from "effect"
  *
  * const euro = QuantityUnit.make(Dimension.make("EUR"))
  * const Net = QuantityKind.make("NetPrice", euro)
  * const Gross = QuantityKind.make("GrossPrice", euro)
  *
  * const total = QuantityKind.sum(Net("1200"), Net("300"))
- * String(total) // => "NetPrice(1500 EUR)"
- * Equal.equals(Net("1"), Gross("1")) // => false
- * // QuantityKind.sum(total, Gross("1")) does not compile
- * Quantity.format(QuantityKind.forget(total)) // => "1500 EUR"
+ * Quantity.format(total) // => "1500 EUR"
+ * total.unit.kind // => "NetPrice"
+ * // QuantityKind.sum(total, Gross("1")) does not compile; Quantity.sum throws
+ * Gross.check(QuantityKind.forget(total)).unit.kind // => "GrossPrice"
  * ```
  *
  * @stability unstable
  * @since 0.5.1
  */
 import * as BigDecimal from "effect/BigDecimal"
-import * as Equal from "effect/Equal"
-import { dual, identity } from "effect/Function"
-import * as Hash from "effect/Hash"
-import type { Inspectable } from "effect/Inspectable"
+import { dual } from "effect/Function"
 import type * as Ordering from "effect/Ordering"
-import type { Pipeable } from "effect/Pipeable"
-import { pipeArguments } from "effect/Pipeable"
-import { hasProperty } from "effect/Predicate"
 import * as Dimension from "./Dimension.ts"
 import * as unchecked from "./internal/quantity.ts"
+import { ofKind$ as ofKind } from "./internal/quantity/quantity.ts"
 import * as Quantity from "./Quantity.ts"
-import type * as QuantityUnit from "./QuantityUnit.ts"
+import * as QuantityUnit from "./QuantityUnit.ts"
 
 type Exponents = Dimension.Exponents
 
-const TypeId = "~effect/QuantityKind"
+// The kind in the type only: a value of a kind is a quantity whose unit names it
+declare const KindTypeId: unique symbol
 
 // The quantity of a kind's value: a multiple of the kind's step when it has one
 type Of<D extends Exponents, N extends string> = [N] extends [never] ? Quantity.Quantity<D>
@@ -87,36 +86,33 @@ type Mapped<K extends string, D extends Exponents, N extends string, R> = R exte
 export type Amount = string | bigint | BigDecimal.BigDecimal
 
 /**
- * Represents a value of a kind: a quantity and the kind's name.
+ * Represents a value of a kind: a quantity whose unit names the kind, a
+ * multiple of the kind's step when it has one.
  *
  * **Details**
  *
- * Equality and hashing include the kind: values of two kinds are never
- * `Equal`, and values of one kind are when their quantities are, whatever
- * their units. A value of a kind is not a `Quantity`: `forget` gives its
- * quantity.
+ * A value of a kind is a `Quantity`, which every `Quantity` function takes;
+ * a `Quantity` is no value of a kind (`check` makes one). Two kinds are told
+ * apart by the types, and by `Quantity` at run time; `Equal` is the
+ * quantities'.
  *
  * @stability unstable
  * @category models
  * @since 0.5.1
  */
-export interface Kinded<K extends string, D extends Exponents = Exponents, N extends string = never>
-  extends Pipeable, Equal.Equal, Inspectable
-{
-  readonly [TypeId]: { readonly _K: (_: never) => K; readonly _D: (_: never) => D; readonly _N: (_: never) => N }
-  /** The kind's name. */
-  readonly kind: K
-  /** The quantity, a multiple of the kind's step when it has one. */
-  readonly quantity: Of<D, N>
-}
+export type Kinded<K extends string, D extends Exponents = Exponents, N extends string = never> =
+  & Of<D, N>
+  & {
+    readonly [KindTypeId]: { readonly _K: (_: never) => K; readonly _D: (_: never) => D; readonly _N: (_: never) => N }
+  }
 
 /**
- * Represents a kind: its name, its base unit, its step if any; it makes,
- * checks and maps the values of the kind.
+ * Represents a kind: its name, its unit, its step if any; it makes, checks
+ * and maps the values of the kind.
  *
  * **Details**
  *
- * A kind is a function: `Net("1200")` is 1200 of its base unit, and
+ * A kind is a function: `Net("1200")` is 1200 of its unit, and
  * `Net("1.2", kiloEuro)` 1.2 k€. It throws `QuantityError` on text that is no
  * amount, or on an amount off the kind's step: amounts written in the
  * program. A quantity from elsewhere (read, computed) is checked with
@@ -130,13 +126,14 @@ export interface Kind<K extends string, D extends Exponents, N extends string = 
   (amount: Amount, unit?: QuantityUnit.Unit<D>): Kinded<K, D, N>
   /** The kind's name. */
   readonly name: K
-  /** The unit bare amounts are read in. */
+  /** The unit bare amounts are read in, naming the kind. */
   readonly unit: QuantityUnit.Unit<D>
   /** The step the kind's values are multiples of, if any. */
   readonly step: Quantity.Step<D, N> | undefined
   /**
    * The quantity as a value of the kind, or `"inexact"` when it is off the
    * step; never `"inexact"` when its type proves the step (a rounding to it).
+   * A quantity of another kind is refused: `forget` its kind first.
    */
   readonly check: <Q extends Quantity.Quantity<D>>(quantity: Q) => Checked<K, D, N, Q>
   /**
@@ -158,58 +155,28 @@ export interface Kind<K extends string, D extends Exponents, N extends string = 
   readonly is: (u: unknown) => u is Kinded<K, D, N>
 }
 
-const variance = { _K: identity, _D: identity, _N: identity }
-
-class KindedImpl {
-  readonly kind: string
-  readonly quantity: Quantity.Quantity
-  constructor(kind: string, quantity: Quantity.Quantity) {
-    this.kind = kind
-    this.quantity = quantity
-  }
-  declare readonly [TypeId]: { readonly _K: (_: never) => any };
-  [Equal.symbol](that: unknown): boolean {
-    return isKinded(that) && that.kind === this.kind && Equal.equals(this.quantity, that.quantity)
-  }
-  [Hash.symbol](): number {
-    return Hash.combine(Hash.string(this.kind))(Quantity.hash(this.quantity))
-  }
-  pipe() {
-    return pipeArguments(this, arguments)
-  }
-  toString() {
-    return `${this.kind}(${Quantity.format(this.quantity)})`
-  }
-  toJSON() {
-    return { _id: "QuantityKind", kind: this.kind, quantity: Quantity.format(this.quantity) }
-  }
-  [Symbol.for("nodejs.util.inspect.custom")]() {
-    return this.toJSON()
-  }
-}
-// The brand, as data on the prototype: the guards test its presence, nothing reads it
-Object.defineProperty(KindedImpl.prototype, TypeId, { value: variance })
-
 const error = (message: string) => new Quantity.QuantityError({ message })
 
 /**
- * Checks whether a value is a value of some kind.
+ * Checks whether a value is a value of some kind: a quantity whose unit
+ * names one.
  *
  * @stability unstable
  * @category guards
  * @since 0.5.1
  */
-export const isKinded = (u: unknown): u is Kinded<string> => hasProperty(u, TypeId)
+export const isKinded = (u: unknown): u is Kinded<string> => Quantity.isQuantity(u) && u.unit.kind !== undefined
 
 /**
- * The quantity of a value of a kind, which plain `Quantity` operations take.
+ * The quantity of a value of a kind, its kind dropped: the same value, in
+ * the same unit naming no kind.
  *
  * @stability unstable
  * @category getters
  * @since 0.5.1
  */
 export const forget = <K extends string, D extends Exponents, N extends string>(self: Kinded<K, D, N>): Of<D, N> =>
-  self.quantity
+  ofKind(self, undefined) as never
 
 // An amount as a decimal; a number, from untyped code, is refused
 const decimalOf = (amount: Amount): BigDecimal.BigDecimal | undefined => {
@@ -240,7 +207,7 @@ const decimalOf = (amount: Amount): BigDecimal.BigDecimal | undefined => {
  * const Cent = Quantity.step("Cent", Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro))
  * const Price = QuantityKind.make("Price", euro, { step: Cent })
  *
- * String(QuantityKind.times(Price("0.15"), 3)) // => "Price(0.45 EUR)"
+ * Quantity.format(QuantityKind.times(Price("0.15"), 3)) // => "0.45 EUR"
  * Price.check(Quantity.make(BigDecimal.fromStringUnsafe("0.155"), euro)) // => "inexact"
  * ```
  *
@@ -254,14 +221,16 @@ export const make = <const K extends string, D extends Exponents, N extends stri
   options?: { readonly step?: Quantity.Step<NoInfer<D>, N> | undefined } | undefined
 ): Kind<K, D, N> => {
   const step = options?.step
-  const check = (quantity: Quantity.Quantity): KindedImpl | "inexact" => {
-    // the dimension, checked by the types, is checked again for untyped code
+  const check = (quantity: Quantity.Quantity): Quantity.Quantity | "inexact" => {
+    // the dimension and the kind, checked by the types, are checked again for untyped code
     if (!Dimension.Equivalence(quantity.unit.dimension, unit.dimension)) {
       throw error(`a ${name} is a quantity of ${Dimension.format(unit.dimension)}, not ${String(quantity)}`)
     }
-    return step !== undefined && !unchecked.isMultipleOf(quantity, step) ? "inexact" : new KindedImpl(name, quantity)
+    const other = quantity.unit.kind
+    if (other !== undefined && other !== name) throw error(`a ${other} is not a ${name}: forget its kind first`)
+    return step !== undefined && !unchecked.isMultipleOf(quantity, step) ? "inexact" : ofKind(quantity, name)
   }
-  const kind = (amount: Amount, of?: QuantityUnit.Unit): KindedImpl => {
+  const kind = (amount: Amount, of?: QuantityUnit.Unit): Quantity.Quantity => {
     const decimal = decimalOf(amount)
     if (decimal === undefined) throw error(`a ${name} is an amount, not ${String(amount)}`)
     const r = check(Quantity.make(decimal, of ?? unit))
@@ -269,37 +238,20 @@ export const make = <const K extends string, D extends Exponents, N extends stri
     return r
   }
   const self = Object.assign(kind, {
-    unit,
+    unit: QuantityUnit.withKind(unit, name),
     step,
     check,
-    map: dual(2, (x: unknown, f: (q: Quantity.Quantity) => Quantity.Quantity | Quantity.Undefined) => {
-      if (!(x instanceof KindedImpl) || x.kind !== name) throw error(`a ${name} is expected, not ${String(x)}`)
-      const r = f(x.quantity)
+    // the function's quantity checked again: of the kind, of none (a product), or of another kind, refused
+    map: dual(2, (x: Quantity.Quantity, f: (q: Quantity.Quantity) => Quantity.Quantity | Quantity.Undefined) => {
+      const r = f(x)
       return typeof r === "string" ? r : check(r)
     }),
-    is: (u: unknown) => isKinded(u) && u.kind === name
+    is: (u: unknown) => Quantity.isQuantity(u) && u.unit.kind === name
   })
   // a function's own name is read-only: defined, not assigned
   Object.defineProperty(self, "name", { value: name })
   return self as never
 }
-
-// The quantity of a value of some kind; no kind, from untyped code, is refused
-const own = (self: unknown): KindedImpl => {
-  // `instanceof`, the fast test of the kinded values this module makes; `isKinded` tests the brand
-  if (!(self instanceof KindedImpl)) throw error(`a value of a kind is expected, not ${String(self)}`)
-  return self
-}
-
-// The kind two values share; two kinds, from untyped code, are refused
-const kindOf = (self: unknown, that: unknown): string => {
-  const a = own(self), b = own(that)
-  if (a.kind !== b.kind) throw error(`a ${a.kind} is not a ${b.kind}`)
-  return a.kind
-}
-
-const binary = (f: (a: Quantity.Quantity, b: Quantity.Quantity) => Quantity.Quantity) =>
-  dual(2, (self: KindedImpl, that: KindedImpl) => new KindedImpl(kindOf(self, that), f(self.quantity, that.quantity)))
 
 /**
  * A dual operation on two values of one kind.
@@ -319,57 +271,55 @@ export interface Binary {
 }
 
 /**
- * The sum of two values of one kind, of the kind.
+ * The sum of two values of one kind, of the kind (`Quantity.sum`).
  *
  * @stability unstable
  * @category math
  * @since 0.6.0
  */
-export const sum: Binary = binary(unchecked.sum) as never
+export const sum: Binary = Quantity.sum as never
 
 /**
- * The difference of two values of one kind, of the kind.
+ * The difference of two values of one kind, of the kind
+ * (`Quantity.subtract`).
  *
  * @stability unstable
  * @category math
  * @since 0.6.0
  */
-export const subtract: Binary = binary(unchecked.subtract) as never
+export const subtract: Binary = Quantity.subtract as never
 
 /**
- * The lesser of two values of one kind.
+ * The lesser of two values of one kind (`Quantity.min`).
  *
  * @stability unstable
  * @category math
  * @since 0.6.0
  */
-export const min: Binary = binary((a, b) => Quantity.Order(a, b) <= 0 ? a : b) as never
+export const min: Binary = Quantity.min as never
 
 /**
- * The greater of two values of one kind.
+ * The greater of two values of one kind (`Quantity.max`).
  *
  * @stability unstable
  * @category math
  * @since 0.6.0
  */
-export const max: Binary = binary((a, b) => Quantity.Order(a, b) >= 0 ? a : b) as never
+export const max: Binary = Quantity.max as never
 
 /**
- * The opposite of a value of a kind, of the kind.
+ * The opposite of a value of a kind, of the kind (`Quantity.negate`).
  *
  * @stability unstable
  * @category math
  * @since 0.6.0
  */
-export const negate = <K extends string, D extends Exponents, N extends string>(
+export const negate: <K extends string, D extends Exponents, N extends string>(
   self: Kinded<K, D, N>
-): Kinded<K, D, N> => {
-  const x = own(self)
-  return new KindedImpl(x.kind, Quantity.negate(x.quantity)) as never
-}
+) => Kinded<K, D, N> = Quantity.negate as never
 
 /**
- * A value of a kind times a safe integer, as `Quantity.times`, of the kind.
+ * A value of a kind times a safe integer, of the kind (`Quantity.times`).
  *
  * @stability unstable
  * @category math
@@ -378,14 +328,11 @@ export const negate = <K extends string, D extends Exponents, N extends string>(
 export const times: {
   (factor: number): <K extends string, D extends Exponents, N extends string>(self: Kinded<K, D, N>) => Kinded<K, D, N>
   <K extends string, D extends Exponents, N extends string>(self: Kinded<K, D, N>, factor: number): Kinded<K, D, N>
-} = dual(2, (self: unknown, factor: number) => {
-  const x = own(self)
-  return new KindedImpl(x.kind, Quantity.times(x.quantity, factor as never))
-})
+} = Quantity.times as never
 
 /**
- * A value of a kind in another unit of its dimension, as `Quantity.convert`,
- * of the kind.
+ * A value of a kind in another unit of its dimension, of the kind
+ * (`Quantity.convert`).
  *
  * @stability unstable
  * @category conversions
@@ -401,11 +348,7 @@ export const convert: {
     self: Kinded<K, D, N>,
     unit: QuantityUnit.Unit<NoInfer<D>>
   ): Quantity.Outcome<Kinded<K, D, N>, "non-terminating">
-} = dual(2, (self: unknown, unit: QuantityUnit.Unit) => {
-  const x = own(self)
-  const r = unchecked.convert(x.quantity, unit)
-  return Quantity.isDefined(r) ? new KindedImpl(x.kind, r) : r
-})
+} = Quantity.convert as never
 
 /**
  * The order of the values of one kind, by their quantities.
@@ -414,10 +357,10 @@ export const convert: {
  * @category instances
  * @since 0.6.0
  */
-export const Order = <K extends string, D extends Exponents, N extends string>(
+export const Order: <K extends string, D extends Exponents, N extends string>(
   self: Kinded<K, D, N>,
   that: Kinded<NoInfer<K>, NoInfer<D>, NoInfer<N>>
-): Ordering.Ordering => (kindOf(self, that), Quantity.Order(self.quantity, that.quantity))
+) => Ordering.Ordering = Quantity.Order as never
 
 /**
  * The equivalence of the values of one kind: equal quantities, whatever
@@ -427,7 +370,7 @@ export const Order = <K extends string, D extends Exponents, N extends string>(
  * @category instances
  * @since 0.6.0
  */
-export const Equivalence = <K extends string, D extends Exponents, N extends string>(
+export const Equivalence: <K extends string, D extends Exponents, N extends string>(
   self: Kinded<K, D, N>,
   that: Kinded<NoInfer<K>, NoInfer<D>, NoInfer<N>>
-): boolean => (kindOf(self, that), Equal.equals(self.quantity, that.quantity))
+) => boolean = Quantity.Equivalence as never
