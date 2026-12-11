@@ -18,6 +18,7 @@ import * as Dimension_ from "./Dimension.ts"
 import * as uncheckedQuantity from "./internal/quantity.ts"
 import * as Quantity_ from "./Quantity.ts"
 import * as QuantityCodec from "./QuantityCodec.ts"
+import type * as QuantityKind from "./QuantityKind.ts"
 import * as QuantityUnit from "./QuantityUnit.ts"
 
 // A decode-only link: what Schema's own internal `linkDecoding` is, from public parts
@@ -718,6 +719,77 @@ export const QuantityFromString = (codec: QuantityCodec.Codec): QuantityFromStri
       resultStringTransformation(QuantityCodec.decode(codec), QuantityCodec.encode(codec))
     )
   )
+
+/**
+ * Type-level representation of {@link Kinded}.
+ *
+ * @stability unstable
+ * @category models
+ * @since 0.6.0
+ */
+export interface Kinded<
+  K extends string,
+  D extends Dimension_.Exponents,
+  N extends string,
+  S extends Schema.Codec<Quantity_.Quantity<D>, unknown, unknown, unknown>
+> extends Schema.decodeTo<Schema.declare<QuantityKind.Kinded<K, D, N>>, S> {
+  readonly "Rebuild": Kinded<K, D, N, S>
+}
+/**
+ * Creates a schema for the values of a kind, from a schema of its
+ * quantities: the quantity read, checked as a value of the kind; the value's
+ * quantity written.
+ *
+ * **Details**
+ *
+ * The wire format is the quantity schema's: `QuantityFromAmount(euro)`
+ * stores `"12.50"`, `QuantityOf(dimension)` the JSON form of
+ * `Quantity`. The kind is the schema's, not the data's: decoding fails off
+ * the kind's step, and encoding a value of another kind fails.
+ *
+ * **Example** (Net prices stored as amounts in euros)
+ *
+ * ```ts import.meta.vitest
+ * import { Schema } from "effect"
+ * import { Dimension, QuantityKind, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
+ *
+ * const euro = QuantityUnit.make(Dimension.make("EUR"))
+ * const Net = QuantityKind.make("NetPrice", euro)
+ * const NetAmount = QuantitySchema.Kinded(Net, QuantitySchema.QuantityFromAmount(euro))
+ *
+ * String(Schema.decodeUnknownSync(NetAmount)("12.50")) // => "NetPrice(12.5 EUR)"
+ * ```
+ *
+ * @stability unstable
+ * @category schemas
+ * @since 0.6.0
+ */
+export const Kinded = <
+  K extends string,
+  D extends Dimension_.Exponents,
+  N extends string,
+  S extends Schema.Codec<Quantity_.Quantity<D>, unknown, unknown, unknown>
+>(kind: QuantityKind.Kind<K, D, N>, from: S): Kinded<K, D, N, S> =>
+  from.pipe(
+    Schema.decodeTo(
+      Schema.declare(kind.is, { expected: `a ${kind.name}` }),
+      SchemaTransformation.transformEffect<QuantityKind.Kinded<K, D, N>, Quantity_.Quantity<D>>({
+        decode: (quantity, options) => {
+          const checked = kind.check(quantity) as QuantityKind.Kinded<K, D, N> | "inexact"
+          return checked === "inexact"
+            ? Effect.fail(
+              new SchemaIssue.InvalidValue(
+                { message: `a ${kind.name} is a multiple of ${described(kind.step!)}, not ${described(quantity)}` },
+                quantity,
+                options
+              )
+            )
+            : Effect.succeed(checked)
+        },
+        encode: (value) => Effect.succeed(value.quantity)
+      })
+    )
+  ) as never
 
 const fixedReviver = (id: string, schema: Schema.Top): SchemaRepresentation.DeclarationReviver<null> =>
   SchemaRepresentation.makeReviverDeclaration(

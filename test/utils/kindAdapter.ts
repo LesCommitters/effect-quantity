@@ -2,8 +2,8 @@
 // quantities' answer, kept of the kind; operands of two kinds the case declares are refused (VIM 1.2), where
 // quantities of one dimension are not (this library is dimensions-only)
 import { assertFalse, assertTrue, strictEqual, throws } from "@effect/vitest/utils"
-import { Quantity, QuantityKind, type QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash } from "effect"
+import { Quantity, QuantityKind, QuantitySchema, type QuantityUnit } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal, Exit, Hash, Schema } from "effect"
 import { inspect } from "node:util"
 
 type Q = Quantity.Quantity
@@ -83,6 +83,9 @@ export const kindValue = (a: Q): void => {
   // text that is no amount, or a number (from untyped code), is refused
   throws(() => K("one"))
   throws(() => K(1))
+  // its schema reads the quantity as the value, and writes the value as the quantity
+  const S = QuantitySchema.Kinded(K, QuantitySchema.Quantity)
+  assertTrue(Equal.equals(Schema.decodeUnknownSync(S)(a), x) && Schema.encodeSync(S)(x) === a)
   // a quantity with no kind is no value of the kind
   throws(() => QuantityKind.sum(x, a as any))
   throws(() => K.map(a, Quantity.negate))
@@ -108,6 +111,7 @@ export const kindStep = (a: Q, step: Q, multiple: boolean): void => {
   const K = kindOf("Q", a.unit, step)
   const checked = K.check(a)
   strictEqual(checked === "inexact", !multiple)
+  strictEqual(Exit.isSuccess(Schema.decodeUnknownExit(QuantitySchema.Kinded(K, QuantitySchema.Quantity))(a)), multiple)
   if (multiple) {
     agrees(checked, a, "a multiple of the step")
     agrees(K(a.amount, a.unit), a, "an amount, a multiple of the step")
