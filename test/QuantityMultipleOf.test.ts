@@ -1,13 +1,13 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual, throws } from "@effect/vitest/utils"
 import type { Dimension } from "@lescommitters/effect-quantity"
-import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal } from "effect"
 import * as fc from "fast-check"
 
 const { m, km, s, h } = QuantitySI.units
 const min = QuantitySI.units.min
-const at = <D extends Dimension.Exponents>(amount: string, unit: Quantity.Unit<D>) =>
+const at = <D extends Dimension.Exponents>(amount: string, unit: QuantityUnit.Unit<D>) =>
   Quantity.make(BigDecimal.fromStringUnsafe(amount), unit)
 
 const decimal = fc.tuple(fc.bigInt({ min: -(10n ** 9n), max: 10n ** 9n }), fc.integer({ min: 0, max: 4 }))
@@ -91,7 +91,7 @@ describe("a step", () => {
   })
 
   it("rounds a quotient to a multiple of a step of its dimension", () => {
-    const Tenth = Quantity.step("Tenth", Quantity.make(BigDecimal.fromStringUnsafe("0.1"), Quantity.divideUnit(m, s)))
+    const Tenth = Quantity.step("Tenth", Quantity.make(BigDecimal.fromStringUnsafe("0.1"), QuantityUnit.divide(m, s)))
     const v = Quantity.divideRounded(at("10", m), at("3", s), { quantum: Tenth, mode: "half-even" })
     assertTrue(typeof v !== "string" && Quantity.isMultipleOf(v, Tenth))
     strictEqual(typeof v === "string" ? v : Quantity.format(v), "3.3 m·s^-1")

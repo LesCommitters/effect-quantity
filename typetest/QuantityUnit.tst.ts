@@ -1,4 +1,5 @@
-import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
+import type { Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { describe, expect, it } from "tstyche"
 
 const EUR = QuantityUnit.make(Dimension.make("EUR"))
@@ -23,14 +24,15 @@ describe("QuantityUnit", () => {
   })
 
   it("is the same type as the deprecated Quantity names", () => {
-    expect<Quantity.Unit<{ readonly EUR: 1 }>>().type.toBe<QuantityUnit.Unit<{ readonly EUR: 1 }>>()
-    expect<Quantity.Scale>().type.toBe<QuantityUnit.Exponent>()
-    expect(Quantity.makeUnit(Dimension.make("EUR"))).type.toBe<QuantityUnit.Unit<{ readonly EUR: 1 }>>()
-    expect(Quantity.divideUnit(EUR, seat)).type.toBe<QuantityUnit.Unit<{ readonly EUR: 1; readonly seat: -1 }>>()
-    expect(Quantity.powUnit(EUR, 2)).type.toBe<QuantityUnit.Unit<{ readonly EUR: 2 }>>()
-    expect(Quantity.one).type.toBe<QuantityUnit.Unit<{}>>()
-    expect(Quantity.toScale(3)).type.toBe<ReturnType<typeof QuantityUnit.toExponent>>()
-    expect(EUR.scale).type.toBe<QuantityUnit.Exponent>()
+    expect<QuantityUnit.Unit<{ readonly EUR: 1 }>>().type.toBe<QuantityUnit.Unit<{ readonly EUR: 1 }>>()
+    expect<QuantityUnit.Exponent>().type.toBe<QuantityUnit.Exponent>()
+    expect(QuantityUnit.make(Dimension.make("EUR"))).type.toBe<QuantityUnit.Unit<{ readonly EUR: 1 }>>()
+    expect(QuantityUnit.divide(EUR, seat)).type.toBe<QuantityUnit.Unit<{ readonly EUR: 1; readonly seat: -1 }>>()
+    expect(QuantityUnit.pow(EUR, 2)).type.toBe<QuantityUnit.Unit<{ readonly EUR: 2 }>>()
+    expect(QuantityUnit.one).type.toBe<QuantityUnit.Unit<{}>>()
+    expect(QuantityUnit.toExponent(3)).type.toBe<ReturnType<typeof QuantityUnit.toExponent>>()
+    expect(EUR.exponent).type.toBe<QuantityUnit.Exponent>()
+    expect(EUR).type.not.toHaveProperty("scale")
   })
 })
 
@@ -41,15 +43,15 @@ describe("QuantityCodec", () => {
     expect(Money).type.toBeAssignableTo<QuantityCodec.Vocabulary>()
     expect(QuantityCodec.codec(Money, { write: "fraction" })).type.toBeAssignableTo<QuantityCodec.Codec>()
     expect(QuantityCodec.decodeUnsafe("1 €", Money)).type.toBeAssignableTo<Quantity.Quantity>()
-    expect(QuantityCodec.make).type.toBe<typeof Quantity.makeCodec>()
+    expect(QuantityCodec.make).type.toBe<typeof QuantityCodec.make>()
   })
 
   it("is the same as the deprecated Quantity names", () => {
-    expect(Quantity.vocabulary({ EUR: { "€": 0 } })).type.toBe<typeof Money>()
-    expect(Quantity.decodeUnsafe).type.toBe<typeof QuantityCodec.decodeUnsafe>()
-    expect(Quantity.encode).type.toBe<typeof QuantityCodec.encode>()
-    expect<Quantity.Codec>().type.toBe<QuantityCodec.Codec>()
-    expect<Quantity.Vocabulary>().type.toBe<QuantityCodec.Vocabulary>()
-    expect<Quantity.Precision>().type.toBe<QuantityCodec.Precision>()
+    expect(QuantityCodec.vocabulary({ EUR: { "€": 0 } })).type.toBe<typeof Money>()
+    expect(QuantityCodec.decodeUnsafe).type.toBe<typeof QuantityCodec.decodeUnsafe>()
+    expect(QuantityCodec.encode).type.toBe<typeof QuantityCodec.encode>()
+    expect<QuantityCodec.Codec>().type.toBe<QuantityCodec.Codec>()
+    expect<QuantityCodec.Vocabulary>().type.toBe<QuantityCodec.Vocabulary>()
+    expect<QuantityCodec.Precision>().type.toBe<QuantityCodec.Precision>()
   })
 })

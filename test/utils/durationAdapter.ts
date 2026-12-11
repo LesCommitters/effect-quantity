@@ -1,11 +1,11 @@
 // The bridge to Effect's Duration, held to the specification's times
-import { Dimension, Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, type Duration } from "effect"
 import { check } from "./checks.ts"
 
 const second = Dimension.make("s")
 
-const nanosecond = Quantity.makeUnit(second, -9)
+const nanosecond = QuantityUnit.make(second, -9)
 
 const maxNanos = 2n ** 63n - 1n
 

@@ -6,12 +6,12 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { type Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { type Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, pipe, Result } from "effect"
 import { defined } from "./utils/outcome.ts"
 
 // Currencies: ISO codes are the dimensions; symbols and their aliases read the same unit
-const Money = Quantity.vocabulary({
+const Money = QuantityCodec.vocabulary({
   EUR: { "€": 0, "k€": 3 },
   USD: { "$": 0, "US$": 0 },
   JPY: { "¥": 0, "円": 0 }
@@ -25,15 +25,16 @@ const minorUnits = {
   JPY: { scale: 0, mode: "half-even" },
   "*": "fraction"
 } as const
-const france = Quantity.codec(Money, { ...Quantity.notations.fr, write: minorUnits })
-const us = Quantity.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
-const japan = Quantity.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
+const france = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: minorUnits })
+const us = QuantityCodec.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
+const japan = QuantityCodec.codec(Money, { group: ",", space: "", position: "before", write: minorUnits })
 // What people type, read strictly: no exponents, no stray signs
-const typed = Quantity.decoder(Money, { ...Quantity.notations.fr, read: Quantity.readings.strict })
+const typed = QuantityCodec.decoder(Money, { ...QuantityCodec.notations.fr, read: QuantityCodec.readings.strict })
 
-const amount = <D extends Dimension.Exponents>(text: string, unit: Quantity.Unit<D>) =>
+const amount = <D extends Dimension.Exponents>(text: string, unit: QuantityUnit.Unit<D>) =>
   Quantity.make(BigDecimal.fromStringUnsafe(text), unit)
-const written = (q: Quantity.Quantity, encoder: Quantity.Encoder) => Result.getOrThrow(Quantity.encode(q, encoder))
+const written = (q: Quantity.Quantity, encoder: QuantityCodec.Encoder) =>
+  Result.getOrThrow(QuantityCodec.encode(q, encoder))
 
 describe("money, as an example of Quantity", () => {
   it("writes each currency with its minor units, in each market's notation", () => {
@@ -43,15 +44,15 @@ describe("money, as an example of Quantity", () => {
   })
 
   it("reads aliases as the same unit, and writes the first symbol", () => {
-    const read = Quantity.decodeUnsafe("US$12.5", us)
+    const read = QuantityCodec.decodeUnsafe("US$12.5", us)
     assertTrue(Quantity.equals(read, amount("12.5", usd)))
     strictEqual(written(read, us), "$12.50")
-    assertTrue(Quantity.equals(Quantity.decodeUnsafe("¥500", japan), Quantity.decodeUnsafe("円500", japan)))
+    assertTrue(Quantity.equals(QuantityCodec.decodeUnsafe("¥500", japan), QuantityCodec.decodeUnsafe("円500", japan)))
   })
 
   it("reads what people type strictly", () => {
-    assertTrue(Result.isSuccess(Quantity.decode("1 234,50 €", typed)))
-    assertTrue(Result.isFailure(Quantity.decode("1,2345e3 €", typed)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 234,50 €", typed)))
+    assertTrue(Result.isFailure(QuantityCodec.decode("1,2345e3 €", typed)))
   })
 
   it("never adds two currencies: that does not compile", () => {
@@ -62,7 +63,7 @@ describe("money, as an example of Quantity", () => {
   })
 
   it("converts with an exchange rate, a quantity of USD per EUR", () => {
-    const rate = Quantity.make(BigDecimal.fromStringUnsafe("1.0825"), Quantity.divideUnit(usd, eur))
+    const rate = Quantity.make(BigDecimal.fromStringUnsafe("1.0825"), QuantityUnit.divide(usd, eur))
     const price = amount("199.99", eur)
     // EUR × USD/EUR is USD, by the types and at runtime
     const inDollars: Quantity.Quantity<{ readonly USD: 1 }> = Quantity.multiply(price, rate)
@@ -81,7 +82,7 @@ describe("money, as an example of Quantity", () => {
   })
 
   it("reads an amount whose currency is known only at runtime, then refines it", () => {
-    const read = Quantity.decodeUnsafe("12,50 €", france)
+    const read = QuantityCodec.decodeUnsafe("12,50 €", france)
     const euros = pipe(read, Quantity.refine(eur.dimension))
     assertTrue(Result.isSuccess(euros))
     assertTrue(Result.isFailure(pipe(read, Quantity.refine(usd.dimension))))

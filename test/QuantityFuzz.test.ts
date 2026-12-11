@@ -1,12 +1,19 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue } from "@effect/vitest/utils"
-import { Quantity, QuantityCompiler, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import {
+  Quantity,
+  QuantityCodec,
+  QuantityCompiler,
+  QuantitySchema,
+  QuantitySI,
+  QuantityUnit
+} from "@lescommitters/effect-quantity"
 import { Arbitrary, BigDecimal, Effect, Equal, Result, Schema } from "effect"
 import * as fc from "fast-check"
 import { cpuNow } from "./utils/timing.ts"
 
 const runs = { numRuns: Number(process.env.QUANTITY_RUNS ?? 10000) }
-const Billing = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
+const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
 
 // An independent reader of the documented rules: a character scanner, no regular expressions
 type Notation = {
@@ -16,7 +23,7 @@ type Notation = {
   space: string
   position: "after" | "before"
   negative: "minus" | "parentheses"
-  read: typeof Quantity.readings.lenient
+  read: typeof QuantityCodec.readings.lenient
 }
 const spaces = [" ", " ", " ", " "]
 const whitespace = [...spaces, "\t"]
@@ -233,8 +240,8 @@ const core = (
   }
   const digits = BigInt(integer.replace(/\D/g, "") + fraction || "0")
   const amount = BigDecimal.make(negative ? -digits : digits, fraction.length - exponent)
-  if (rest === "") return read.unitless ? Quantity.make(amount, Quantity.one) : undefined
-  const unit = Quantity.parseUnit(rest, Billing)
+  if (rest === "") return read.unitless ? Quantity.make(amount, QuantityUnit.one) : undefined
+  const unit = QuantityUnit.parse(rest, Billing)
   // A unit's power of ten is bounded like an exponent, though never below the vocabulary's own (k€: 3)
   if (Result.isFailure(unit) || Math.abs(unit.success.exponent) > Math.max(read.maximumExponent, 3)) return undefined
   return Quantity.make(amount, unit.success)
@@ -416,7 +423,7 @@ describe("Quantity reading, against an independent reader", () => {
     fc.assert(
       fc.property(case_, ([input, n]) => {
         // Options drawn at runtime: makeCodec checks them
-        const profile = Result.getOrThrow(Quantity.makeCodec(Billing, {
+        const profile = Result.getOrThrow(QuantityCodec.make(Billing, {
           write: "fraction",
           decimal: n.decimal,
           group: n.group as any,
@@ -427,10 +434,10 @@ describe("Quantity reading, against an independent reader", () => {
           read: n.read
         }))
         // Units read before, as in use: reading then takes its fast path where it can
-        for (const unit of ["€", "k€", "%", "m", "m/s", "EUR", "x", "1", "€ €"]) Quantity.parseUnit(unit, profile)
+        for (const unit of ["€", "k€", "%", "m", "m/s", "EUR", "x", "1", "€ €"]) QuantityUnit.parse(unit, profile)
         let actual: Result.Result<Quantity.Quantity, Quantity.QuantityError>
         try {
-          actual = Quantity.decode(input, profile)
+          actual = QuantityCodec.decode(input, profile)
         } catch (error) {
           throw new Error(`threw on ${JSON.stringify(input)}: ${error}`, { cause: error })
         }
@@ -466,8 +473,8 @@ describe("Quantity reading, against an independent reader", () => {
   })
 
   it("reads adversarial texts in linear time", () => {
-    const profile = Quantity.codec(Billing, {
-      ...Quantity.notations.fr,
+    const profile = QuantityCodec.codec(Billing, {
+      ...QuantityCodec.notations.fr,
       write: "fraction",
       read: { maximumLength: 1_000_000 }
     })
@@ -477,7 +484,7 @@ describe("Quantity reading, against an independent reader", () => {
       let best = Infinity
       for (let run = 0; run < 3; run++) {
         const start = cpuNow()
-        Quantity.decode(input, profile)
+        QuantityCodec.decode(input, profile)
         best = Math.min(best, cpuNow() - start)
       }
       return best
@@ -503,22 +510,22 @@ describe("Quantity reading, against an independent reader", () => {
   it("writes every unit built of up to three symbols, in any notation, so that it reads back, compiled or not", () => {
     const symbols = Object.keys(QuantitySI.units)
     // every amount written exactly (D79): a decimal, else a fraction
-    const notations: ReadonlyArray<Quantity.CodecOptions> = [
+    const notations: ReadonlyArray<QuantityCodec.CodecOptions> = [
       {},
-      Quantity.notations.fr,
-      Quantity.notations.de,
-      { ...Quantity.notations.en, position: "before" },
-      { ...Quantity.notations.ch, space: "" },
-      { ...Quantity.notations.in, negative: "parentheses" },
+      QuantityCodec.notations.fr,
+      QuantityCodec.notations.de,
+      { ...QuantityCodec.notations.en, position: "before" },
+      { ...QuantityCodec.notations.ch, space: "" },
+      { ...QuantityCodec.notations.in, negative: "parentheses" },
       { unit: "compact" },
       { unit: "base" },
-      { ...Quantity.notations.fr, unit: { "m·s^-1": "km/h" } as never },
-      { ...Quantity.notations.de, position: "before", negative: "parentheses" }
+      { ...QuantityCodec.notations.fr, unit: { "m·s^-1": "km/h" } as never },
+      { ...QuantityCodec.notations.de, position: "before", negative: "parentheses" }
     ]
-    const layouts = notations.map((options): Quantity.CodecOptions => ({ ...options, write: "fraction" }))
+    const layouts = notations.map((options): QuantityCodec.CodecOptions => ({ ...options, write: "fraction" }))
     const pairs = layouts.map((options) => {
-      const plain = Quantity.codec(QuantitySI.vocabulary, options)
-      const compiled = Quantity.codec(QuantitySI.vocabulary, options)
+      const plain = QuantityCodec.codec(QuantitySI.vocabulary, options)
+      const compiled = QuantityCodec.codec(QuantitySI.vocabulary, options)
       QuantityCompiler.compile(compiled)
       return [plain, compiled] as const
     })
@@ -531,12 +538,12 @@ describe("Quantity reading, against an independent reader", () => {
         fc.nat(pairs.length - 1),
         (factors, digits, scale, layout) => {
           const text = factors.map(([s, e]) => `${s}^${e}`).join("·")
-          const unit = Quantity.parseUnit(text, QuantitySI.vocabulary)
+          const unit = QuantityUnit.parse(text, QuantitySI.vocabulary)
           if (Result.isFailure(unit)) return
           const x = Quantity.make(BigDecimal.make(digits, scale), unit.success)
           const [plain, compiled] = pairs[layout]
-          const written = Quantity.encode(x, plain)
-          const again = Quantity.encode(x, compiled)
+          const written = QuantityCodec.encode(x, plain)
+          const again = QuantityCodec.encode(x, compiled)
           assertTrue(
             Result.isSuccess(written) === Result.isSuccess(again) &&
               (Result.isFailure(written) || written.success === (again as typeof written).success),
@@ -544,7 +551,7 @@ describe("Quantity reading, against an independent reader", () => {
           )
           // only a text past the codec's length is refused: every amount has an exact text
           if (Result.isFailure(written)) return
-          const back = Quantity.decode(written.success, plain)
+          const back = QuantityCodec.decode(written.success, plain)
           assertTrue(
             Result.isSuccess(back) && Equal.equals(back.success, x),
             `${text} (layout ${layout}): ${JSON.stringify(written.success)} reads back otherwise`
@@ -556,19 +563,19 @@ describe("Quantity reading, against an independent reader", () => {
   }, 600_000)
 
   it("writes and reads back every quantity a codec's schema arbitrary generates, compiled or not", async () => {
-    const layouts: ReadonlyArray<Quantity.CodecOptions> = [
+    const layouts: ReadonlyArray<QuantityCodec.CodecOptions> = [
       { write: "fraction" },
-      { ...Quantity.notations.fr, write: "fraction" },
-      { ...Quantity.notations.de, write: "fraction" },
-      { ...Quantity.notations.en, write: "fraction", position: "before", negative: "parentheses" },
-      { ...Quantity.notations.ch, write: "fraction", space: "" },
-      { ...Quantity.notations.in, write: "fraction" },
-      { ...Quantity.notations.si, write: "fraction", position: "before" },
+      { ...QuantityCodec.notations.fr, write: "fraction" },
+      { ...QuantityCodec.notations.de, write: "fraction" },
+      { ...QuantityCodec.notations.en, write: "fraction", position: "before", negative: "parentheses" },
+      { ...QuantityCodec.notations.ch, write: "fraction", space: "" },
+      { ...QuantityCodec.notations.in, write: "fraction" },
+      { ...QuantityCodec.notations.si, write: "fraction", position: "before" },
       { write: { scale: 3, mode: "half-even" } }
     ]
     for (const options of layouts) {
-      const codec = Quantity.codec(QuantitySI.vocabulary, options)
-      const compiled = Quantity.codec(QuantitySI.vocabulary, options)
+      const codec = QuantityCodec.codec(QuantitySI.vocabulary, options)
+      const compiled = QuantityCodec.codec(QuantitySI.vocabulary, options)
       QuantityCompiler.compile(compiled)
       const schema = QuantitySchema.QuantityFromString(codec)
       const encode = Schema.encodeSync(schema)
@@ -577,7 +584,7 @@ describe("Quantity reading, against an independent reader", () => {
         Arbitrary.schema(schema),
         (x) => {
           const text = encode(x)
-          if (Result.getOrThrow(Quantity.encode(x, compiled)) !== text) return false
+          if (Result.getOrThrow(QuantityCodec.encode(x, compiled)) !== text) return false
           const back = decode(text)
           // a precision rounds what it writes: the text then reads back as the rounded amount
           return options.write !== "fraction" || Equal.equals(back, x)

@@ -1,6 +1,13 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantitySchema, QuantitySI } from "@lescommitters/effect-quantity"
+import {
+  Dimension,
+  Quantity,
+  QuantityCodec,
+  QuantitySchema,
+  QuantitySI,
+  QuantityUnit
+} from "@lescommitters/effect-quantity"
 import { Arbitrary, BigDecimal, Effect, Result, Schema, SchemaRepresentation } from "effect"
 import { TestSchema } from "effect/testing"
 
@@ -29,7 +36,7 @@ describe("QuantitySchema", () => {
     await asserts.decoding().fail("1 m", "Expected Quantity")
 
     const EUR = Dimension.make("EUR")
-    const price = () => Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
+    const price = () => Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(EUR, 3))
     const json = new TestSchema.Asserts(Schema.toCodecJson(QuantitySchema.Quantity))
     await json.decoding().succeed({ amount: "1.5", dimension: "EUR", scale: 3 }, price())
     await json.encoding().succeed(price(), { amount: "1.5", dimension: "EUR", scale: 3 })
@@ -37,15 +44,15 @@ describe("QuantitySchema", () => {
     const euros = new TestSchema.Asserts(QuantitySchema.Quantity.pipe(Schema.refine(Quantity.hasDimension(EUR))))
     await euros.decoding().succeed(price())
     await euros.decoding().fail(
-      Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("m"))),
+      Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(Dimension.make("m"))),
       "Expected <filter>"
     )
   })
 
   it("QuantityOf", async () => {
     const EUR = Dimension.make("EUR")
-    const price = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(EUR, 3))
-    const metres = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("m")))
+    const price = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(EUR, 3))
+    const metres = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(Dimension.make("m")))
     const euros = new TestSchema.Asserts(QuantitySchema.QuantityOf(EUR))
     await euros.decoding().succeed(price)
     await euros.decoding().fail(metres, "Expected a Quantity of EUR, got a Quantity of m")
@@ -62,19 +69,19 @@ describe("QuantitySchema", () => {
 
   it("QuantityFromString", async () => {
     // the arbitrary draws the base dimensions A, kg, m, s, and EUR
-    const vocabulary = Quantity.vocabulary({ A: {}, kg: {}, m: {}, s: {}, EUR: { "k€": 3 }, seat: {} })
+    const vocabulary = QuantityCodec.vocabulary({ A: {}, kg: {}, m: {}, s: {}, EUR: { "k€": 3 }, seat: {} })
     const asserts = new TestSchema.Asserts(
-      QuantitySchema.QuantityFromString(Quantity.codec(vocabulary, { write: "fraction" }))
+      QuantitySchema.QuantityFromString(QuantityCodec.codec(vocabulary, { write: "fraction" }))
     )
     await asserts.verifyRoundTrip()
     await asserts.decoding().succeed(
       "1.5 k€/seat",
-      Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.parseUnitUnsafe("k€/seat", vocabulary))
+      Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.parseUnsafe("k€/seat", vocabulary))
     )
     await asserts.decoding().fail("1.5 k$", `Invalid Quantity "1.5 k$": unknown unit "k$"`)
-    await asserts.encoding().succeed(Quantity.decodeUnsafe("2 k€", vocabulary), "2000 EUR")
+    await asserts.encoding().succeed(QuantityCodec.decodeUnsafe("2 k€", vocabulary), "2000 EUR")
     await asserts.encoding().fail(
-      Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("l"))),
+      Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(Dimension.make("l"))),
       "the vocabulary cannot write the unit l"
     )
   })
@@ -85,7 +92,7 @@ describe("QuantitySchema", () => {
       const revived = SchemaRepresentation.fromRepresentation(document, { revivers: QuantitySchema.revivers })
       const value = schema === QuantitySchema.Dimension
         ? Dimension.parseUnsafe("EUR·seat^-1")
-        : Quantity.make(BigDecimal.fromStringUnsafe("1.5"), Quantity.makeUnit(Dimension.make("EUR"), 3))
+        : Quantity.make(BigDecimal.fromStringUnsafe("1.5"), QuantityUnit.make(Dimension.make("EUR"), 3))
       assertTrue(Schema.is(revived)(value))
       deepStrictEqual(
         // revived from a document: typed Top, a codec with no services here
@@ -95,7 +102,7 @@ describe("QuantitySchema", () => {
     }
   })
   it("revives a schema bounded by quantities, its bounds exact", () => {
-    const metres = (s: string) => Quantity.make(BigDecimal.fromStringUnsafe(s), Quantity.makeUnit(Dimension.make("m")))
+    const metres = (s: string) => Quantity.make(BigDecimal.fromStringUnsafe(s), QuantityUnit.make(Dimension.make("m")))
     for (
       const [check, inside, outside] of [
         [QuantitySchema.isGreaterThanQuantity(metres("1.5")), "1.6", "1.5"],
@@ -122,7 +129,7 @@ describe("QuantitySchema", () => {
       }
     }
     // a bound past what the JSON form holds: the check works, its persisted form is refused when revived
-    const huge = Quantity.make(BigDecimal.fromStringUnsafe("1e2000"), Quantity.makeUnit(Dimension.make("m")))
+    const huge = Quantity.make(BigDecimal.fromStringUnsafe("1e2000"), QuantityUnit.make(Dimension.make("m")))
     const schema = QuantitySchema.Quantity.check(QuantitySchema.isLessThanQuantity(huge))
     assertTrue(Schema.is(schema)(metres("1")))
     const document = SchemaRepresentation.toRepresentation(schema.ast)
@@ -142,12 +149,15 @@ describe("QuantitySchema", () => {
     // factors every amount of which has a finite decimal in the base unit: the plain codec writes them, exactly
     // (the names it draws: A, kg, m, s, EUR)
     const plain = Result.getOrThrow(
-      Quantity.makeCodec(Result.getOrThrow(Quantity.merge(QuantitySI.vocabulary, Quantity.vocabulary({ EUR: {} }))), {
-        write: "fraction"
-      })
+      QuantityCodec.make(
+        Result.getOrThrow(QuantityCodec.merge(QuantitySI.vocabulary, QuantityCodec.vocabulary({ EUR: {} }))),
+        {
+          write: "fraction"
+        }
+      )
     ) as any
     for (const q of sample<Quantity.Quantity>(QuantitySchema.Quantity, 200)) {
-      assertTrue(Result.isSuccess(Quantity.encode(q as any, plain)))
+      assertTrue(Result.isSuccess(QuantityCodec.encode(q as any, plain)))
     }
   })
 })

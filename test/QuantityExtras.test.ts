@@ -1,18 +1,18 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
 import { TestSchema } from "effect/testing"
 import * as fc from "fast-check"
 import { defined } from "./utils/outcome.ts"
 
 const m = Dimension.make("m")
-const units = [-3, -2, 0, 3].map((scale) => Quantity.makeUnit(m, scale as 0))
+const units = [-3, -2, 0, 3].map((scale) => QuantityUnit.make(m, scale as 0))
 const decimal = fc.tuple(fc.bigInt({ min: -(10n ** 12n), max: 10n ** 12n }), fc.integer({ min: 0, max: 6 }))
   .map(([digits, scale]) => BigDecimal.make(digits, scale))
 const length = fc.tuple(decimal, fc.constantFrom(...units)).map(([amount, unit]) => Quantity.make(amount, unit))
 const inMetres = (q: Quantity.Quantity) => BigDecimal.multiply(q.amount, BigDecimal.make(1n, -q.unit.exponent))
-const percent = Quantity.makeUnit(Dimension.dimensionless, -2)
+const percent = QuantityUnit.make(Dimension.dimensionless, -2)
 
 describe("Quantity tolerances", () => {
   it("equalsWithin is |a - b| <= t, exactly, and out-of-domain for a negative t", () => {
@@ -47,7 +47,7 @@ describe("Quantity tolerances", () => {
 })
 
 describe("Quantity schema extras", () => {
-  const EUR = Quantity.makeUnit(Dimension.make("EUR"))
+  const EUR = QuantityUnit.make(Dimension.make("EUR"))
   const euros = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), EUR)
   const valid = (schema: Schema.Codec<Quantity.Quantity, Quantity.Quantity>, value: Quantity.Quantity) =>
     Result.isSuccess(Schema.decodeUnknownResult(schema)(value))
@@ -69,7 +69,7 @@ describe("Quantity schema extras", () => {
   })
 
   it("reads and writes an amount whose unit the schema fixes", () => {
-    const kEUR = Quantity.makeUnit(Dimension.make("EUR"), 3)
+    const kEUR = QuantityUnit.make(Dimension.make("EUR"), 3)
     const Price = QuantitySchema.QuantityFromAmount(EUR)
     const read = Schema.decodeUnknownSync(Price)("12.50")
     assertTrue(Quantity.equals(read, euros("12.5")))
@@ -78,8 +78,8 @@ describe("Quantity schema extras", () => {
   })
 
   it("generates values for every schema, within the bounds of its checks", async () => {
-    const m = Quantity.makeUnit(Dimension.make("m"))
-    const ft = defined(Quantity.defineUnit(Quantity.make(BigDecimal.fromStringUnsafe("0.3048"), m)))
+    const m = QuantityUnit.make(Dimension.make("m"))
+    const ft = defined(QuantityUnit.define(Quantity.make(BigDecimal.fromStringUnsafe("0.3048"), m)))
     const metres = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), m)
     await new TestSchema.Asserts(QuantitySchema.QuantityFromAmount(EUR)).arbitrary().verifyGeneration()
     await new TestSchema.Asserts(QuantitySchema.QuantityFromAmount(EUR).check(QuantitySchema.isPositiveQuantity()))

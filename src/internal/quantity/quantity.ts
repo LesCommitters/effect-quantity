@@ -448,8 +448,6 @@ export interface Unit<out D extends Exponents = Exponents> extends Pipeable, Equ
   readonly [UnitTypeId]: { readonly _D: Types.Covariant<D> }
   readonly dimension: Dimension.Dimension<D>
   readonly exponent: Exponent
-  /** @deprecated Use `exponent` (removed in 0.5.0) */
-  readonly scale: Exponent
   /** With `denominator` and `exponent`, the unit's factor: `numerator / denominator × 10^exponent`. */
   readonly numerator: bigint
   /** With `numerator` and `exponent`, the unit's factor: `numerator / denominator × 10^exponent`. */
@@ -728,8 +726,6 @@ interface UnitImpl extends Omit<Unit<any>, "pipe"> {}
 class UnitImpl extends internal.Value {
   readonly dimension: Dimension.Dimension
   readonly exponent: Exponent
-  /** @deprecated Use `exponent` (removed in 0.5.0) */
-  readonly scale: Exponent
   readonly numerator: bigint
   readonly denominator: bigint
   // A power of ten (numerator and denominator 1): the units every fast path takes
@@ -746,7 +742,6 @@ class UnitImpl extends internal.Value {
     super()
     this.dimension = dimension
     this.exponent = exponent as Exponent
-    this.scale = this.exponent
     this.numerator = numerator
     this.denominator = denominator
     this.decimal = numerator === bigOne && denominator === bigOne

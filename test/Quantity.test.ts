@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { Array, BigDecimal, Equal, Hash, Result } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
@@ -9,7 +9,7 @@ import { assertUndefined, defined } from "./utils/outcome.ts"
 const fromExponents = Dimension.fromExponents as (exponents: Dimension.Exponents) => Dimension.Dimension
 
 const EUR = Dimension.make("EUR")
-const finance = Quantity.vocabulary({
+const finance = QuantityCodec.vocabulary({
   EUR: { "€": 0, "k€": 3 },
   m: {},
   l: {},
@@ -17,12 +17,12 @@ const finance = Quantity.vocabulary({
   seat: {},
   "1": { "%": -2, "bp": -4 }
 })
-const unit = Quantity.parseUnitUnsafe(finance)
-const fmt = (input: string) => Quantity.formatUnit(unit(input))
+const unit = QuantityUnit.parseUnsafe(finance)
+const fmt = (input: string) => QuantityUnit.format(unit(input))
 // Untyped quantities, as read from text
-const q = (input: string) => Quantity.decodeUnsafe(input, finance)
+const q = (input: string) => QuantityCodec.decodeUnsafe(input, finance)
 const euros = (amount: string, scale = 0) =>
-  Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(EUR, defined(Quantity.toScale(scale))))
+  Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(EUR, defined(QuantityUnit.toExponent(scale))))
 const isMismatch = (error: unknown): undefined => {
   assertTrue(Quantity.isQuantityError(error))
 }
@@ -40,9 +40,9 @@ describe("Quantity", () => {
       assertTrue(Equal.equals(unit(a), unit(b)), `${a} = ${b}`)
     }
     // `€/m²` times `m²` is `€`
-    assertTrue(Equal.equals(Quantity.multiplyUnit(unit("€/m²"), unit("m²")), unit("€")))
-    assertTrue(Equal.equals(Quantity.powUnit(unit("k€"), 0), Quantity.one))
-    assertTrue(Equal.equals(Quantity.invertUnit(unit("k€")), unit("1/k€")))
+    assertTrue(Equal.equals(QuantityUnit.multiply(unit("€/m²"), unit("m²")), unit("€")))
+    assertTrue(Equal.equals(QuantityUnit.pow(unit("k€"), 0), QuantityUnit.one))
+    assertTrue(Equal.equals(QuantityUnit.invert(unit("k€")), unit("1/k€")))
   })
 
   it("reads a denominator of several factors in parentheses (NIST SP 811, 6.1.6)", () => {
@@ -50,7 +50,7 @@ describe("Quantity", () => {
     assertTrue(Equal.equals(unit("k€/(m²·m)"), unit("k€·m^-3")))
     assertTrue(Equal.equals(unit("1/(m·m)"), unit("1/m²")))
     for (const input of ["€/(m·m", "€/m·m)", "€/((m·m))", "€/()", "(€·m)/m", "€/(m)·m", "€/(m·m)/m"]) {
-      assertTrue(Result.isFailure(Quantity.parseUnit(input, finance)), input)
+      assertTrue(Result.isFailure(QuantityUnit.parse(input, finance)), input)
     }
   })
 
@@ -58,29 +58,29 @@ describe("Quantity", () => {
     for (
       const input of ["", "mm", "k$", "m · s", "a/b·c", "m/s/s", "m/s·s", "1·m", "m/1", "m^1_0", "m^+2", "m⁻", "m^2^2"]
     ) {
-      assertTrue(Result.isFailure(Quantity.parseUnit(input, finance)), input)
+      assertTrue(Result.isFailure(QuantityUnit.parse(input, finance)), input)
     }
-    const result = Quantity.parseUnit("mm", finance)
+    const result = QuantityUnit.parse("mm", finance)
     assertTrue(Result.isFailure(result))
     assertTrue(Quantity.isQuantityError(result.failure))
     strictEqual(result.failure.input, "mm")
     strictEqual(result.failure.message, `Invalid Unit "mm": unknown unit "mm"`)
     // a scale known only at runtime is checked once, by toScale
-    assertTrue(!Quantity.isDefined(Quantity.toScale(0.5)))
+    assertTrue(!Quantity.isDefined(QuantityUnit.toExponent(0.5)))
     // untyped code reaching makeUnit with one is a defect
-    throws(() => Quantity.makeUnit(EUR, 0.5 as any), isMismatch)
+    throws(() => QuantityUnit.make(EUR, 0.5 as any), isMismatch)
   })
 
   it("makes only consistent vocabularies", () => {
-    assertTrue(Quantity.isVocabulary(finance))
-    assertFalse(Quantity.isVocabulary({ dimensions: ["EUR"] }))
+    assertTrue(QuantityCodec.isVocabulary(finance))
+    assertFalse(QuantityCodec.isVocabulary({ dimensions: ["EUR"] }))
     deepStrictEqual(finance.dimensions, ["EUR", "m", "l", "s", "seat"])
     // typed units: each symbol's and each dimension's base unit
-    assertTrue(Equal.equals(finance.units["k€"], Quantity.makeUnit(EUR, 3)))
-    assertTrue(Equal.equals(finance.units.seat, Quantity.makeUnit(Dimension.make("seat"))))
-    assertTrue(Equal.equals(finance.units["%"], Quantity.makeUnit(Dimension.dimensionless, -2)))
+    assertTrue(Equal.equals(finance.units["k€"], QuantityUnit.make(EUR, 3)))
+    assertTrue(Equal.equals(finance.units.seat, QuantityUnit.make(Dimension.make("seat"))))
+    assertTrue(Equal.equals(finance.units["%"], QuantityUnit.make(Dimension.dimensionless, -2)))
     const rejects = (definition: unknown, message: string) => {
-      const result = Quantity.makeVocabulary(definition as Quantity.VocabularyDefinition)
+      const result = QuantityCodec.makeVocabulary(definition as QuantityCodec.VocabularyDefinition)
       assertTrue(Result.isFailure(result), message)
       assertTrue(Quantity.isQuantityError(result.failure))
       strictEqual(result.failure.message, `Invalid Vocabulary: ${message}`)
@@ -96,42 +96,42 @@ describe("Quantity", () => {
     rejects({ EUR: 3 }, `dimension "EUR" must map its symbols to powers of ten or factors`)
     rejects(null, "expected a record of dimensions")
     // a symbol may name a dimension's base unit
-    assertTrue(Result.isSuccess(Quantity.makeVocabulary({ EUR: { "€": 0 }, "1": { "%": -2 } })))
+    assertTrue(Result.isSuccess(QuantityCodec.makeVocabulary({ EUR: { "€": 0 }, "1": { "%": -2 } })))
     // a plain object, from untyped code, is refused clearly
-    const plain = { EUR: {} } as unknown as Quantity.Codec
-    throws(() => Quantity.decode("1 EUR", plain), isMismatch)
-    throws(() => Quantity.encode(q("1 €"), plain), isMismatch)
+    const plain = { EUR: {} } as unknown as QuantityCodec.Codec
+    throws(() => QuantityCodec.decode("1 EUR", plain), isMismatch)
+    throws(() => QuantityCodec.encode(q("1 €"), plain), isMismatch)
     throws(() => Quantity.toCompact(q("1 €"), plain), isMismatch)
   })
 
   it("reads and writes quantities as text", () => {
     assertTrue(Equal.equals(q("1.5 k€"), euros("1500")))
-    assertTrue(Equal.equals(q("3"), Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one)))
+    assertTrue(Equal.equals(q("3"), Quantity.make(BigDecimal.fromBigInt(3n), QuantityUnit.one)))
     for (const input of ["", "k€", "1.5 k€ x", "x k€"]) {
-      assertTrue(Result.isFailure(Quantity.decode(input, finance)), input)
+      assertTrue(Result.isFailure(QuantityCodec.decode(input, finance)), input)
     }
     // written from the value alone (quantity-spec D78): the base unit by default, a codec's units otherwise
-    const write = Quantity.encode(Quantity.codec(finance, { write: "fraction" }))
+    const write = QuantityCodec.encode(QuantityCodec.codec(finance, { write: "fraction" }))
     strictEqual(Result.getOrThrow(write(q("2 k€"))), "2000 €")
     strictEqual(Result.getOrThrow(write(q("2 k€"))), Result.getOrThrow(write(q("2000 €"))))
     // a composed symbol is known at runtime only
-    const named = Quantity.encode(
-      Quantity.codec(
+    const named = QuantityCodec.encode(
+      QuantityCodec.codec(
         finance,
-        { write: "fraction", unit: { EUR: "k€", "EUR·seat^-1": "k€/seat", "1": "bp" } } as Quantity.CodecOptions
+        { write: "fraction", unit: { EUR: "k€", "EUR·seat^-1": "k€/seat", "1": "bp" } } as QuantityCodec.CodecOptions
       )
     )
     strictEqual(Result.getOrThrow(named(q("2 k€"))), "2 k€")
     strictEqual(Result.getOrThrow(named(q("1.5 k€/seat"))), "1.5 k€/seat")
     strictEqual(Result.getOrThrow(named(q("25 bp"))), "25 bp")
     strictEqual(
-      Result.getOrThrow(write(Quantity.make(BigDecimal.fromBigInt(5n), Quantity.makeUnit(EUR, 6)))),
+      Result.getOrThrow(write(Quantity.make(BigDecimal.fromBigInt(5n), QuantityUnit.make(EUR, 6)))),
       "5000000 €"
     )
-    strictEqual(Result.getOrThrow(write(Quantity.make(BigDecimal.fromBigInt(7n), Quantity.one))), "7")
+    strictEqual(Result.getOrThrow(write(Quantity.make(BigDecimal.fromBigInt(7n), QuantityUnit.one))), "7")
     assertTrue(
       // a dimension the vocabulary lacks does not compile; untyped, it is a failure
-      Result.isFailure(write(Quantity.make(BigDecimal.fromBigInt(1n), Quantity.makeUnit(Dimension.make("kg"))) as any))
+      Result.isFailure(write(Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.make(Dimension.make("kg"))) as any))
     )
   })
 
@@ -144,12 +144,14 @@ describe("Quantity", () => {
     }).map(({ amount, decimals, exponents, scale }) =>
       Quantity.make(
         BigDecimal.make(amount, decimals),
-        Quantity.makeUnit(fromExponents(exponents), defined(Quantity.toScale(scale)))
+        QuantityUnit.make(fromExponents(exponents), defined(QuantityUnit.toExponent(scale)))
       )
     )
     fc.assert(fc.property(arb, (quantity) => {
-      const text = Result.getOrThrow(Quantity.encode(quantity, Quantity.codec(finance, { write: "fraction" })))
-      assertTrue(Equal.equals(Quantity.decodeUnsafe(text, finance), quantity), text)
+      const text = Result.getOrThrow(
+        QuantityCodec.encode(quantity, QuantityCodec.codec(finance, { write: "fraction" }))
+      )
+      assertTrue(Equal.equals(QuantityCodec.decodeUnsafe(text, finance), quantity), text)
     }))
   })
 
@@ -177,13 +179,13 @@ describe("Quantity", () => {
 
   it("converts exactly between units of one dimension", () => {
     strictEqual(
-      BigDecimal.format(defined(Quantity.convert(euros("1.25", 3), Quantity.makeUnit(EUR))).amount),
+      BigDecimal.format(defined(Quantity.convert(euros("1.25", 3), QuantityUnit.make(EUR))).amount),
       "1250"
     )
     const percent = Result.getOrThrow(Quantity.refine(q("0.25 %"), Dimension.dimensionless))
-    const bp = Result.getOrThrow(Quantity.refineUnit(unit("bp"), Dimension.dimensionless))
+    const bp = Result.getOrThrow(QuantityUnit.refine(unit("bp"), Dimension.dimensionless))
     strictEqual(BigDecimal.format(defined(Quantity.convert(percent, bp)).amount), "25")
-    const notOne = Quantity.refineUnit(unit("m"), Dimension.dimensionless)
+    const notOne = QuantityUnit.refine(unit("m"), Dimension.dimensionless)
     strictEqual(Result.isFailure(notOne) && notOne.failure.message, "expected a unit of 1, got a unit of m")
     // unknown dimensions are refused at compile time; untyped, differing ones are a defect
     throws(() => Quantity.convert(q("1 €") as any, unit("m") as any), isMismatch)
@@ -191,10 +193,10 @@ describe("Quantity", () => {
 
   it("adds and subtracts in the first operand's unit", () => {
     const total = Quantity.sum(euros("1", 3), euros("250"))
-    strictEqual(Quantity.formatUnit(total.unit), "EUR×10^3")
+    strictEqual(QuantityUnit.format(total.unit), "EUR×10^3")
     strictEqual(Quantity.format(total), "1250 EUR")
     const rest = Quantity.subtract(euros("1", 3), euros("250"))
-    strictEqual(Quantity.formatUnit(rest.unit), "EUR×10^3")
+    strictEqual(QuantityUnit.format(rest.unit), "EUR×10^3")
     strictEqual(Quantity.format(rest), "750 EUR")
     throws(() => Quantity.sum(q("1 €") as any, q("1 m") as any), (error) => {
       assertTrue(Quantity.isQuantityError(error))
@@ -215,7 +217,7 @@ describe("Quantity", () => {
     const sorted = Array.sort([q("1 k€"), q("2 m"), q("999 €"), q("1 m"), q("1000 €")], Quantity.Order)
     // as held: the sort is stable, `1 k€` before `1000 €`
     strictEqual(
-      sorted.map((x) => `${BigDecimal.format(x.amount)} ${Quantity.formatUnit(x.unit)}`).join(", "),
+      sorted.map((x) => `${BigDecimal.format(x.amount)} ${QuantityUnit.format(x.unit)}`).join(", "),
       "999 EUR, 1 EUR×10^3, 1000 EUR, 1 m, 2 m"
     )
     strictEqual(Quantity.Order(euros("1", 3), euros("1000")), 0)
@@ -256,7 +258,7 @@ describe("Quantity", () => {
       .map(({ decimals, digits, scale }) =>
         Quantity.make(
           BigDecimal.make(digits, decimals),
-          Quantity.makeUnit(EUR, defined(Quantity.toScale(scale)))
+          QuantityUnit.make(EUR, defined(QuantityUnit.toExponent(scale)))
         )
       )
     const base = (x: Quantity.Quantity) => BigDecimal.make(x.amount.value, x.amount.scale - x.unit.exponent)
@@ -271,7 +273,7 @@ describe("Quantity", () => {
         // the same value written with other digits, exponent, and unit hashes equally
         const z = defined(Quantity.convert(
           Quantity.make(BigDecimal.make(x.amount.value * 1000n, x.amount.scale + 3), x.unit),
-          Quantity.makeUnit(x.unit.dimension, -3)
+          QuantityUnit.make(x.unit.dimension, -3)
         ))
         assertTrue(Equal.equals(x, z))
         strictEqual(Hash.hash(x), Hash.hash(z))
@@ -280,7 +282,7 @@ describe("Quantity", () => {
       }),
       { numRuns: 200 }
     )
-    const reducer = Quantity.makeReducerSum(Quantity.makeUnit(EUR, 0))
+    const reducer = Quantity.makeReducerSum(QuantityUnit.make(EUR, 0))
     fc.assert(fc.property(fc.array(arb, { maxLength: 12 }), (xs) => {
       assertTrue(Equal.equals(reducer.combineAll(xs), xs.reduce((a, b) => Quantity.sum(a, b), reducer.initialValue)))
       const set = new Set(xs)
@@ -294,9 +296,9 @@ describe("Quantity", () => {
     const product = Quantity.ReducerMultiply.combineAll([q("40 €/seat"), q("12 seat"), q("50 %")])
     assertTrue(Equal.equals(product, q("240 €")))
     assertTrue(Equal.equals(Quantity.ReducerMultiply.combineAll([]), q("1")))
-    const total = Quantity.makeReducerSum(Quantity.makeUnit(EUR, 3)).combineAll([euros("250"), euros("1", 3)])
-    strictEqual(Quantity.formatUnit(total.unit), "EUR×10^3")
+    const total = Quantity.makeReducerSum(QuantityUnit.make(EUR, 3)).combineAll([euros("250"), euros("1", 3)])
+    strictEqual(QuantityUnit.format(total.unit), "EUR×10^3")
     strictEqual(Quantity.format(total), "1250 EUR")
-    strictEqual(Quantity.format(Quantity.makeReducerSum(Quantity.makeUnit(EUR)).combineAll([])), "0 EUR")
+    strictEqual(Quantity.format(Quantity.makeReducerSum(QuantityUnit.make(EUR)).combineAll([])), "0 EUR")
   })
 })
