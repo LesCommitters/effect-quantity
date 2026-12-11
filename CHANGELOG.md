@@ -27,6 +27,9 @@ written once in the module. The module is `@stability unstable`; 0.5.1 is its on
 - `Net.map(x, f)`: a value of the kind whose quantity `f` gives, a function within the dimension, checked again: the
   function's reason, or `"inexact"` off the step unless `f`'s type proves it (a rounding to the step). A discount, a
   rounding, any computation that stays a net price.
+- `QuantitySchema.Kinded(Net, from)`: a schema for the values of a kind, from a schema of its quantities, whose wire
+  format it keeps (`QuantityFromAmount(euro)` stores `"12.50"`); decoding fails off the kind's step, encoding a value of
+  another kind fails.
 
 ## 0.5.1
 

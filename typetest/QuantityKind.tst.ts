@@ -1,6 +1,6 @@
-import { Dimension, Quantity, QuantityKind, QuantityUnit } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityKind, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, pipe } from "effect"
-import type { Order } from "effect"
+import type { Order, Schema } from "effect"
 import { describe, expect, it } from "tstyche"
 
 type Eur = { readonly EUR: 1 }
@@ -66,6 +66,15 @@ describe("a kind", () => {
   it("is no quantity: a plain operation needs the kind forgotten", () => {
     expect(Quantity.sum).type.not.toBeCallableWith(net, at("1"))
     expect(QuantityKind.forget(net)).type.toBe<Quantity.Quantity<Eur>>()
+  })
+})
+
+describe("a kind's schema", () => {
+  it("decodes the quantity schema's encoding into values of the kind", () => {
+    const NetAmount = QuantitySchema.Kinded(Net, QuantitySchema.QuantityFromAmount(euro))
+    expect<Schema.Schema.Type<typeof NetAmount>>().type.toBe<QuantityKind.Kinded<"NetPrice", Eur>>()
+    expect<Schema.Codec.Encoded<typeof NetAmount>>().type.toBe<string>()
+    expect(QuantitySchema.Kinded).type.not.toBeCallableWith(Net, QuantitySchema.QuantityFromAmount(second))
   })
 })
 

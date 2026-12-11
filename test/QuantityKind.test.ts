@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityKind, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal, Hash, pipe } from "effect"
+import { Dimension, Quantity, QuantityKind, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
+import { BigDecimal, Equal, Exit, Hash, pipe, Schema } from "effect"
 
 const euro = QuantityUnit.make(Dimension.make("EUR"))
 const kiloEuro = QuantityUnit.make(Dimension.make("EUR"), 3)
@@ -101,5 +101,24 @@ describe("the operations of every kind", () => {
     const p = QuantityKind.sum(Priced("0.10"), Priced("0.05"))
     assertTrue(Quantity.isMultipleOf(p.quantity, Cent))
     same(QuantityKind.times(p, 3).quantity, at("0.45"))
+  })
+})
+
+describe("a kind's schema", () => {
+  const NetAmount = QuantitySchema.Kinded(Net, QuantitySchema.QuantityFromAmount(euro))
+  const PricedAmount = QuantitySchema.Kinded(Priced, QuantitySchema.QuantityFromAmount(euro))
+  const NetJson = Schema.toCodecJson(QuantitySchema.Kinded(Net, QuantitySchema.QuantityOf(Dimension.make("EUR"))))
+  it("reads the quantity its schema reads, as a value of the kind, and writes its quantity", () => {
+    assertTrue(Equal.equals(Schema.decodeUnknownSync(NetAmount)("12.50"), Net("12.5")))
+    strictEqual(Schema.encodeSync(NetAmount)(Net("12.5")), "12.5")
+    const json = Schema.encodeSync(NetJson)(Net("1.2", kiloEuro))
+    assertTrue(Equal.equals(Schema.decodeUnknownSync(NetJson)(json), Net("1200")))
+  })
+  it("refuses a quantity off the kind's step, and a value of another kind", () => {
+    assertTrue(Exit.isFailure(Schema.decodeUnknownExit(PricedAmount)("0.005")))
+    assertTrue(Equal.equals(Schema.decodeUnknownSync(PricedAmount)("0.05"), Priced("0.05")))
+    assertTrue(Exit.isFailure(Schema.encodeUnknownExit(NetAmount)(Gross("1"))))
+    assertTrue(Schema.is(NetAmount)(Net("1")))
+    assertFalse(Schema.is(NetAmount)(Gross("1")))
   })
 })
