@@ -3,6 +3,21 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.5.1
+
+Agrees with every case and property of quantity-spec 0.9.6.
+
+### Added
+
+- `QuantityKind`: kinds of quantity, quantities of one dimension that mean different things (a net and a gross price,
+  a torque and an energy; VIM 1.2). `QuantityKind.make("NetPrice", euro, { step: Cent })` declares a kind: `Net("1200")`
+  is a value of it (amounts as text, `bigint` or `BigDecimal`, never `number`), `Net.read` returns a `Result` for
+  text from outside, `Net.from` and `Net.check` give a quantity the kind. Its values are values of their own, equal
+  only to the same kind and quantity; `Net.sum`, `subtract`, `min`, `max`, `negate`, `times`, `convert`, `Order` and
+  `Equivalence` keep the kind and refuse another, by the types and at run time. A product has no kind:
+  `QuantityKind.forget` gives the quantity. The `Quantity` core is unchanged and still tells no kinds apart
+  (`dimensions-only`).
+
 ## 0.5.0
 
 Agrees with every case and property of quantity-spec 0.9.6.

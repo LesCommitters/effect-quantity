@@ -33,6 +33,14 @@ export * as QuantityCodec from "./QuantityCodec.ts"
 export * as QuantityCompiler from "./QuantityCompiler.ts"
 
 /**
+ * Kinds of quantity: quantities of one dimension that mean different things (a torque and an energy), as values
+ * of their own.
+ *
+ * @since 0.5.1
+ */
+export * as QuantityKind from "./QuantityKind.ts"
+
+/**
  * Points on affine scales, such as temperatures.
  *
  * @since 0.1.0

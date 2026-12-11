@@ -36,6 +36,7 @@ import { gunzipSync } from "node:zlib"
 import { runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
+import { kindBinary, kindConvert, kindStep, kindTimes, kindValue } from "./utils/kindAdapter.ts"
 import { messageTells, refusals } from "./utils/messages.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 import { schemaCompare, schemaDimension, schemaRead, schemaValue, schemaWrite } from "./utils/schemaAdapter.ts"
@@ -1315,10 +1316,18 @@ const operate = (c: any): unknown => {
     return writtenIn(y, symbol)
   }
   switch (c.op) {
-    case "sum":
-      return thenIn(Quantity.sum(a, b as any), a.unit.dimension)
-    case "subtract":
-      return thenIn(Quantity.subtract(a, b as any), a.unit.dimension)
+    // each operation of a kind is held to the quantities' (QuantityKind), once these have answered
+    case "sum": {
+      const r = thenIn(Quantity.sum(a, b as any), a.unit.dimension)
+      kindBinary(c.args, a, b, "sum")
+      kindValue(a)
+      return r
+    }
+    case "subtract": {
+      const r = thenIn(Quantity.subtract(a, b as any), a.unit.dimension)
+      kindBinary(c.args, a, b, "subtract")
+      return r
+    }
     case "multiply":
       return thenIn(Quantity.multiply(a, b), Dimension.multiply(a.unit.dimension, b.unit.dimension))
     case "divide":
@@ -1327,6 +1336,7 @@ const operate = (c: any): unknown => {
       return thenIn((Quantity.pow as any)(a, c.n), Dimension.pow(a.unit.dimension, c.n))
     case "convert": {
       const u = unitOf(c.unit)
+      kindConvert(a, u)
       return Dimension.equals(u.dimension, a.unit.dimension)
         ? outcome(Quantity.convert(a, u as any), valueOf)
         : "refused"
@@ -1352,16 +1362,21 @@ const operate = (c: any): unknown => {
       const sign = Quantity.isLessThan(a, b as any) ? -1 : Quantity.isGreaterThan(a, b as any) ? 1 : 0
       if (Quantity.Order(a, b) !== sign) throw new Error("Order and the checked comparisons differ")
       schemaCompare(a, b, sign)
+      kindBinary(c.args, a, b, "compare")
       return sign
     }
     case "min": {
       // the combiner is the same function on a collection: equal values, either (they are one value)
       const k = Quantity.makeCombinerMin().combine(a, b)
-      return sameOutcome([valueOf(Quantity.min(a, b as any)), valueOf(k)])
+      const r = sameOutcome([valueOf(Quantity.min(a, b as any)), valueOf(k)])
+      kindBinary(c.args, a, b, "min")
+      return r
     }
     case "max": {
       const k = Quantity.makeCombinerMax().combine(a, b)
-      return sameOutcome([valueOf(Quantity.max(a, b as any)), valueOf(k)])
+      const r = sameOutcome([valueOf(Quantity.max(a, b as any)), valueOf(k)])
+      kindBinary(c.args, a, b, "max")
+      return r
     }
     case "ratio":
       return outcome(Quantity.ratio(a, b as any), valueOf)
@@ -1416,8 +1431,10 @@ const operate = (c: any): unknown => {
     case "isMultipleOf": {
       const r = outcome((Quantity.isMultipleOf as any)(a, b), (r: boolean) => r)
       // a positive quantum named as a step answers the same, as a guard (D85); one not positive is no step at all
-      if (typeof r === "boolean") strictEqual((Quantity.isMultipleOf as any)(a, Quantity.step("Q", b as any)), r)
-      else if (r === "out-of-domain") throws(() => Quantity.step("Q", b as any))
+      if (typeof r === "boolean") {
+        strictEqual((Quantity.isMultipleOf as any)(a, Quantity.step("Q", b as any)), r)
+        kindStep(a, b, r)
+      } else if (r === "out-of-domain") throws(() => Quantity.step("Q", b as any))
       return r
     }
     case "isPositive":
@@ -1442,8 +1459,10 @@ const operate = (c: any): unknown => {
       const f = c.factor
       const ways: Array<unknown> = []
       if (typeof f === "number") {
-        if (Number.isSafeInteger(f)) ways.push(valueOf((Quantity.times as any)(a, f)))
-        else {
+        if (Number.isSafeInteger(f)) {
+          ways.push(valueOf((Quantity.times as any)(a, f)))
+          kindTimes(a, f)
+        } else {
           // the integer function takes safe integers only: any other number is a defect of its caller
           try {
             ;(Quantity.times as any)(a, f)

@@ -24,3 +24,6 @@ export const convertRounded = Quantity.convertRounded as unknown as (
   unit: QuantityUnit.Unit,
   rounding: Quantity.Rounding
 ) => Quantity.Outcome<Q, "out-of-range">
+
+/** @internal */
+export const isMultipleOf = Quantity.isMultipleOf as unknown as (self: Q, step: Q) => boolean
