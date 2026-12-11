@@ -73,6 +73,7 @@ describe("a step", () => {
       for (
         const kept of [
           Quantity.sum(a, b),
+          Quantity.sumAll([a, b, a]),
           Quantity.subtract(a, b),
           Quantity.negate(a),
           Quantity.abs(a),

@@ -12,7 +12,7 @@ Agrees with every case and property of quantity-spec 0.9.5.
 - Multiples of a step in types (quantity-spec D85). `Quantity.step("Nickel", chf("0.05"))` names a positive quantity, a
   `Quantity.Step<D, "Nickel">`; rounding to it (`round`, `floor`, `ceil`, `truncate`, `convertRounded`,
   `divideRounded`) gives a `Quantity.MultipleOf<D, "Nickel">`, with no `"out-of-domain"` for the quantum since a step is
-  positive. `sum`, `subtract`, `min`, `max` and `clamp` of multiples of one step, and `negate`, `abs`, `times`,
+  positive. `sum`, `sumAll`, `subtract`, `min`, `max` and `clamp` of multiples of one step, and `negate`, `abs`, `times`,
   `timesBigInt` and `convert` of one, keep the mark; other operations give a plain quantity. The mark is in the type
   only: a multiple is the quantity itself, accepted wherever a quantity is.
 - `Quantity.isMultipleOf(x, quantum)`: whether a quantity is a whole number of a quantum, whatever their units; with a

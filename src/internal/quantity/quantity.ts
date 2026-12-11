@@ -3818,6 +3818,10 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
 export const sumAll: {
   // The check of the dimension is a bound on D, not a part of the parameter: a parameter's part would be the
   // contextual type of the elements, and an element that is a generic call (multiply) would no longer infer
+  // Multiples of one step sum to a multiple of it (D85)
+  <D extends Known<D>, N extends string>(
+    collection: readonly [MultipleOf<D, N>, ...Array<MultipleOf<D, N>>]
+  ): MultipleOf<D, N>
   <D extends Known<D>>(collection: readonly [Quantity<D>, ...Array<Quantity<D>>]): Quantity<D>
   // Last, so that a refusal is told by it, naming its cause
   <const C extends ReadonlyArray<Quantity>>(

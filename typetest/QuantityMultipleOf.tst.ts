@@ -79,6 +79,7 @@ describe("a multiple of a step", () => {
     expect(Quantity.abs(cash)).type.toBe<Cash>()
     expect(Quantity.min(cash, cash)).type.toBe<Cash>()
     expect(Quantity.max(cash, cash)).type.toBe<Cash>()
+    expect(Quantity.sumAll([cash, cash, Nickel])).type.toBe<Cash>()
     expect(Quantity.times(cash, 3)).type.toBe<Cash>()
     expect(Quantity.timesBigInt(cash, 3n)).type.toBe<Cash>()
     expect(Quantity.clamp(cash, { minimum: cash, maximum: cash })).type.toBe<Quantity.Outcome<Cash, "out-of-domain">>()
@@ -90,6 +91,7 @@ describe("a multiple of a step", () => {
     const dimes = Quantity.floor(total, Dime)
     expect(Quantity.sum(cash, dimes)).type.toBe<Quantity.Quantity<Eur>>()
     expect(Quantity.sum(cash, total)).type.toBe<Quantity.Quantity<Eur>>()
+    expect(Quantity.sumAll([cash, total])).type.toBe<Quantity.Quantity<Eur>>()
     expect(Quantity.clamp(cash, { minimum: total, maximum: cash })).type.toBe<
       Quantity.Outcome<Quantity.Quantity<Eur>, "out-of-domain">
     >()

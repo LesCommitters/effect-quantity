@@ -18,7 +18,7 @@ const lines = [
   toCent(Quantity.multiply(price("0.333"), count("3"))),
   toCent(Quantity.multiply(price("5.01"), count("2")))
 ] as const
-const subtotal: Cents = Quantity.sum(lines[0], lines[1])
+const subtotal: Cents = Quantity.sumAll(lines)
 
 // A percentage is a number with a unit of dimension one: euros times 20 % is euros
 const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"])))
