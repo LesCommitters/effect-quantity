@@ -9,19 +9,28 @@ temperatures. With effect-quantity none of that happens silently:
   unless you say how.
 - **Checked by the compiler.** Adding metres to seconds does not compile, and a length divided by a time is typed as
   a speed, `Quantity<{ m: 1; s: -1 }>`.
+- **Money that adds up.** Round to the cent in any of eleven modes, from half-even (banker's) to `"unnecessary"`
+  (refused if it would change the value). Split a total by ratios, into equal parts or into bands (`allocate`,
+  `split`, `partition`), and the parts always sum back to it; prorate a price with a single rounding. A value rounded
+  to the cent is typed as a multiple of the cent, and sums of such values stay multiples.
 - **Kinds that do not mix.** A gray and a sievert, a hertz and a becquerel, a net and a gross price share a dimension
-  but not a meaning: their units name their kinds, which neither add nor compare, at run time and, with
-  `QuantityKind`, in the types. No wrapper: a value of a kind is the quantity itself.
+  but not a meaning. Their units name their kinds, which never add or compare, at run time and, with `QuantityKind`,
+  in the types. A value keeps its kind through conversions, and is written in its kind's units: `1000 N·m` is never
+  printed as `1 kJ`.
 - **Temperatures done right.** A temperature is a point on a scale: two of them subtract to a difference in kelvins,
   and never add.
 - **Failures you can see.** Division by zero, or an amount with no finite decimal, comes back as a typed reason
   (`"division-by-zero"`), never as an exception, and with no wrapper allocated.
 - **Text in and out, your way.** Read and write quantities in your locale's notation (`19,99 €`), in compound form
-  (`3 h 20 min`), in the units you choose, with your own currencies and units.
+  (`3 h 20 min`), in the units you choose or by a ladder (`mm`, `m`, `km`), with your own currencies and units. What
+  is written reads back as the same value.
+- **Fast.** A sum or a comparison takes about 50 ns, and reading or writing a text about 120 ns (Apple M4 Max,
+  Node 26). Values are plain objects with no wrapper per operation, and writers can be compiled.
 - **Effect-native.** `Equal`, `Hash`, `Order`, `Result`, `Duration`, and `effect/Schema` schemas for JSON and for
   boundaries.
 - **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
-  an open conformance suite for quantity libraries, and agree with every case.
+  an open conformance suite of over 98,000 cases derived from the mathematics and physics of quantities, and agree
+  with every one.
 
 ```ts
 import { Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
@@ -415,8 +424,8 @@ strictEqual(gross.unit.kind, "GrossPrice")
 
 ## Status
 
-Before 1.0 the API may still change between minor versions; the [CHANGELOG](CHANGELOG.md) says what changed and how to
-migrate. effect-quantity is developed as a standalone library first, to be proposed to Effect once it has proven itself
+Version 0.7.0 agrees with every case of quantity-spec 0.10.0. Before 1.0 the API may still change between minor
+versions; the [CHANGELOG](CHANGELOG.md) says what changed and how to migrate. effect-quantity is developed as a standalone library first, to be proposed to Effect once it has proven itself
 in use. To work on it, see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## License
