@@ -36,7 +36,8 @@ import {
   tenTo$ as tenTo,
   unchecked$ as unchecked,
   type Unit,
-  type UnitImpl$ as UnitImpl
+  type UnitImpl$ as UnitImpl,
+  withKind
 } from "./quantity.ts"
 import {
   cachedLength$ as cachedLength,
@@ -565,10 +566,27 @@ const readUnit = (lexicon: Lexicon, input: string): Unit => {
 
 const readUnitUnbounded = (lexicon: Lexicon, input: string): Unit => {
   // Spaces between units are products, when the codec reads them so
-  const text = lexicon.notation.read.spaceProduct && /\S\s+\S/.test(input)
+  const text = (lexicon.notation.read.spaceProduct && /\S\s+\S/.test(input)
     ? input.trim().replace(/\s+/g, "·")
-    : input
-  const parts = text.replaceAll("*", "·").split("/")
+    : input).replaceAll("*", "·")
+  const unit = readUnitText(lexicon, text)
+  // The kind its text names (VIM 1.2): a symbol the codec gives one (`Gy`, `N·m`), or a ratio of one dimension
+  // written as one (`m/m`, `µm/m`: the SI Brochure's Table 4 tells angle apart from other length ratios)
+  const kind = lexicon.kinds?.get(text) ?? ratioKind(lexicon, unit, text)
+  return kind === undefined ? unit : withKind(unit, kind)
+}
+
+// A ratio of one dimension written as one (`m/m`, `µm/m`): a dimensionless unit over a denominator of a dimension
+// (not `1/m`, nor `%/‰`), its kind that dimension's ratio
+const ratioKind = (lexicon: Lexicon, unit: Unit, text: string): string | undefined => {
+  const parts = text.split("/")
+  if (parts.length !== 2 || /[()·]/.test(text) || !Dimension.isDimensionless(unit.dimension)) return undefined
+  const denominator = readFactor(lexicon, parts[1]).dimension
+  return Dimension.isDimensionless(denominator) ? undefined : `ratio of ${Dimension.format(denominator)}`
+}
+
+const readUnitText = (lexicon: Lexicon, text: string): Unit => {
+  const parts = text.split("/")
   switch (parts.length) {
     case 1:
       return readProduct(lexicon, parts[0])
@@ -774,6 +792,60 @@ const readAndCache = <A>(
   if (input.length <= cachedLength) internal.remember(parsed, parsedLimit, input, result)
   return result
 }
+
+/**
+ * A vocabulary or codec whose unit texts name kinds of quantity (VIM 1.2):
+ * reading a text listed under a kind gives its unit naming that kind
+ * (`QuantityUnit.withKind`), so quantities of two kinds are not added,
+ * subtracted or compared.
+ *
+ * **Details**
+ *
+ * The texts are units as written (`Gy`, `N·m`), each read by the
+ * vocabulary, each naming one kind: a kind is the meaning of a unit's name,
+ * not of its dimension (`J` and `N·m`). A text named again names its
+ * new kind. Values are written in texts of their kind, else of none, never
+ * of another (quantity-spec D88). A ratio of one dimension written as one
+ * (`m/m`) names its own kind, `ratio of m`, in every codec. `QuantitySI`'s codecs name the
+ * SI's kinds.
+ *
+ * **Example** (Absorbed dose and dose equivalent)
+ *
+ * ```ts import.meta.vitest
+ * import { QuantityCodec } from "@lescommitters/effect-quantity"
+ *
+ * const Dose = QuantityCodec.withKinds(
+ *   QuantityCodec.vocabulary({ m: {}, s: {}, "m^2·s^-2": { Gy: 0, Sv: 0 } }),
+ *   { Gy: "absorbed dose", Sv: "dose equivalent" }
+ * )
+ * QuantityCodec.decodeUnsafe("2 Sv", Dose).unit.kind // => "dose equivalent"
+ * ```
+ *
+ * @stability unstable
+ * @category combinators
+ * @since 0.7.0
+ */
+export const withKinds: {
+  (kinds: { readonly [text: string]: string }): <C extends Decoder>(self: C) => C
+  <C extends Decoder>(self: C, kinds: { readonly [text: string]: string }): C
+} = dual(2, (self: Decoder, kinds: { readonly [text: string]: string }): Decoder => {
+  const lexicon = lexiconOf(self)
+  const next = new Lexicon(lexicon.dimensions, lexicon.tokens, lexicon.names, lexicon.notation, lexicon)
+  next.encoder = lexicon.encoder
+  for (const [text, kind] of Object.entries(kinds)) {
+    // a kind has a name (quantity-spec D89); a text the vocabulary does not read names nothing: refused now, not at
+    // the first read
+    if (kind === "") invalid(`${JSON.stringify(text)} names a kind with no name`)
+    readUnitText(next, text)
+  }
+  const map = new Map([...lexicon.kinds ?? [], ...Object.entries(kinds)])
+  next.kinds = map
+  // its units, by symbol, name their kinds: `units.Gy` is the unit `Gy` reads
+  const units: { [token: string]: Unit } = { ...lexicon.units }
+  for (const [text, kind] of map) if (units[text] !== undefined) units[text] = withKind(units[text], kind)
+  ;(next as { units: UnitTable }).units = units
+  return next as unknown as Decoder
+})
 
 /**
  * Reads a unit from text through a declared vocabulary, failing with

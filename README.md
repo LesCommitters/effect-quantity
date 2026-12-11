@@ -9,8 +9,9 @@ temperatures. With effect-quantity none of that happens silently:
   unless you say how.
 - **Checked by the compiler.** Adding metres to seconds does not compile, and a length divided by a time is typed as
   a speed, `Quantity<{ m: 1; s: -1 }>`.
-- **Kinds that do not mix.** A net and a gross price, or a torque and an energy, share a dimension but not a meaning:
-  declared as kinds, they are values of their own that neither add nor compare.
+- **Kinds that do not mix.** A gray and a sievert, a hertz and a becquerel, a net and a gross price share a dimension
+  but not a meaning: their units name their kinds, which neither add nor compare, at run time and, with
+  `QuantityKind`, in the types. No wrapper: a value of a kind is the quantity itself.
 - **Temperatures done right.** A temperature is a point on a scale: two of them subtract to a difference in kelvins,
   and never add.
 - **Failures you can see.** Division by zero, or an amount with no finite decimal, comes back as a typed reason
@@ -368,32 +369,34 @@ strictEqual(QuantityPoint.format(shown), "69 °F")
 
 ```ts
 import { Dimension, Quantity, QuantityKind, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Equal } from "effect"
+import { BigDecimal } from "effect"
 import { strictEqual } from "node:assert"
 
 // A net and a gross price are both euros to a dimension (as a torque and an energy are both N·m): as kinds, they
-// are values that do not mix
+// are quantities that do not mix
 const euro = QuantityUnit.make(Dimension.make("EUR"))
 const Cent = Quantity.step("Cent", Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro))
 const Net = QuantityKind.make("NetPrice", euro, { step: Cent })
 const Gross = QuantityKind.make("GrossPrice", euro, { step: Cent })
 
 const net = QuantityKind.sum(Net("1200"), Net("299.99"))
-strictEqual(String(net), "NetPrice(1499.99 EUR)")
-strictEqual(Equal.equals(Net("1"), Gross("1")), false)
-// QuantityKind.sum(net, Gross("1")) does not compile, and throws if forced
+strictEqual(Quantity.format(net), "1499.99 EUR")
+strictEqual(net.unit.kind, "NetPrice")
+// QuantityKind.sum(net, Gross("1")) does not compile, and Quantity.sum(net, Gross("1")) throws
 // Net("0.005") throws: a net price is a whole number of cents
 
 // Anything else is a function of the quantity: rounded to the cent, the result is a net price again
 const rate = (r: string) => Quantity.make(BigDecimal.fromStringUnsafe(r), QuantityUnit.one)
 const cents = { quantum: Cent, mode: "half-even" } as const
 const discounted = Net.map(net, (q) => Quantity.round(Quantity.multiply(q, rate("0.9")), cents))
-strictEqual(String(discounted), "NetPrice(1349.99 EUR)")
+strictEqual(Quantity.format(discounted as Quantity.Quantity), "1349.99 EUR")
 
 // Crossing kinds is your code, in one place: forget the kind, compute with Quantity, check the result as the other
 const toGross = (price: typeof net) =>
   Gross.check(Quantity.round(Quantity.multiply(QuantityKind.forget(price), rate("1.2")), cents))
-strictEqual(String(toGross(net)), "GrossPrice(1799.99 EUR)")
+const gross = toGross(net)
+strictEqual(Quantity.format(gross), "1799.99 EUR")
+strictEqual(gross.unit.kind, "GrossPrice")
 ```
 
 ## Modules

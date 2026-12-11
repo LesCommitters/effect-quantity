@@ -1102,5 +1102,77 @@
       "colour": "red"
     },
     "valid": false
+  },
+  "preferredKilohertz": {
+    "features": [
+      "lenient",
+      "preferred"
+    ],
+    "options": {
+      "unit": {
+        "s^-1": "kHz"
+      }
+    }
+  },
+  "frequencyLadder": {
+    "features": [
+      "lenient",
+      "preferred"
+    ],
+    "options": {
+      "unit": {
+        "s^-1": [
+          "Hz",
+          "kHz",
+          "MHz"
+        ]
+      }
+    }
+  },
+  "roadKinds": {
+    "features": [
+      "lenient",
+      "vocabularies",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": "base",
+      "write": "fraction"
+    },
+    "vocabulary": [
+      [
+        "m",
+        [
+          [
+            "km",
+            3,
+            "road length"
+          ]
+        ]
+      ]
+    ]
+  },
+  "roadKindsCompact": {
+    "features": [
+      "lenient",
+      "vocabularies",
+      "unit-choice"
+    ],
+    "options": {
+      "unit": "compact",
+      "write": "fraction"
+    },
+    "vocabulary": [
+      [
+        "m",
+        [
+          [
+            "km",
+            3,
+            "road length"
+          ]
+        ]
+      ]
+    ]
   }
 }

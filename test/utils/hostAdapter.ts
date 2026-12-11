@@ -35,7 +35,9 @@ export const hostValue = (q: Quantity.Quantity): void => {
     () => `${text}: its unit or dimension prints otherwise`
   )
   check(
-    Equal.equals(u, QuantityUnit.make(d, u.exponent)) === (u.numerator === 1n && u.denominator === 1n) &&
+    // a unit naming a kind is another unit than the power of ten naming none (QuantityUnit.withKind)
+    Equal.equals(u, QuantityUnit.make(d, u.exponent)) ===
+        (u.numerator === 1n && u.denominator === 1n && u.kind === undefined) &&
       !Equal.equals(u, d) && !Equal.equals(d, u) && Equal.equals(d, Dimension.parseUnsafe(Dimension.format(d))),
     () => `${text}: its unit or dimension equal to another kind of value`
   )

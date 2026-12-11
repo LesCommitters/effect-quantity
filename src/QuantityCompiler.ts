@@ -71,8 +71,10 @@ const writerSource = (notation: Notation): string | undefined => {
       if (written.size < 1024) written.set(self.unit.dimension, e)
     }
     const d = self.digits
-    // Units with a factor other than a power of ten convert exactly in the interpreted writer
-    if (typeof d !== "number" || !self.unit.decimal || !e.unit.decimal) return R.fallback(lexicon, self)
+    // Units with a factor other than a power of ten convert exactly in the interpreted writer, as a kind's symbol is chosen
+    if (typeof d !== "number" || !self.unit.decimal || !e.unit.decimal || self.unit.kind !== undefined) {
+      return R.fallback(lexicon, self)
+    }
     const x = self.exponent + self.unit.exponent - e.unit.exponent
     ${rounding}
     const negative = c < 0

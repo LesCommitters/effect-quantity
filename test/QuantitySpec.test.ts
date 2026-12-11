@@ -36,7 +36,7 @@ import { gunzipSync } from "node:zlib"
 import { runnerChecks } from "./utils/checks.ts"
 import { durationValue } from "./utils/durationAdapter.ts"
 import { hostValue, hostVocabulary, unsafeTwin } from "./utils/hostAdapter.ts"
-import { kindBinary, kindConvert, kindStep, kindTimes, kindValue } from "./utils/kindAdapter.ts"
+import { kindBinary, kindConvert, kindRefused, kindStep, kindTimes, kindValue } from "./utils/kindAdapter.ts"
 import { messageTells, refusals } from "./utils/messages.ts"
 import { type Held, holds, implemented, probesOf } from "./utils/probes.ts"
 import { schemaCompare, schemaDimension, schemaRead, schemaValue, schemaWrite } from "./utils/schemaAdapter.ts"
@@ -73,9 +73,36 @@ for (const [symbol, e] of Object.entries<any>(json("spec/vocabulary/constants.js
   const f = typeof e.factor === "string" ? decimalText(e.factor) : undefined
   if (f !== undefined && typeof e.dimension === "string") add(e.dimension, symbol, f)
 }
-const vocabulary = Result.getOrThrow(
+// the kinds the specification names (spec/vocabulary/kinds.json), each symbol this vocabulary reads
+// An operation of the quantities, held to the kinds' (QuantityKind): its answer, then the kinds' agreeing; its refusal,
+// then the kinds' refusing two kinds
+const kindHeld = <T>(
+  args: ReadonlyArray<unknown>,
+  a: Quantity.Quantity,
+  b: Quantity.Quantity,
+  op: "sum" | "subtract" | "min" | "max" | "compare",
+  f: () => T
+): T => {
+  let r: T
+  try {
+    r = f()
+  } catch (e) {
+    kindRefused(args, a, b, op)
+    throw e
+  }
+  kindBinary(args, a, b, op)
+  return r
+}
+const plainVocabulary = Result.getOrThrow(
   QuantityCodec.makeVocabulary(definition as QuantityCodec.VocabularyDefinition)
 ) as any
+const specKinds: Record<string, string> = {}
+for (const [kind, symbols] of Object.entries<Array<string>>(json("spec/vocabulary/kinds.json").kinds)) {
+  for (const symbol of symbols) {
+    if (Result.isSuccess(QuantityUnit.parse(symbol, plainVocabulary))) specKinds[symbol] = kind
+  }
+}
+const vocabulary = QuantityCodec.withKinds(plainVocabulary, specKinds) as any
 
 // Every symbol the specification names, in any of its vocabularies: a symbol among them this module lacks is
 // `unsupported`; one no vocabulary names is `malformed`
@@ -131,9 +158,33 @@ const definitionOf = (pairs: unknown): any => {
   if (!Array.isArray(pairs)) return pairs
   const definition: any = {}
   for (const [dimension, symbols] of pairs) {
-    definition[dimension] = Array.isArray(symbols) ? Object.fromEntries(symbols) : symbols
+    // a symbol's kind (D89), `[symbol, factor, kind]`, is named apart (kindsOf)
+    definition[dimension] = Array.isArray(symbols)
+      ? Object.fromEntries(symbols.map(([symbol, factor]: [string, unknown]) => [symbol, factor]))
+      : symbols
   }
   return definition
+}
+// The kinds a definition's symbols name (D89), by symbol; none for a definition of another shape
+const kindsOf = (pairs: unknown): Record<string, string> => {
+  const kinds: Record<string, string> = {}
+  if (!Array.isArray(pairs)) return kinds
+  for (const [, symbols] of pairs) {
+    if (!Array.isArray(symbols)) continue
+    for (const entry of symbols) if (entry.length === 3) kinds[entry[0]] = entry[2]
+  }
+  return kinds
+}
+// A definition declared, naming its kinds where it names some, by the library's own operations; a refusal is a failure
+const declaredOf = (pairs: unknown): Result.Result<any, unknown> => {
+  const made = QuantityCodec.makeVocabulary(definitionOf(pairs))
+  const kinds = kindsOf(pairs)
+  if (Result.isFailure(made) || Object.keys(kinds).length === 0) return made
+  try {
+    return Result.succeed(QuantityCodec.withKinds(made.success, kinds))
+  } catch (e) {
+    return Result.fail(e)
+  }
 }
 // A codec's own vocabulary (D74): declared from its definition; a definition no vocabulary declares (D75) given as
 // the record it is, as untyped code would
@@ -142,7 +193,7 @@ const vocabularyOfEntry = (definition: any): any =>
     ? undefined
     : definition.undeclared !== undefined
     ? definitionOf(definition.undeclared)
-    : Result.getOrThrow(QuantityCodec.makeVocabulary(definitionOf(definition)))
+    : Result.getOrThrow(declaredOf(definition))
 // A codec made from its options; a pair made as the library pairs them: an encoder and a decoder, the decoder's
 // vocabulary its own where it has one (D74)
 const makeOf = (
@@ -378,13 +429,16 @@ const symbolsOf = (definitions: ReadonlyArray<unknown>): Set<string> => {
 const vocabularyOf = (vocabulary: QuantityCodec.CodecBase, symbols: Set<string>) => {
   const units: Record<string, string> = {}
   const writes: Record<string, string> = {}
+  // the kinds its symbols name (D89); a unit's writing (TV4) is its symbol's, whatever its kind
+  const kinds: Record<string, string> = {}
   const codec = Result.getOrThrow(
     QuantityCodec.make(vocabulary as any, { ...plainOptions, write: "fraction", unit: "compact" })
   )
   for (const symbol of symbols) {
     const unit = Result.getOrThrow(QuantityUnit.parse(symbol, vocabulary as any))
     units[symbol] = QuantityUnit.format(unit)
-    if (unit.numerator !== unit.denominator) continue
+    if (unit.kind !== undefined) kinds[symbol] = unit.kind
+    if (unit.numerator !== unit.denominator || writes[QuantityUnit.format(unit)] !== undefined) continue
     const written = Result.getOrThrow(
       QuantityCodec.encode(Quantity.make(BigDecimal.fromBigInt(1n), unit) as any, codec as any)
     )
@@ -392,7 +446,9 @@ const vocabularyOf = (vocabulary: QuantityCodec.CodecBase, symbols: Set<string>)
   }
   const sorted = (r: Record<string, string>) =>
     Object.fromEntries(Object.entries(r).sort(([x], [y]) => x < y ? -1 : x > y ? 1 : 0))
-  return { units: sorted(units), writes: sorted(writes) }
+  return Object.keys(kinds).length === 0
+    ? { units: sorted(units), writes: sorted(writes) }
+    : { kinds: sorted(kinds), units: sorted(units), writes: sorted(writes) }
 }
 
 // A value written by a codec naming `symbol` for its dimension, the one way a unit is chosen for a value (a codec
@@ -573,7 +629,11 @@ const argOf = (a: any): Quantity.Quantity => argIn(a, read)
 const argIn = (a: any, reading: (t: string) => Quantity.Quantity): Quantity.Quantity => {
   if (typeof a === "string") return read(a)
   if (a.re !== undefined) throw new Early("unsupported")
-  if (a.kind !== undefined) return read(a.value)
+  // a declared kind is its unit's (QuantityUnit.withKind)
+  if (a.kind !== undefined) {
+    const q = argIn(a.value, reading)
+    return Quantity.make(q.amount, QuantityUnit.withKind(q.unit, a.kind))
+  }
   if (a.op !== undefined) {
     const xs = (a.args as Array<any>).map(argOf)
     const [x, y] = xs
@@ -956,7 +1016,7 @@ const operateOnDimensions = (c: any): unknown => {
           return e === hostFailure ? { propagates: "the host's own failure" } : `thrown: ${String(e)}`
         }
       }
-      const made = QuantityCodec.makeVocabulary(definitionOf(c.args[0]))
+      const made = declaredOf(c.args[0])
       if (Result.isSuccess(made)) {
         hostVocabulary(made.success)
       }
@@ -964,7 +1024,7 @@ const operateOnDimensions = (c: any): unknown => {
     }
     case "merge": {
       // two vocabularies united, or the merge refused; a side that is malformed makes the merge so
-      const [a, b] = c.args.map((d: unknown) => QuantityCodec.makeVocabulary(definitionOf(d)))
+      const [a, b] = c.args.map(declaredOf)
       if (Result.isFailure(a) || Result.isFailure(b)) return "malformed"
       if (c.codecs !== undefined) return mergeCodecsOf(c, a.success, b.success)
       const merged = QuantityCodec.merge(a.success, b.success)
@@ -1318,14 +1378,12 @@ const operate = (c: any): unknown => {
   switch (c.op) {
     // each operation of a kind is held to the quantities' (QuantityKind), once these have answered
     case "sum": {
-      const r = thenIn(Quantity.sum(a, b as any), a.unit.dimension)
-      kindBinary(c.args, a, b, "sum")
+      const r = kindHeld(c.args, a, b, "sum", () => thenIn(Quantity.sum(a, b as any), a.unit.dimension))
       kindValue(a)
       return r
     }
     case "subtract": {
-      const r = thenIn(Quantity.subtract(a, b as any), a.unit.dimension)
-      kindBinary(c.args, a, b, "subtract")
+      const r = kindHeld(c.args, a, b, "subtract", () => thenIn(Quantity.subtract(a, b as any), a.unit.dimension))
       return r
     }
     case "multiply":
@@ -1359,23 +1417,36 @@ const operate = (c: any): unknown => {
     case "compare": {
       // the checked comparisons refuse two dimensions; `Quantity.Order` is a total order over every dimension (to sort
       // a mixed collection), which orders them instead (I17), so it is held to agree with them within one
-      const sign = Quantity.isLessThan(a, b as any) ? -1 : Quantity.isGreaterThan(a, b as any) ? 1 : 0
+      const sign = kindHeld(
+        c.args,
+        a,
+        b,
+        "compare",
+        () => Quantity.isLessThan(a, b as any) ? -1 : Quantity.isGreaterThan(a, b as any) ? 1 : 0
+      )
       if (Quantity.Order(a, b) !== sign) throw new Error("Order and the checked comparisons differ")
       schemaCompare(a, b, sign)
-      kindBinary(c.args, a, b, "compare")
       return sign
     }
     case "min": {
       // the combiner is the same function on a collection: equal values, either (they are one value)
-      const k = Quantity.makeCombinerMin().combine(a, b)
-      const r = sameOutcome([valueOf(Quantity.min(a, b as any)), valueOf(k)])
-      kindBinary(c.args, a, b, "min")
+      const r = kindHeld(
+        c.args,
+        a,
+        b,
+        "min",
+        () => sameOutcome([valueOf(Quantity.min(a, b as any)), valueOf(Quantity.makeCombinerMin().combine(a, b))])
+      )
       return r
     }
     case "max": {
-      const k = Quantity.makeCombinerMax().combine(a, b)
-      const r = sameOutcome([valueOf(Quantity.max(a, b as any)), valueOf(k)])
-      kindBinary(c.args, a, b, "max")
+      const r = kindHeld(
+        c.args,
+        a,
+        b,
+        "max",
+        () => sameOutcome([valueOf(Quantity.max(a, b as any)), valueOf(Quantity.makeCombinerMax().combine(a, b))])
+      )
       return r
     }
     case "ratio":
@@ -1593,7 +1664,7 @@ const outcomeOf = (c: any): unknown => {
     // a total operation (sum, subtract, …) past this module's bounds throws QuantityError naming the bound: its
     // out-of-range; any other error is a disagreement
     // quantities of two dimensions: the library refuses them by throwing, the specification's refused
-    if (Quantity.isQuantityError(e) && e.message.startsWith("dimension mismatch")) {
+    if (Quantity.isQuantityError(e) && /^(dimension|kind) mismatch/.test(e.message)) {
       origin = "library:mismatch"
       return "refused"
     }
@@ -1812,6 +1883,10 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
         "below: Equal, Hash, Equivalence and Order of quantities and of dimensions, on the suite's comparisons",
       affine: "QuantityPoint: points do not add, scale, or mix with quantities",
       holdable: "a property of the suite's outcomes, which the library's answers equal exactly",
+      kinds:
+        "a property of the suite's outcomes, which the library's answers equal exactly: units name kinds (QuantityUnit.withKind, the codec's withKinds), and the operations of one kind refuse two",
+      "kinds-adopt":
+        "a property of the suite's outcomes, which the library's answers equal exactly: a unit naming no kind takes the other's",
       "merges-commute":
         "a property of the suite's outcomes (each merge in both orders), which the library's answers equal exactly",
       "texts-reread": "below: each text the library writes, read back by a codec or QuantityPoint.parse, to its value",
@@ -1898,6 +1973,9 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       } catch {
         continue
       }
+      // two kinds of one dimension: refused by the comparisons, equal or not by their values (observers: equality is
+      // the values', within a dimension), which the refusal does not tell
+      if (want === "refused" && Dimension.equals(a.unit.dimension, b.unit.dimension)) continue
       pairs++
       for (const x of [a, b]) dimensions.set(Dimension.format(x.unit.dimension), x.unit.dimension)
       const equal = want === 0

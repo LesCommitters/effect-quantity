@@ -32,7 +32,7 @@ import {
   type Decoder,
   dimensionlessKey$ as dimensionlessKey,
   type Encoder,
-  type Lexicon$ as Lexicon,
+  Lexicon$ as Lexicon,
   lexiconOf$ as lexiconOf,
   parsedLimit$ as parsedLimit
 } from "./vocabulary.ts"
@@ -452,6 +452,11 @@ export interface Unit<out D extends Exponents = Exponents> extends Pipeable, Equ
   readonly numerator: bigint
   /** With `numerator` and `exponent`, the unit's factor: `numerator / denominator × 10^exponent`. */
   readonly denominator: bigint
+  /**
+   * The kind of quantity the unit names (VIM 1.2), such as `"absorbed dose"` for `Gy`: undefined for a unit that
+   * names none, compatible with every kind of its dimension.
+   */
+  readonly kind: string | undefined
 }
 
 /**
@@ -738,6 +743,10 @@ class UnitImpl extends internal.Value {
   conversions: Map<UnitImpl, Conversion> | undefined = undefined
   // Its text, written once: units are interned
   text: string | undefined = undefined
+  // The kind it names, if any (withKind); its twin naming none, the unit arithmetic reads; its twins naming a kind
+  kind: string | undefined = undefined
+  plain: UnitImpl
+  kinds: Map<string, UnitImpl> | undefined = undefined
   constructor(dimension: Dimension.Dimension, exponent: number, numerator: bigint, denominator: bigint) {
     super()
     this.dimension = dimension
@@ -745,6 +754,7 @@ class UnitImpl extends internal.Value {
     this.numerator = numerator
     this.denominator = denominator
     this.decimal = numerator === bigOne && denominator === bigOne
+    this.plain = this
   }
   declare readonly [UnitTypeId]: { readonly _D: Types.Covariant<any> };
   [Equal.symbol](that: unknown): boolean {
@@ -753,7 +763,8 @@ class UnitImpl extends internal.Value {
   // Hashed when first asked, most units made by arithmetic never being so; `Hash.hash` keeps it
   [Hash.symbol](): number {
     const h = Hash.combine(Hash.hash(this.dimension), Hash.number(this.exponent))
-    return this.decimal ? h : Hash.combine(h, Hash.string(`${this.numerator}/${this.denominator}`))
+    const f = this.decimal ? h : Hash.combine(h, Hash.string(`${this.numerator}/${this.denominator}`))
+    return this.kind === undefined ? f : Hash.combine(f, Hash.string(this.kind))
   }
   override toString() {
     return `Unit(${formatUnit(this)})`
@@ -1226,8 +1237,55 @@ export const divideUnit: {
  */
 export const UnitEquivalence: Equ.Equivalence<Unit> = Equ.make((self, that) =>
   self.exponent === that.exponent && self.numerator === that.numerator && self.denominator === that.denominator &&
+  self.kind === that.kind &&
   (self.dimension === that.dimension || Dimension.Equivalence(self.dimension, that.dimension))
 )
+
+/**
+ * The unit naming a kind of quantity (VIM 1.2), or none with `undefined`: the
+ * same dimension and factor.
+ *
+ * **Details**
+ *
+ * A quantity's kind is its unit's. Quantities of two kinds are not added,
+ * subtracted or compared, whatever their dimension (`Gy` and `Sv`, `N·m` and
+ * `J`); a unit naming no kind takes the other's. A product, quotient or power
+ * of units names no kind.
+ *
+ * **Example** (Entropy and heat capacity, both in J/K)
+ *
+ * ```ts import.meta.vitest
+ * import { BigDecimal } from "effect"
+ * import { Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
+ *
+ * const jk = QuantityUnit.divide(QuantitySI.units.J, QuantitySI.units.K)
+ * const entropy = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.withKind(jk, "entropy"))
+ * const heat = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.withKind(jk, "heat capacity"))
+ *
+ * Quantity.sum(entropy, Quantity.make(BigDecimal.fromBigInt(1n), jk)).unit.kind // => "entropy"
+ * // Quantity.sum(entropy, heat) throws QuantityError: kind mismatch
+ * ```
+ *
+ * @stability unstable
+ * @category constructors
+ * @since 0.7.0
+ */
+export const withKind: {
+  (kind: string | undefined): <D extends Exponents>(self: Unit<D>) => Unit<D>
+  <D extends Exponents>(self: Unit<D>, kind: string | undefined): Unit<D>
+} = dual(2, (unit: Unit, kind: string | undefined): Unit => {
+  const self = unit as UnitImpl
+  if (self.kind === kind) return self
+  const plain = self.plain
+  if (kind === undefined) return plain
+  const cached = plain.kinds?.get(kind)
+  if (cached !== undefined) return cached
+  const kinded = new UnitImpl(plain.dimension, plain.exponent, plain.numerator, plain.denominator)
+  kinded.kind = kind
+  kinded.plain = plain
+  internal.remember(plain.kinds ??= new Map(), unitLimit, kind, kinded)
+  return kinded
+})
 
 /**
  * Formats a unit as its dimension's normal form followed by `×10^scale` when
@@ -1798,7 +1856,7 @@ const alignIn = (self: QuantityImpl, that: QuantityImpl): number => {
   const unit = self.unit as UnitImpl
   const other = that.unit as UnitImpl
   if (unit !== other) {
-    assertSameDimension(unit, other)
+    assertSameKind(unit, other)
     if (!(unit.decimal && other.decimal)) return alignFactored(self, that, unit, other)
   }
   // One call site keeps the alignment inlined
@@ -1834,12 +1892,12 @@ const unalignedIn = (self: QuantityImpl, that: QuantityImpl): number => {
   const unit = self.unit as UnitImpl
   const other = that.unit as UnitImpl
   if (unit === other || (unit.decimal && other.decimal)) {
-    if (unit !== other) assertSameDimension(unit, other)
+    if (unit !== other) assertSameKind(unit, other)
     unalignedX = self.digits
     unalignedY = that.digits
     return self.exponent - exponentIn(that, unit)
   }
-  assertSameDimension(unit, other)
+  assertSameKind(unit, other)
   const target = commonUnit(unit, other)
   // Exact by the choice of the unit
   const xe = convertDigits(self.digits, self.exponent, unit, target)!
@@ -1899,6 +1957,27 @@ const notOf = (kind: string, expected: Dimension.Dimension, got: Dimension.Dimen
 
 const assertSameDimension = (self: Unit, that: Unit): void => {
   if (!Dimension.Equivalence(self.dimension, that.dimension)) throw mismatch(self, that)
+}
+
+const kindMismatch = (self: string, that: string): QuantityError =>
+  new QuantityError({ message: `kind mismatch: ${self} and ${that}` })
+
+// Quantities of one dimension and one kind, or of a kind and none (VIM 1.2): what adds, subtracts and compares
+const assertSameKind = (self: Unit, that: Unit): void => {
+  assertSameDimension(self, that)
+  const a = self.kind
+  const b = that.kind
+  if (a !== b && a !== undefined && b !== undefined) throw kindMismatch(a, b)
+}
+
+// A quantity converted keeps its kind: `unit` naming the kind `from` names, if any
+const kept = <D extends Exponents>(unit: Unit<D>, from: Unit): Unit<D> =>
+  from.kind === undefined || unit.kind === from.kind ? unit : withKind(unit, from.kind)
+
+// The unit a result of two quantities of one kind is in: `unit` naming the kind one of them names, if any
+const joined = (unit: Unit, self: Unit, that: Unit): Unit => {
+  const kind = self.kind ?? that.kind
+  return unit.kind === kind ? unit : withKind(unit, kind)
 }
 
 /**
@@ -2071,7 +2150,7 @@ export const convert: {
 } = dual(2, (self: QuantityImpl, unit: Unit): Outcome<Quantity, "non-terminating"> => {
   assertSameDimension(self.unit, unit)
   const e = convertDigits(self.digits, self.exponent, self.unit as UnitImpl, unit as UnitImpl)
-  return e === undefined ? "non-terminating" : unchecked(unit, convertedDigits, e)
+  return e === undefined ? "non-terminating" : unchecked(kept(unit, self.unit), convertedDigits, e)
 })
 
 /**
@@ -2142,7 +2221,7 @@ export const convertRounded: {
     if (!Number.isSafeInteger(rounding.scale) || Math.abs(rounding.scale) > maximumShift) return "out-of-range"
     inexact = false
     const digits = roundedIn(self, unit as UnitImpl, rounding.scale, rounding.mode)
-    return inexact ? "inexact" : unchecked(unit, digits, -rounding.scale || 0)
+    return inexact ? "inexact" : unchecked(kept(unit, self.unit), digits, -rounding.scale || 0)
   }
 )
 
@@ -2154,13 +2233,15 @@ const multipleCount = (self: QuantityImpl, per: QuantityImpl, mode: RoundingMode
   return divideDigits(alignedX, alignedY, mode)
 }
 
-// `n` times a quantum, in its unit
-const timesQuantum = (n: Digits, quantum: QuantityImpl): Outcome<Quantity, "inexact"> =>
-  inexact ? "inexact" : unchecked(quantum.unit, multiplyDigits(n, quantum.digits), quantum.exponent)
+// `n` times a quantum, in its unit, of the kind of `self` or of the quantum
+const timesQuantum = (n: Digits, quantum: QuantityImpl, self: QuantityImpl): Outcome<Quantity, "inexact"> =>
+  inexact
+    ? "inexact"
+    : unchecked(joined(quantum.unit, self.unit, quantum.unit), multiplyDigits(n, quantum.digits), quantum.exponent)
 
 // `self / per` rounded, times a quantum: `"out-of-domain"` for a quantum not positive
 const toQuantum = (self: QuantityImpl, per: QuantityImpl, quantum: QuantityImpl, mode: RoundingMode) =>
-  signDigits(quantum.digits) > 0 ? timesQuantum(multipleCount(self, per, mode), quantum) : "out-of-domain"
+  signDigits(quantum.digits) > 0 ? timesQuantum(multipleCount(self, per, mode), quantum, self) : "out-of-domain"
 
 // `self` in `unit` as an exact, reduced fraction of integers, `n/d`
 const fractionOf = (self: QuantityImpl, unit: UnitImpl): string => {
@@ -2189,13 +2270,21 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
   const unit = self.unit as UnitImpl
   const other = that.unit as UnitImpl
   // Powers of ten: aligned here, in the first unit, with no register written
-  if (unit === other || (unit.decimal && other.decimal)) {
-    if (unit !== other) assertSameDimension(unit, other)
+  if (unit === other) {
     const e = alignAt(self.digits, self.exponent, that.digits, exponentIn(that, unit))
     return unchecked(unit, addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
   }
+  if (unit.decimal && other.decimal) {
+    assertSameKind(unit, other)
+    const e = alignAt(self.digits, self.exponent, that.digits, exponentIn(that, unit))
+    return unchecked(joined(unit, unit, other), addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
+  }
   const e = alignIn(self, that)
-  return unchecked(alignedUnit, addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
+  return unchecked(
+    joined(alignedUnit, unit, other),
+    addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY),
+    e
+  )
 }
 
 /**
@@ -2569,7 +2658,7 @@ export const divideRounded: {
     if (signDigits(that.digits) === 0) return "division-by-zero"
     // `(self / that) / quantum` rounded is `self / (that × quantum)` rounded: no quotient held on the way
     if (quantum !== undefined) {
-      return timesQuantum(multipleCount(self, multiply(that, quantum) as QuantityImpl, rounding.mode), quantum)
+      return timesQuantum(multipleCount(self, multiply(that, quantum) as QuantityImpl, rounding.mode), quantum, quantum)
     }
     if (!Number.isSafeInteger(scale)) return "out-of-range"
     inexact = false
@@ -3048,12 +3137,13 @@ export const decompose: {
       if (i === units.length - 1) {
         const e = convertDigits(rest.digits, rest.exponent, rest.unit as UnitImpl, unit as UnitImpl)
         if (e === undefined) return "non-terminating"
-        parts.push(unchecked(unit, convertedDigits, e))
+        // each part keeps the value's kind, as a conversion does
+        parts.push(unchecked(kept(unit, self.unit), convertedDigits, e))
       } else {
         const e = alignIn(rest, oneOf)
         const whole = divideDigits(alignedX, alignedY, "to-zero")
         const restUnit = alignedUnit
-        parts.push(unchecked(unit, whole, 0))
+        parts.push(unchecked(kept(unit, self.unit), whole, 0))
         rest = unchecked(
           restUnit,
           addDigits(alignedX, negateDigits(multiplyDigits(whole, alignedY))),
@@ -3721,6 +3811,15 @@ const sumByClusters = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray
 
 // The sum of quantities in `unit`, accumulated in locals
 const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<QuantityImpl>): Quantity<D> => {
+  // The kind of the sum: the one its quantities name, two refused (VIM 1.2)
+  let kind = unit.kind
+  for (let j = 0; j < values.length; j++) {
+    const k = values[j].unit.kind
+    if (k === undefined || k === kind) continue
+    if (kind !== undefined) throw kindMismatch(kind, k)
+    kind = k
+  }
+  if (kind !== unit.kind) unit = withKind(unit, kind)
   const target = unit as unknown as UnitImpl
   // Fast path: plain-number digits, aligned by powers of ten while they stay safe integers
   let digits: Digits = 0
@@ -4005,7 +4104,7 @@ export const makeCombinerMin: <D extends Exponents>() => Combiner.Combiner<Quant
 )
 
 const compareSame = (self: Quantity, that: Quantity): -1 | 0 | 1 => {
-  if (self.unit !== that.unit) assertSameDimension(self.unit, that.unit)
+  if (self.unit !== that.unit) assertSameKind(self.unit, that.unit)
   return compareValues(self as QuantityImpl, that as QuantityImpl)
 }
 
@@ -4264,7 +4363,8 @@ const inUnit = (self: QuantityImpl, unit: Unit): Quantity => {
   // The register is read once the conversion has filled it
   const converted = convertDigits(self.digits, self.exponent, self.unit as UnitImpl, unit as UnitImpl)!
   const e = strip(convertedDigits, converted)
-  return unchecked(unit, strippedDigits, e)
+  // in another unit, of the same kind (VIM 1.2)
+  return unchecked(kept(unit, self.unit), strippedDigits, e)
 }
 
 /**
@@ -4300,11 +4400,12 @@ export const normalize = <D extends Exponents>(self: Quantity<D>): Quantity<D> =
   const impl = self as unknown as QuantityImpl
   if ((impl.unit as UnitImpl).decimal) {
     const e = strip(impl.digits, impl.exponent + impl.unit.exponent)
-    return unchecked(uncheckedUnit(self.unit.dimension, 0), strippedDigits, e)
+    // in the base unit, of the same kind (VIM 1.2)
+    return unchecked(kept(uncheckedUnit(self.unit.dimension, 0), self.unit), strippedDigits, e)
   }
   const e = canonical(impl)
   const unit = factoredUnit(self.unit.dimension, 0, bigOne, canonicalDenominator)
-  return unchecked(unit, strippedDigits, e)
+  return unchecked(kept(unit, self.unit), strippedDigits, e)
 }
 
 /**
@@ -4350,7 +4451,7 @@ export const toCompact: {
 // no such unit keeps it at least one: the base unit then (TW22). Each unit is the one its first symbol writes, so a
 // factor named twice (`L`, `l`) is chosen once
 const compactUnit = (lexicon: Lexicon, self: QuantityImpl): Unit | undefined => {
-  const unit = pick(compactChoices(lexicon, self.unit.dimension), self).one.unit
+  const unit = pick(compactChoices(viewFor(lexicon, self.unit.kind), self.unit.dimension), self).one.unit
   return unit.exponent === 0 ? undefined : unit
 }
 
@@ -4389,7 +4490,7 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
       ? { name: undefined, scale: pair.a.exponent, i: pair.i }
       : undefined
     if (numerator !== undefined) {
-      for (const [, unit] of lexicon.names) {
+      for (const [, unit] of (lexicon.whole ?? lexicon).names) {
         const of = unit.dimension.exponents
         const fits = numerator.name === undefined
           ? Dimension.Equivalence(unit.dimension, pair!.a.dimension)
@@ -4397,7 +4498,9 @@ const compactChoices = (lexicon: Lexicon, dimension: Dimension.Dimension): Choic
         if (!fits || unit.exponent === numerator.scale) continue
         const impl = unit as UnitImpl
         if (impl.numerator !== BigInt(1) || impl.denominator !== BigInt(1)) continue
-        add(uncheckedUnit(dimension, (unit.exponent - numerator.scale) * numerator.i))
+        const candidate = uncheckedUnit(dimension, (unit.exponent - numerator.scale) * numerator.i)
+        // in a view, only a unit written in a text it admits (quantity-spec D88: not `kN·m`, which names no kind)
+        if (composedToken(lexicon, candidate) !== undefined) add(candidate)
       }
     }
   }
@@ -4702,17 +4805,17 @@ const power = (symbol: string, exponent: number): string => exponent === 1 ? sym
 // dimension each, two of different dimensions; a coherent unit keeps its normal form. Lookups in the symbols' powers:
 // linear
 // Called for compact candidates only (vocabularyToken): each a power or a pair of the vocabulary's symbols by construction
-const composedToken = (lexicon: Lexicon, unit: Unit): string => {
+// In a view, only texts it admits (quantity-spec D88): none, then
+const composedToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
   const decimal = (unit as UnitImpl).decimal
-  const names = new Set<string>()
-  for (const [name] of unit.dimension.exponents) names.add(name)
-  const index = powerIndex(lexicon)
+  const index = powerIndex(lexicon.whole ?? lexicon)
+  const admit = lexicon.admit
   // A unit whose factor is a power of ten is always written exactly in its base unit: composed only as a positive
   // power (`km^2`) or of two symbols (`mol/L`), never a negative power (`mm^-2` for `km/L`)
   for (const [symbol, j] of index.get(unitKey(unit)) ?? []) {
-    if (j !== 1 && (j > 0 || !decimal)) return power(symbol, j)
+    if (j !== 1 && (j > 0 || !decimal) && admit(power(symbol, j))) return power(symbol, j)
   }
-  return plainestPair(lexicon, unit)!.text
+  return plainestPair(lexicon, unit)?.text
 }
 
 // A symbol that is coherent (factor one), and one that names a base unit (`m`, `kg`, `s`)
@@ -4730,10 +4833,13 @@ const plainestPair = (
   lexicon: Lexicon,
   unit: Unit
 ): { readonly first: string; readonly a: Unit; readonly i: number; readonly text: string } | undefined => {
-  const index = powerIndex(lexicon)
+  const whole = lexicon.whole ?? lexicon
+  const index = powerIndex(whole)
+  // in a view, only writings it admits compete (quantity-spec D88)
+  const admit = lexicon.admit
   let best: { readonly first: string; readonly a: Unit; readonly i: number; readonly text: string } | undefined
   let bestScore = Infinity
-  for (const [first, a] of lexicon.names) {
+  for (const [first, a] of whole.names) {
     // the first symbol of any dimension (`V`, `Wh`), the second, from the index, of one base dimension (`m`, `h`)
     if (Dimension.isDimensionless(a.dimension)) continue
     // a power of a symbol of one base dimension at a negative power, one symbol (`GHz^2`, quantity-spec D70), ranked
@@ -4743,7 +4849,7 @@ const plainestPair = (
       for (let i = 2; i <= 3; i++) {
         if (!UnitEquivalence(raiseUnit(a, i), unit)) continue
         const score = (coherent(a) ? 0 : 1) * 1000 + i * 100 + 2
-        if (score < bestScore) {
+        if (score < bestScore && admit(power(first, i))) {
           bestScore = score
           best = { first, a, i, text: power(first, i) }
         }
@@ -4759,14 +4865,10 @@ const plainestPair = (
         if (Dimension.Equivalence(a.dimension, b.dimension) || pureName(a) === pureName(b)) continue
         const score = ((coherent(a) ? 0 : 1) + (coherent(b) ? 0 : 1)) * 1000 + (i + Math.abs(j)) * 100 +
           (j < 0 && !coherent(b) ? 10 : 0) + 2 - (baseSymbol(first, a) ? 1 : 0) - (baseSymbol(second, b) ? 1 : 0)
-        if (score < bestScore) {
+        const text = j < 0 ? `${power(first, i)}/${power(second, -j)}` : `${power(first, i)}·${power(second, j)}`
+        if (score < bestScore && admit(text)) {
           bestScore = score
-          best = {
-            first,
-            a,
-            i,
-            text: j < 0 ? `${power(first, i)}/${power(second, -j)}` : `${power(first, i)}·${power(second, j)}`
-          }
+          best = { first, a, i, text }
         }
       }
     }
@@ -4789,7 +4891,15 @@ const vocabularyToken = (lexicon: Lexicon, unit: Unit): string | undefined => {
   if (coherent(unit) && Dimension.isDimensionless(unit.dimension)) return alone(lexicon)
   const token = tokenOf(lexicon, unit)
   if (token !== undefined) return token
-  if (!coherent(unit)) return composedToken(lexicon, unit)
+  // a kind no symbol names, by a writing of its kind (quantity-spec D88: `N·m`)
+  if (lexicon.ofKind && coherent(unit)) {
+    const text = plainestPair(lexicon, unit)?.text
+    if (text !== undefined) return text
+  }
+  if (!coherent(unit)) {
+    // a compact candidate, added only where it is written (compactChoices)
+    return composedToken(lexicon, unit)!
+  }
   // The normal form reads back when each of its names is a token for that very base dimension, its exponents
   // within the reader's bound
   for (const [name, exponent] of unit.dimension.exponents) {
@@ -4879,6 +4989,45 @@ const rung = (unit: Unit, name: () => string | undefined): Rung => ({
   written: undefined
 })
 
+// The lexicon a value of a kind, or of none, is written with (quantity-spec D88): never in a text naming another kind.
+// A value of a kind in the texts naming it, where the codec has some (`Sv` though `Gy` writes its unit, `N·m`); a
+// value of no kind, or of a kind with none, in the texts naming no kind (`s^-1`, not `Hz`). A codec naming no
+// kind writes every value with its own lexicon
+const viewFor = (lexicon: Lexicon, kind: string | undefined): Lexicon => {
+  const kinds = lexicon.kinds
+  if (kinds === undefined) return lexicon
+  if (kind === undefined) return lexicon.plainView ??= makeView(lexicon, (text) => !kinds.has(text), undefined)
+  const views = lexicon.views ??= new Map()
+  const cached = views.get(kind)
+  if (cached !== undefined) return cached
+  let named = false
+  for (const k of kinds.values()) named ||= k === kind
+  return internal.remember(
+    views,
+    parsedLimit,
+    kind,
+    named ? makeView(lexicon, (text) => kinds.get(text) === kind, kind) : viewFor(lexicon, undefined)
+  )
+}
+
+// A view's symbols: the lexicon's it admits (every symbol, \`Sv\` though \`Gy\` writes its unit), in its order
+const makeView = (lexicon: Lexicon, admit: (text: string) => boolean, kind: string | undefined): Lexicon => {
+  const names = lexicon.names.filter(([text]) => admit(text))
+  const view = new Lexicon(lexicon.dimensions, lexicon.tokens, names, lexicon.notation, lexicon)
+  view.encoder = lexicon.encoder
+  view.admit = admit
+  view.ofKind = kind !== undefined
+  view.kind = kind
+  view.whole = lexicon
+  return view
+}
+
+// A text a codec's preferred unit may be written in for the view's values: one naming their kind, or none
+const admitted = (lexicon: Lexicon, text: string): boolean => {
+  const kind = lexicon.kinds?.get(text)
+  return kind === undefined || kind === lexicon.kind
+}
+
 const writtenOf = (lexicon: Lexicon, rung: Rung): Written => {
   if (rung.written !== undefined) return rung.written
   const token = rung.name()
@@ -4942,12 +5091,12 @@ const choicesOf = (lexicon: Lexicon, dimension: Dimension.Dimension): Choices =>
   let choices = inBase
   if (typeof entry === "string") {
     // A symbol preferred is written as the codec names it, the codec's reader reading it (TW22, D73)
-    const unit = writtenUnit(lexicon, entry)
+    const unit = admitted(lexicon, entry) ? writtenUnit(lexicon, entry) : undefined
     if (unit !== undefined) choices = single(lexicon, rung(unit, () => entry), dimension)
   } else if (entry !== undefined) {
     // A ladder's units, largest first, each with the symbol listed; its symbols checked when the codec was made
     const rungs = entry.flatMap((symbol) => {
-      const unit = writtenUnit(lexicon, symbol)
+      const unit = admitted(lexicon, symbol) ? writtenUnit(lexicon, symbol) : undefined
       return unit === undefined ? [] : [rung(unit, () => symbol)]
     }).sort((a, b) => compareValues(b.one, a.one))
     if (rungs.length > 0) {
@@ -4998,8 +5147,9 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     const e = strip(rounded, -scale)
     return e > -minimum ? digitsOf(shift(strippedDigits, e + minimum), -minimum) : digitsOf(strippedDigits, e)
   }
-  // Each dimension's choices, at hand for this writer
+  // Each dimension's choices for values of no kind, at hand for this writer
   const choices = new Map<Dimension.Dimension, Choices>()
+  const plain = viewFor(lexicon, undefined)
   const space = notation.space
   const before = notation.position === "before"
   const parentheses = notation.negative === "parentheses"
@@ -5020,8 +5170,11 @@ const makeWriter = (lexicon: Lexicon): Writer => {
   const usual = !before && !parentheses
   return (self) => {
     const dimension = self.unit.dimension
-    let these = choices.get(dimension)
-    if (these === undefined) these = internal.remember(choices, parsedLimit, dimension, choicesOf(lexicon, dimension))
+    // a value of a kind with its kind's view (quantity-spec D88); of none, with the view at hand
+    const kind = self.unit.kind
+    const view = kind === undefined ? plain : viewFor(lexicon, kind)
+    let these = kind === undefined ? choices.get(dimension) : choicesOf(view, dimension)
+    if (these === undefined) these = internal.remember(choices, parsedLimit, dimension, choicesOf(plain, dimension))
     let chosen = pick(these, self)
     // A unit chosen by magnitude is that of the amount written, rounded: `999.6 m` to no decimals is `1 km`, not
     // `1000 m`, which would be written `1 km` once read back; an amount rounded to zero goes to the zero's unit.
@@ -5039,7 +5192,7 @@ const makeWriter = (lexicon: Lexicon): Writer => {
         chosen = again
       }
     }
-    const { tail, token: written, unit: target } = writtenOf(lexicon, chosen)
+    const { tail, token: written, unit: target } = writtenOf(view, chosen)
     const from = self.unit as UnitImpl
     const decimals = precision === undefined ? undefined : decimalsIn(precision, self, target)
     let amount: string
@@ -5158,4 +5311,10 @@ export const alone$ = alone
 export const namedUnit$ = namedUnit
 export const checkChoiceKey$ = checkChoiceKey
 export const writtenOf$ = writtenOf
+export const viewFor$ = viewFor
+// A quantity whose unit names \`kind\`, or none: the same digits, itself when its unit names it (QuantityKind)
+export const ofKind$ = (self: Quantity, kind: string | undefined): Quantity => {
+  const impl = self as QuantityImpl
+  return impl.unit.kind === kind ? self : unchecked(withKind(impl.unit, kind), impl.digits, impl.exponent)
+}
 export const choicesOf$ = choicesOf

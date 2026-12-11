@@ -3,6 +3,46 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.7.0
+
+Agrees with every case and property of quantity-spec 0.10.0.
+
+### Changed
+
+Kinds are the core's: a unit may name a kind of quantity (VIM 1.2), and `Quantity` tells kinds apart.
+
+- **Two kinds are refused.** `Quantity.sum`, `subtract`, comparisons, `min`, `max`, `clamp`, `sumAll`, `round` and
+  `allocate` throw `QuantityError` on two kinds of one dimension: `1 Gy + 1 Sv`, `1 Hz + 1 Bq`, `1 N·m + 1 J`. A value
+  of no kind takes the other's kind (`1 Gy + 1 m^2·s^-2` is an absorbed dose). Products and quotients have no kind;
+  conversions, scaling and roundings keep it. `QuantitySI.vocabulary` names the SI's kinds (Hz, Bq, Gy, Sv, N·m…).
+- **`Equal` is unchanged**: equality, hashing and `Quantity.Order` (the total order for sorting) compare values only, so `1 Gy` equals `1 Sv` as a
+  value; the operations above are where kinds are refused.
+- **Writing keeps the kind** (quantity-spec D88). A value is written in a text of its kind, else of none, never of
+  another's: `1000 N·m` is written `1000 N·m` (not `1 kJ`), `3000000 Bq` `3000000 Bq` (not `3 MHz`), `5000 Hz` `5 kHz`. A value of no kind is
+  written in texts naming none: `1 s^-1`, not `1 Hz`; `kg·m^2·s^-2`, not `J`. Read `1 Hz` to get a frequency. A
+  codec preference or ladder naming another kind is skipped for that value.
+- **`QuantityKind` is the typed layer over the core.** A value of a kind is the `Quantity` itself, its unit naming
+  the kind, with the kind in its type: no wrapper, so every `Quantity` function takes it. The operations are the
+  core's, typed to one kind.
+
+| 0.6.0 | 0.7.0 |
+| --- | --- |
+| `x.quantity` | `x` (a value of a kind is a `Quantity`) |
+| `x.kind` | `x.unit.kind` |
+| `String(x)`, `"NetPrice(12.5 EUR)"` | `Quantity.format(x)`, `"12.5 EUR"` |
+| `Equal.equals(Net("1"), Gross("1"))`, `false` | `true` (the values); `QuantityKind.sum(net, gross)` does not compile, `Quantity.sum` throws |
+| `Gross.check(net)` | refused: `Gross.check(QuantityKind.forget(net))` crosses kinds explicitly |
+| `QuantitySchema.Kinded` encodes `x.quantity` | encodes `x`; `QuantityOf`'s JSON form carries `kind` |
+
+### Added
+
+- `QuantityUnit.withKind(unit, kind)`: the unit naming a kind, or none (`undefined`).
+- `QuantityCodec.withKinds(vocabulary, { Gy: "absorbed dose", Sv: "dose equivalent" })`: a vocabulary whose texts
+  name kinds; a text named again names its new kind. A ratio of one dimension written as one (`m/m`) reads as
+  `ratio of m`.
+- `QuantityCodec.declare` and codec vocabularies take `[symbol, factor, kind]` (quantity-spec D89); merging two
+  vocabularies refuses a text naming two kinds.
+
 ## 0.6.0
 
 Agrees with every case and property of quantity-spec 0.9.6.

@@ -17,9 +17,11 @@
  * **Gotchas**
  *
  * Dimensions do not tell kinds of quantity apart, as the SI itself notes:
- * `Bq` is `Hz`, `Sv` is `Gy`, and a torque in `N·m` equals an energy in `J`.
- * Such symbols are read as their units; when two name one unit, the first
- * declared is written (`Hz`, `Gy`). The radian and the steradian are the
+ * `Bq` is `Hz`, `Sv` is `Gy`, and a torque is in `N·m` as an energy is in
+ * `J`. The symbols name their kinds instead: `1 Gy` plus `1 Sv` throws, a
+ * value read in `N·m` is written in `N·m`, and a value of no kind (`s^-1`)
+ * takes the kind of the one it is added to. Products and quotients name no
+ * kind (`J/kg` is no dose). The radian and the steradian are the
  * number `1` in the SI, so they are not symbols here: a vocabulary naming
  * `1` `rad` would write every plain number in radians. Declare angles as a
  * base dimension of your own (`{ rad: { "°": "…" } }` with an exact factor
@@ -55,16 +57,30 @@ import * as QuantityCodec from "./QuantityCodec.ts"
 import * as QuantityPoint from "./QuantityPoint.ts"
 import * as QuantityUnit from "./QuantityUnit.ts"
 
-/**
- * The SI vocabulary: base dimensions, named derived units, common prefixed
- * units, and exact non-SI units, as the quantity-spec specification states
- * them (its SI vocabulary, which this one is generated from).
- *
- * @stability unstable
- * @category constructors
- * @since 0.1.0
- */
-export const vocabulary = /* @__PURE__ */ QuantityCodec.vocabulary({
+// The SI's kinds of quantity (VIM 1.2), by the unit texts naming them: `Gy` and `Sv`, `N·m` and `J` are never added
+const kinds = {
+  // generated from the quantity-spec kinds (scripts/quantity/generate.ts): do not edit
+  Hz: "frequency",
+  kHz: "frequency",
+  MHz: "frequency",
+  GHz: "frequency",
+  Bq: "activity",
+  Gy: "absorbed dose",
+  Sv: "dose equivalent",
+  lm: "luminous flux",
+  cd: "luminous intensity",
+  lx: "illuminance",
+  J: "energy",
+  kJ: "energy",
+  MJ: "energy",
+  Wh: "energy",
+  kWh: "energy",
+  "N·m": "moment of force"
+  // end of the generated kinds
+}
+
+// The SI vocabulary naming no kind
+const plain = /* @__PURE__ */ QuantityCodec.vocabulary({
   // generated from the quantity-spec SI vocabulary (scripts/quantity/generate.ts): do not edit
   m: {
     km: 3,
@@ -108,6 +124,20 @@ export const vocabulary = /* @__PURE__ */ QuantityCodec.vocabulary({
   "m·s^-2": { Gal: -2 }
   // end of the generated vocabulary
 })
+
+/**
+ * The SI vocabulary: base dimensions, named derived units, common prefixed
+ * units, and exact non-SI units, as the quantity-spec specification states
+ * them (its SI vocabulary, which this one is generated from). Its units name
+ * their kinds of quantity (VIM 1.2), as the specification's kinds do: `Gy` and
+ * `Sv`, `Hz` and `Bq`, `N·m` and `J` are one unit each but never added,
+ * subtracted or compared (since 0.7.0).
+ *
+ * @stability unstable
+ * @category constructors
+ * @since 0.1.0
+ */
+export const vocabulary = /* @__PURE__ */ QuantityCodec.withKinds(plain, kinds)
 
 // A call rather than a property read, so that bundlers can drop it, and the vocabulary, when unused
 function unitsOf<U extends QuantityCodec.UnitTable>(vocabulary: QuantityCodec.Vocabulary<U>): U {

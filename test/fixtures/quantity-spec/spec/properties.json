@@ -51,6 +51,12 @@
     "affine": {
       "statement": "∀ c = a ± b: (a, b points ∧ op = sum) ∨ (a a displacement, b a point ∧ op = subtract) ⇒ expect(c) = refused (points of an affine space: a point plus a displacement is a point, a point minus a point a displacement; nothing else combines a point). Points are temperatures on a scale, levels, and dates. An argument that is no point of its scale (below its lowest point, D61) is read first: its reason answers."
     },
+    "kinds": {
+      "statement": "∀ c = op(a₁, …, aₙ), op an operation of one kind (sum, subtract, compare, min, max, ratio, round, allocate, sumAll, ratioRounded, remainder, divideAndRemainder, the order predicates, clamp, between, equalsWithin, isMultipleOf): the arguments name two kinds ⇒ expect(c) = refused (VIM 1.2: only quantities of one kind are added, subtracted or compared), whatever their dimensions and values. A kind is named by a declaration, a symbol of spec/vocabulary/kinds.json, or a ratio of one dimension written as one (m/m). An argument read first answers with its reason."
+    },
+    "kinds-adopt": {
+      "statement": "∀ c = op(a, b), op ∈ {sum, subtract, compare, min, max, ratio}, a and b of one dimension, no point, naming one kind or none, no unit asked ⇒ expect(c) ≠ refused. A quantity of no kind takes any kind of its dimension (J/K is the unit of heat capacity and of entropy): the kinds form a join-semilattice per dimension, no kind its least element and two kinds refused; a kind refuses nothing else."
+    },
     "observers": {
       "statement": "∀ c = compare(a, b) of one dimension: expect(c) = sign(v(a) − v(b)). An implementation's observers agree with the values: eq(a, b) ⇔ v(a) = v(b) within a dimension and never across two; eq(a, b) ⇒ hash(a) = hash(b); every order it offers, on quantities, points or dimensions, is total, antisymmetric (order(a, b) = 0 ⇔ eq(a, b)) and transitive, and on quantities of one dimension it is compare. These are the axioms of an equivalence and of a total order, which a sort, a set or a map of quantities relies on."
     },

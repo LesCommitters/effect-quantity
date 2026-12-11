@@ -226,6 +226,9 @@ export interface VocabularyDefinition {
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 interface Lexicon extends Omit<Vocabulary, "pipe"> {}
 
+// A lexicon that is no view writes in every text it names
+const admitsAll = (_: string): boolean => true
+
 // The vocabulary's own representation: its tokens, its names for writing, and its parse caches
 // oxlint-disable-next-line typescript/no-unsafe-declaration-merging
 class Lexicon extends internal.Value {
@@ -249,6 +252,17 @@ class Lexicon extends internal.Value {
   encoder: Lexicon | undefined = undefined
   // The powers of its symbols (`a^j`, `j` in ±1, ±2, ±3) by unit, for writing composite units; made on first use
   powers: Map<string, Array<readonly [string, number]>> | undefined = undefined
+  // The kinds unit texts name (withKinds): `Gy` absorbed dose, `N·m` moment of force
+  kinds: ReadonlyMap<string, string> | undefined = undefined
+  // The lexicons values are written with by their kind (quantity-spec D88, viewFor): of a kind, of none; made on first use
+  views: Map<string, Lexicon> | undefined = undefined
+  plainView: Lexicon | undefined = undefined
+  // In a view: the texts it writes in, whether they name its kind (else none), its kind, and the lexicon whose symbols
+  // compose units
+  admit: (text: string) => boolean = admitsAll
+  ofKind = false
+  kind: string | undefined = undefined
+  whole: Lexicon | undefined = undefined
   // How numbers are written and read, and its pattern for amounts
   readonly notation: Notation
   readonly largestScale: number
@@ -276,6 +290,7 @@ class Lexicon extends internal.Value {
     if (from !== undefined) {
       this.units = from.units
       this.largestScale = from.largestScale
+      this.kinds = from.kinds
     } else {
       this.units = Object.fromEntries(tokens)
       let largest = 0
@@ -749,6 +764,15 @@ const mergeLexicons = (self: Lexicon, that: Lexicon): Lexicon => {
   const merged = buildVocabulary(definition)
   const collision = notation.read.anyCase ? caseCollision(merged.tokens) : undefined
   if (collision !== undefined) fail(`units are read in any case, but ${collision}`)
+  if (self.kinds !== undefined || that.kinds !== undefined) {
+    const kinds = new Map(self.kinds)
+    for (const [text, kind] of that.kinds ?? []) {
+      const other = kinds.get(text)
+      if (other !== undefined && other !== kind) fail(`${JSON.stringify(text)} names the kinds ${other} and ${kind}`)
+      kinds.set(text, kind)
+    }
+    merged.kinds = kinds
+  }
   return notation === plain ? merged : new Lexicon(merged.dimensions, merged.tokens, merged.names, notation, merged)
 }
 

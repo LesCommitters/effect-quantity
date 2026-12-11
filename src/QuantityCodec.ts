@@ -53,6 +53,7 @@ export {
 } from "./internal/quantity/codec.ts"
 export { encode } from "./internal/quantity/quantity.ts"
 export { decode, decodeUnsafe } from "./internal/quantity/read.ts"
+export { withKinds } from "./internal/quantity/read.ts"
 export {
   type Codec,
   type CodecBase,
