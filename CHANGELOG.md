@@ -3,6 +3,38 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.5.0
+
+Agrees with every case and property of quantity-spec 0.9.6.
+
+### Removed
+
+The names 0.4.0 moved out of `Quantity` and kept there as deprecated aliases are gone, as 0.4.0 announced. Each is
+the same binding in its new home, so a rename is the whole migration.
+
+| Removed | Use |
+| --- | --- |
+| `Quantity.makeUnit` | `QuantityUnit.make` |
+| `Quantity.defineUnit` | `QuantityUnit.define` |
+| `Quantity.multiplyUnit` | `QuantityUnit.multiply` |
+| `Quantity.divideUnit` | `QuantityUnit.divide` |
+| `Quantity.powUnit` | `QuantityUnit.pow` |
+| `Quantity.invertUnit` | `QuantityUnit.invert` |
+| `Quantity.formatUnit` | `QuantityUnit.format` |
+| `Quantity.refineUnit` | `QuantityUnit.refine` |
+| `Quantity.parseUnit` | `QuantityUnit.parse` |
+| `Quantity.parseUnitUnsafe` | `QuantityUnit.parseUnsafe` |
+| `Quantity.UnitEquivalence` | `QuantityUnit.Equivalence` |
+| `Quantity.isUnit` | `QuantityUnit.isUnit` |
+| `Quantity.one` | `QuantityUnit.one` |
+| `Quantity.toScale` | `QuantityUnit.toExponent` |
+| `Quantity.Unit` | `QuantityUnit.Unit` |
+| `Quantity.Exponent` | `QuantityUnit.Exponent` |
+| `Quantity.makeCodec` | `QuantityCodec.make` |
+| `Quantity.codec`, `decoder`, `encoder`, `notations`, `readings`, `decode`, `decodeUnsafe`, `encode`, `isVocabulary`, `makeVocabulary`, `merge`, `vocabulary` | the same name in `QuantityCodec` |
+| the types `Quantity.Codec`, `CodecBase`, `CodecCheck`, `CodecOptions`, `Decimals`, `Decoded`, `Decoder`, `DecoderOptions`, `DimensionsOf`, `Encoder`, `EncoderOptions`, `Marks`, `Merged`, `PlainMarks`, `Precision`, `ReadOptions`, `SignificantDigits`, `UnitChoice`, `UnitTable`, `UnitText`, `Vocabulary`, `VocabularyCheck`, `VocabularyDefinition`, `VocabularyUnits`, `Write` | the same name in `QuantityCodec` |
+| a unit's `scale` | its `exponent` |
+
 ## 0.4.2
 
 Agrees with every case and property of quantity-spec 0.9.6.

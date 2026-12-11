@@ -3,13 +3,14 @@
 // quantity's JSON form returns it, unit and all; an amount in a fixed unit returns it where it is exact; the checks on
 // quantities are the comparisons; `DimensionFromString` reads what `Dimension.parse` reads; generated values keep
 // what their annotations promise.
-import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import type { QuantityCodec } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
 import { check, same } from "./checks.ts"
 
 const fromString = new WeakMap<object, Schema.Codec<Quantity.Quantity, string>>()
 
-const schemaOf = (codec: Quantity.Codec) => {
+const schemaOf = (codec: QuantityCodec.Codec) => {
   let s = fromString.get(codec)
   if (s === undefined) fromString.set(codec, s = QuantitySchema.QuantityFromString(codec) as any)
   return s!
@@ -17,14 +18,14 @@ const schemaOf = (codec: Quantity.Codec) => {
 
 const json = Schema.toCodecJson(QuantitySchema.Quantity)
 
-const metreAmount = QuantitySchema.QuantityFromAmount(Quantity.makeUnit(Dimension.make("m")))
+const metreAmount = QuantitySchema.QuantityFromAmount(QuantityUnit.make(Dimension.make("m")))
 
 /**
  * A text read by a codec, through its schema: the same quantity, or a failure where the codec fails. As a decimal
  * amount, in the JSON form or in a fixed unit, it is read exactly when it is one (`BigDecimal.fromString`, with a digit)
  */
 export const schemaRead = (
-  codec: Quantity.Codec,
+  codec: QuantityCodec.Codec,
   text: string,
   direct: Result.Result<Quantity.Quantity, Quantity.QuantityError>
 ): void => {
@@ -44,7 +45,7 @@ export const schemaRead = (
 
 /** A quantity written by a codec, through its schema: the same text, or a failure where the codec fails */
 export const schemaWrite = (
-  codec: Quantity.Codec,
+  codec: QuantityCodec.Codec,
   q: Quantity.Quantity,
   direct: Result.Result<string, Quantity.QuantityError>
 ): void => {
@@ -55,9 +56,9 @@ export const schemaWrite = (
   )
 }
 
-const amounts = new Map<Quantity.Unit, Schema.Codec<Quantity.Quantity, string>>()
+const amounts = new Map<QuantityUnit.Unit, Schema.Codec<Quantity.Quantity, string>>()
 
-const amountIn = (unit: Quantity.Unit) => {
+const amountIn = (unit: QuantityUnit.Unit) => {
   let s = amounts.get(unit)
   if (s === undefined) {
     s = QuantitySchema.QuantityFromAmount(unit as any) as any
@@ -95,7 +96,7 @@ export const schemaValue = (q: Quantity.Quantity): void => {
     Result.isFailure(Schema.decodeUnknownResult(QuantitySchema.QuantityOf(other))(q)),
     () => `${Quantity.format(q)} a QuantityOf ${Dimension.format(other)}`
   )
-  for (const unit of [q.unit, Quantity.makeUnit(q.unit.dimension)]) {
+  for (const unit of [q.unit, QuantityUnit.make(q.unit.dimension)]) {
     const s = amountIn(unit)
     const text = Schema.encodeUnknownResult(s)(q)
     const exact = Quantity.convert(q as any, unit as any)
@@ -103,13 +104,13 @@ export const schemaValue = (q: Quantity.Quantity): void => {
       const back = Schema.decodeUnknownResult(s)(text.success)
       check(
         Result.isSuccess(back) && Quantity.equals(back.success as any, q as any),
-        () => `amount of ${Quantity.format(q)} in ${Quantity.formatUnit(unit)}: ${text.success} not read back`
+        () => `amount of ${Quantity.format(q)} in ${QuantityUnit.format(unit)}: ${text.success} not read back`
       )
     } else {
       // Refused only where the amount has no finite decimal in the unit, or its text would not be read back
       check(
         !Quantity.isDefined(exact) || Schema.decodeUnknownResult(s)(BigDecimal.format(exact.amount))._tag === "Failure",
-        () => `amount of ${Quantity.format(q)} in ${Quantity.formatUnit(unit)} refused`
+        () => `amount of ${Quantity.format(q)} in ${QuantityUnit.format(unit)} refused`
       )
     }
   }
@@ -147,7 +148,7 @@ export const schemaCompare = (a: Quantity.Quantity, b: Quantity.Quantity, sign: 
   for (
     const other of [
       Quantity.multiply(b as any, a as any),
-      Quantity.make(BigDecimal.fromStringUnsafe("1"), Quantity.one)
+      Quantity.make(BigDecimal.fromStringUnsafe("1"), QuantityUnit.one)
     ]
   ) {
     if (Dimension.equals(other.unit.dimension, a.unit.dimension)) continue

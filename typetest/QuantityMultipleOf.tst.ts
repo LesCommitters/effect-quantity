@@ -1,19 +1,19 @@
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, pipe } from "effect"
 import { describe, expect, it } from "tstyche"
 
 type Eur = { readonly EUR: 1 }
 type Time = { readonly s: 1 }
-const EUR = Quantity.makeUnit(Dimension.make("EUR"))
-const s = Quantity.makeUnit(Dimension.make("s"))
-const m = Quantity.makeUnit(Dimension.make("m"))
+const EUR = QuantityUnit.make(Dimension.make("EUR"))
+const s = QuantityUnit.make(Dimension.make("s"))
+const m = QuantityUnit.make(Dimension.make("m"))
 const euros = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), EUR)
 const Nickel = Quantity.step("Nickel", euros("0.05"))
 const Dime = Quantity.step("Dime", euros("0.10"))
 const Slot = Quantity.step("Slot", Quantity.make(BigDecimal.fromBigInt(300n), s))
 const total = euros("12.34")
 const cash = Quantity.floor(total, Nickel)
-const parsed = Quantity.decodeUnsafe("1 EUR", Quantity.vocabulary({ EUR: {} }))
+const parsed = QuantityCodec.decodeUnsafe("1 EUR", QuantityCodec.vocabulary({ EUR: {} }))
 
 describe("a step", () => {
   it("is a named, positive quantity of its dimension, and a multiple of itself", () => {
@@ -83,7 +83,7 @@ describe("a multiple of a step", () => {
     expect(Quantity.times(cash, 3)).type.toBe<Cash>()
     expect(Quantity.timesBigInt(cash, 3n)).type.toBe<Cash>()
     expect(Quantity.clamp(cash, { minimum: cash, maximum: cash })).type.toBe<Quantity.Outcome<Cash, "out-of-domain">>()
-    expect(Quantity.convert(cash, Quantity.makeUnit(Dimension.make("EUR"), -2))).type.toBe<
+    expect(Quantity.convert(cash, QuantityUnit.make(Dimension.make("EUR"), -2))).type.toBe<
       Quantity.Outcome<Cash, "non-terminating">
     >()
   })

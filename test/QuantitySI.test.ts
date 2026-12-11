@@ -1,15 +1,23 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityCompiler, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import {
+  Dimension,
+  Quantity,
+  QuantityCodec,
+  QuantityCompiler,
+  QuantityPoint,
+  QuantitySI,
+  QuantityUnit
+} from "@lescommitters/effect-quantity"
 import { BigDecimal, Duration, Equal, Result } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
 
 const u = QuantitySI.units
-const { divideUnit: div, multiplyUnit: mul, powUnit: pow } = Quantity
-const read = (text: string) => Quantity.decodeUnsafe(text, QuantitySI.vocabulary)
-const equal = (a: Quantity.Unit, b: Quantity.Unit) =>
-  assertTrue(Quantity.UnitEquivalence(a, b), `${Quantity.formatUnit(a)} ≠ ${Quantity.formatUnit(b)}`)
+const { divide: div, multiply: mul, pow } = QuantityUnit
+const read = (text: string) => QuantityCodec.decodeUnsafe(text, QuantitySI.vocabulary)
+const equal = (a: QuantityUnit.Unit, b: QuantityUnit.Unit) =>
+  assertTrue(QuantityUnit.Equivalence(a, b), `${QuantityUnit.format(a)} ≠ ${QuantityUnit.format(b)}`)
 
 describe("QuantitySI", () => {
   it("names derived units consistently with their definitions", () => {
@@ -20,14 +28,14 @@ describe("QuantitySI", () => {
     equal(u.C, mul(u.A, u.s))
     equal(u.V, div(u.W, u.A))
     equal(u["Ω"], div(u.V, u.A))
-    equal(u.Hz, Quantity.invertUnit(u.s))
-    equal(u.L, pow(Quantity.makeUnit(u.m.dimension, -1), 3))
-    equal(u.ha, pow(Quantity.makeUnit(u.m.dimension, 2), 2))
+    equal(u.Hz, QuantityUnit.invert(u.s))
+    equal(u.L, pow(QuantityUnit.make(u.m.dimension, -1), 3))
+    equal(u.ha, pow(QuantityUnit.make(u.m.dimension, 2), 2))
     equal(u.kWh, mul(u.kW, u.h))
     equal(u.Wh, mul(u.W, u.h))
-    equal(u.bar, Quantity.makeUnit(u.Pa.dimension, 5))
+    equal(u.bar, QuantityUnit.make(u.Pa.dimension, 5))
     equal(u.F, div(u.C, u.V))
-    equal(u.S, Quantity.invertUnit(u["Ω"]))
+    equal(u.S, QuantityUnit.invert(u["Ω"]))
     equal(u.Wb, mul(u.V, u.s))
     equal(u.T, div(u.Wb, pow(u.m, 2)))
     equal(u.H, div(u.Wb, u.A))
@@ -35,15 +43,17 @@ describe("QuantitySI", () => {
     equal(u.Gy, div(u.J, u.kg))
     equal(u.Sv, u.Gy)
     equal(u.Bq, u.Hz)
-    equal(u.kat, div(Quantity.makeUnit(u.mmol.dimension), u.s))
+    equal(u.kat, div(QuantityUnit.make(u.mmol.dimension), u.s))
   })
 
   it("does not name the number 1: plain numbers are written without a unit", () => {
     strictEqual(
-      Result.getOrThrow(Quantity.encode(read("0.5"), Quantity.codec(QuantitySI.vocabulary, { write: "fraction" }))),
+      Result.getOrThrow(
+        QuantityCodec.encode(read("0.5"), QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" }))
+      ),
       "0.5"
     )
-    assertTrue(Result.isFailure(Quantity.decode("1 rad", QuantitySI.vocabulary)))
+    assertTrue(Result.isFailure(QuantityCodec.decode("1 rad", QuantitySI.vocabulary)))
   })
 
   it("defines the non-SI units by their exact legal values", () => {
@@ -68,11 +78,13 @@ describe("QuantitySI", () => {
       .map(([digits, scale]) => BigDecimal.make(digits, scale))
     fc.assert(fc.property(decimal, fc.constantFrom(...symbols), (amount, symbol) => {
       const q = read(`${BigDecimal.format(amount)} ${symbol}`)
-      strictEqual(Quantity.formatUnit(q.unit), Quantity.formatUnit((u as Record<string, Quantity.Unit>)[symbol]))
+      strictEqual(QuantityUnit.format(q.unit), QuantityUnit.format((u as Record<string, QuantityUnit.Unit>)[symbol]))
       assertTrue(
         Equal.equals(
-          Quantity.decodeUnsafe(
-            Result.getOrThrow(Quantity.encode(q, Quantity.codec(QuantitySI.vocabulary, { write: "fraction" }))),
+          QuantityCodec.decodeUnsafe(
+            Result.getOrThrow(
+              QuantityCodec.encode(q, QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" }))
+            ),
             QuantitySI.vocabulary
           ),
           q
@@ -94,7 +106,7 @@ describe("QuantitySI", () => {
       QuantitySI.toDuration(
         Quantity.make(
           BigDecimal.fromBigInt(1n),
-          div(u.s, defined(Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one))))
+          div(u.s, defined(QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(3n), QuantityUnit.one))))
         )
       )
     )
@@ -149,16 +161,18 @@ describe("QuantitySI compacting", () => {
       assertTrue(Equal.equals(compact, q))
       // the value only (quantity-spec D65): the same unit from the value held in its base unit
       strictEqual(
-        Quantity.formatUnit(Quantity.toCompact(Quantity.normalize(q), QuantitySI.vocabulary).unit),
-        Quantity.formatUnit(compact.unit)
+        QuantityUnit.format(Quantity.toCompact(Quantity.normalize(q), QuantitySI.vocabulary).unit),
+        QuantityUnit.format(compact.unit)
       )
       assertTrue(
-        Result.isSuccess(Quantity.encode(compact, Quantity.codec(QuantitySI.vocabulary, { write: "fraction" })))
+        Result.isSuccess(
+          QuantityCodec.encode(compact, QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" }))
+        )
       )
     }))
     for (const text of ["1609.344 m", "5280 ft"]) {
       const compact = Quantity.toCompact(read(text), QuantitySI.vocabulary)
-      assertTrue(Quantity.UnitEquivalence(compact.unit, u.km), text)
+      assertTrue(QuantityUnit.Equivalence(compact.unit, u.km), text)
       strictEqual(BigDecimal.format(compact.amount), "1.609344")
     }
   })
@@ -184,10 +198,13 @@ describe("Quantity.decompose", () => {
   it("reads feet and inches, refuses units that do not decrease or an inexact rest", () => {
     const parts = defined(Quantity.decompose(Quantity.make(BigDecimal.fromBigInt(70n), inch), [ft, inch]))
     // each part written in its unit, named by a codec (a codec writes values: quantity-spec D78)
-    const inFeet = Quantity.codec(QuantitySI.vocabulary, { write: "fraction", unit: { m: "ft" } })
-    const inInches = Quantity.codec(QuantitySI.vocabulary, { write: "fraction", unit: { m: "in" } })
+    const inFeet = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", unit: { m: "ft" } })
+    const inInches = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", unit: { m: "in" } })
     deepStrictEqual(
-      [Result.getOrThrow(Quantity.encode(parts[0], inFeet)), Result.getOrThrow(Quantity.encode(parts[1], inInches))],
+      [
+        Result.getOrThrow(QuantityCodec.encode(parts[0], inFeet)),
+        Result.getOrThrow(QuantityCodec.encode(parts[1], inInches))
+      ],
       ["5 ft", "10 in"]
     )
     assertTrue(!Quantity.isDefined(Quantity.decompose(Quantity.make(BigDecimal.fromBigInt(70n), inch), [inch, ft])))
@@ -197,13 +214,13 @@ describe("Quantity.decompose", () => {
   it("writes a unit read as powers, products or quotients of symbols in that unit, in every layout", () => {
     const codecs = {
       plain: {},
-      fr: Quantity.notations.fr,
-      before: { ...Quantity.notations.en, position: "before" },
+      fr: QuantityCodec.notations.fr,
+      before: { ...QuantityCodec.notations.en, position: "before" },
       parentheses: { negative: "parentheses" },
       tight: { space: "" },
-      fractionsBefore: { ...Quantity.notations.de, position: "before", negative: "parentheses" },
+      fractionsBefore: { ...QuantityCodec.notations.de, position: "before", negative: "parentheses" },
       fractionsBase: {
-        ...Quantity.notations.de,
+        ...QuantityCodec.notations.de,
         position: "before",
         negative: "parentheses",
         unit: "base"
@@ -277,19 +294,19 @@ describe("Quantity.decompose", () => {
               [Dimension.format(x.unit.dimension) || "1"]: input.slice(input.indexOf(" ") + 1).replace("²", "^2")
             }
           }
-        const plain = Quantity.codec(
+        const plain = QuantityCodec.codec(
           QuantitySI.vocabulary,
-          { write: "fraction", ...options, ...unit } as Quantity.CodecOptions
+          { write: "fraction", ...options, ...unit } as QuantityCodec.CodecOptions
         )
-        const compiled = Quantity.codec(
+        const compiled = QuantityCodec.codec(
           QuantitySI.vocabulary,
-          { write: "fraction", ...options, ...unit } as Quantity.CodecOptions
+          { write: "fraction", ...options, ...unit } as QuantityCodec.CodecOptions
         )
         QuantityCompiler.compile(compiled)
         for (const codec of [plain, compiled]) {
-          const result = Quantity.encode(x, codec)
+          const result = QuantityCodec.encode(x, codec)
           strictEqual(Result.getOrThrow(result), written, `${input} (${name})`)
-          assertTrue(Equal.equals(Quantity.decodeUnsafe(written, codec), x), `${written} (${name}) reads back`)
+          assertTrue(Equal.equals(QuantityCodec.decodeUnsafe(written, codec), x), `${written} (${name}) reads back`)
         }
       }
     }

@@ -1,16 +1,16 @@
 import { describe, it } from "@effect/vitest"
 import { assertFalse, assertTrue, deepStrictEqual, strictEqual, throws } from "@effect/vitest/utils"
-import { Dimension, Quantity } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Result } from "effect"
 import * as fc from "fast-check"
 import { assertUndefined, defined } from "./utils/outcome.ts"
 
 const EUR = Dimension.make("EUR")
-const euro = Quantity.makeUnit(EUR)
-const finance = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {}, "1": { "%": -2 } })
-const q = (input: string) => Quantity.decodeUnsafe(input, finance)
+const euro = QuantityUnit.make(EUR)
+const finance = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 }, seat: {}, "1": { "%": -2 } })
+const q = (input: string) => QuantityCodec.decodeUnsafe(input, finance)
 const euros = (amount: string, scale = 0) =>
-  Quantity.make(BigDecimal.fromStringUnsafe(amount), Quantity.makeUnit(EUR, defined(Quantity.toScale(scale))))
+  Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.make(EUR, defined(QuantityUnit.toExponent(scale))))
 const isQuantityError = (error: unknown): undefined => {
   assertTrue(Quantity.isQuantityError(error))
 }
@@ -129,7 +129,7 @@ const digits = fc.oneof(
 const quantity = fc
   .record({ digits, decimals: fc.integer({ min: -3, max: 6 }), scale: fc.integer({ min: -3, max: 3 }) })
   .map(({ decimals, digits, scale }) =>
-    Quantity.make(BigDecimal.make(digits, decimals), Quantity.makeUnit(EUR, defined(Quantity.toScale(scale))))
+    Quantity.make(BigDecimal.make(digits, decimals), QuantityUnit.make(EUR, defined(QuantityUnit.toExponent(scale))))
   )
 const positive = fc
   .record({
@@ -138,7 +138,7 @@ const positive = fc
     scale: fc.integer({ min: -3, max: 3 })
   })
   .map(({ decimals, digits, scale }) =>
-    Quantity.make(BigDecimal.make(digits, decimals), Quantity.makeUnit(EUR, defined(Quantity.toScale(scale))))
+    Quantity.make(BigDecimal.make(digits, decimals), QuantityUnit.make(EUR, defined(QuantityUnit.toExponent(scale))))
   )
 const scalar: fc.Arbitrary<Quantity.Scalar> = fc.oneof(
   fc.integer({ min: -1000, max: 1000 }),
@@ -307,13 +307,13 @@ describe("Quantity operations", () => {
             assertTrue(
               Quantity.equals(
                 Quantity.multiply(r, y),
-                Quantity.multiply(x, Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one))
+                Quantity.multiply(x, Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one))
               )
             )
           } else {
             assertTrue(Quantity.isDefined(r))
             strictEqual(cmp(ofDecimal(r.amount), exact), 0)
-            assertTrue(Equal.equals(r.unit, Quantity.divideUnit(x.unit, y.unit)))
+            assertTrue(Equal.equals(r.unit, QuantityUnit.divide(x.unit, y.unit)))
           }
         }),
         runs
@@ -345,10 +345,14 @@ describe("Quantity operations", () => {
 
     it("rounds divideRounded to decimals of the unit asked", () => {
       // 1 k€ / 3 €: 333.33 to 2 decimals of one, not 0.33 of the quotient's unit k€/€ (1000)
-      const r = Quantity.divideRounded(q("1 k€"), q("3 €"), { scale: 2, mode: "half-even", unit: Quantity.one as any })
+      const r = Quantity.divideRounded(q("1 k€"), q("3 €"), {
+        scale: 2,
+        mode: "half-even",
+        unit: QuantityUnit.one as any
+      })
       assertTrue(Quantity.isDefined(r))
       deepStrictEqual(r.amount, BigDecimal.fromStringUnsafe("333.33"))
-      assertTrue(Equal.equals(r.unit, Quantity.one))
+      assertTrue(Equal.equals(r.unit, QuantityUnit.one))
       // in percent: 33333.33 %
       const percent = q("1 %").unit
       const p = Quantity.divideRounded(q("1 k€"), q("3 €"), { scale: 2, mode: "half-even", unit: percent })
@@ -396,16 +400,18 @@ describe("Quantity operations", () => {
       )
       assertTrue(Equal.equals(
         Quantity.ratio(euros("1.5", 3), euros("6000")),
-        Quantity.make(BigDecimal.make(25n, 2), Quantity.one)
+        Quantity.make(BigDecimal.make(25n, 2), QuantityUnit.one)
       ))
       // a third, exactly: three of it are one, and rounded when asked
       const third = defined(Quantity.ratio(euros("1"), euros("3")))
-      assertTrue(Equal.equals(Quantity.timesBigInt(third, 3n), Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)))
+      assertTrue(
+        Equal.equals(Quantity.timesBigInt(third, 3n), Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one))
+      )
       deepStrictEqual(
-        (Quantity.convertRounded(third, Quantity.one, { scale: 4, mode: "half-even" }) as Quantity.Quantity).amount,
+        (Quantity.convertRounded(third, QuantityUnit.one, { scale: 4, mode: "half-even" }) as Quantity.Quantity).amount,
         BigDecimal.fromStringUnsafe("0.3333")
       )
-      strictEqual<unknown>(Quantity.convert(third, Quantity.one), "non-terminating")
+      strictEqual<unknown>(Quantity.convert(third, QuantityUnit.one), "non-terminating")
       throws(() => Quantity.ratio(q("1 €") as any, q("1 seat") as any), isQuantityError)
     })
   })
@@ -511,7 +517,7 @@ describe("Quantity operations", () => {
       const breakpoints = fc.uniqueArray(fc.bigInt({ min: 1n, max: 10n ** 6n }), { minLength: 0, maxLength: 5 }).map(
         (bs) =>
           bs.sort((a, b) => (a < b ? -1 : 1)).map((b) =>
-            Quantity.make(BigDecimal.make(b, 2), Quantity.makeUnit(EUR, -1))
+            Quantity.make(BigDecimal.make(b, 2), QuantityUnit.make(EUR, -1))
           )
       )
       fc.assert(
@@ -579,11 +585,11 @@ describe("Quantity operations", () => {
         runs
       )
       const fivePercent = Quantity.multiply(q("1000 €"), q("5 %"))
-      strictEqual(Quantity.formatUnit(fivePercent.unit), "EUR×10^-2")
+      strictEqual(QuantityUnit.format(fivePercent.unit), "EUR×10^-2")
       strictEqual(Quantity.format(fivePercent), "50 EUR")
       assertTrue(
         Equal.equals(
-          Quantity.encode(Quantity.normalize(fivePercent), Quantity.codec(finance, { write: "fraction" })),
+          QuantityCodec.encode(Quantity.normalize(fivePercent), QuantityCodec.codec(finance, { write: "fraction" })),
           Result.succeed("50 €")
         )
       )
@@ -594,8 +600,8 @@ describe("Quantity operations", () => {
       const compact = (x: Quantity.Quantity) => {
         const c = Quantity.toCompact(x, finance)
         const symbol =
-          Object.entries<Quantity.Unit>(finance.units as any).find(([k, u]) =>
-            k !== Dimension.format(u.dimension) && Quantity.UnitEquivalence(u, c.unit)
+          Object.entries<QuantityUnit.Unit>(finance.units as any).find(([k, u]) =>
+            k !== Dimension.format(u.dimension) && QuantityUnit.Equivalence(u, c.unit)
           )![0]
         return `${BigDecimal.format(c.amount)} ${symbol}`
       }
@@ -618,7 +624,9 @@ describe("Quantity operations", () => {
     it("totals each dimension in the unit it first appears in", () => {
       const totals = Quantity.sumByDimension([q("3 €"), q("2 seat"), q("1 k€"), q("1 seat")])
       deepStrictEqual(
-        totals.map((t) => Result.getOrThrow(Quantity.encode(t, Quantity.codec(finance, { write: "fraction" })))),
+        totals.map((t) =>
+          Result.getOrThrow(QuantityCodec.encode(t, QuantityCodec.codec(finance, { write: "fraction" })))
+        ),
         ["1003 €", "3 seat"]
       )
       deepStrictEqual(Quantity.sumByDimension([]), [])
@@ -708,12 +716,12 @@ describe("Quantity names of the numeric modules", () => {
   })
 
   it("formats a dimensionless quantity as its plain value", () => {
-    const Rates = Quantity.vocabulary({ "1": { "%": -2, bp: -4 } })
-    strictEqual(Quantity.format(Quantity.decodeUnsafe("12.5 %", Rates)), "0.125")
-    strictEqual(Quantity.format(Quantity.decodeUnsafe("25 bp", Rates)), "0.0025")
-    strictEqual(Quantity.format(Quantity.make(BigDecimal.fromBigInt(3n), Quantity.one)), "3")
+    const Rates = QuantityCodec.vocabulary({ "1": { "%": -2, bp: -4 } })
+    strictEqual(Quantity.format(QuantityCodec.decodeUnsafe("12.5 %", Rates)), "0.125")
+    strictEqual(Quantity.format(QuantityCodec.decodeUnsafe("25 bp", Rates)), "0.0025")
+    strictEqual(Quantity.format(Quantity.make(BigDecimal.fromBigInt(3n), QuantityUnit.one)), "3")
     strictEqual(
-      Quantity.format(Quantity.make(BigDecimal.fromBigInt(-7n), Quantity.makeUnit(Dimension.dimensionless, 30))),
+      Quantity.format(Quantity.make(BigDecimal.fromBigInt(-7n), QuantityUnit.make(Dimension.dimensionless, 30))),
       "-7000000000000000000000000000000"
     )
   })
@@ -724,7 +732,7 @@ describe("Quantity names of the numeric modules", () => {
 describe("rounding by unnecessary", () => {
   const amount = fc.tuple(fc.bigInt({ min: -(10n ** 8n), max: 10n ** 8n }), fc.integer({ min: 0, max: 4 }))
     .map(([digits, scale]) => BigDecimal.make(digits, scale))
-  const euros = (a: BigDecimal.BigDecimal) => Quantity.make(a, Quantity.makeUnit(EUR))
+  const euros = (a: BigDecimal.BigDecimal) => Quantity.make(a, QuantityUnit.make(EUR))
   const nonzero = amount.filter((a) => !BigDecimal.isZero(a))
   const same = (x: unknown, y: unknown) => typeof x === "string" || typeof y === "string" ? x === y : Equal.equals(x, y)
   const unnecessary = <A>(f: (mode: Quantity.RoundingMode) => A): A | "inexact" => {
@@ -743,7 +751,7 @@ describe("rounding by unnecessary", () => {
   })
 
   it("convertRounded, divideRounded, ratioRounded", () => {
-    const k = Quantity.makeUnit(EUR, 3)
+    const k = QuantityUnit.make(EUR, 3)
     fc.assert(fc.property(amount, nonzero, fc.integer({ min: -2, max: 3 }), (a, b, scale) => {
       holds((mode) => Quantity.convertRounded(euros(a), k, { scale, mode }))
       holds((mode) => Quantity.divideRounded(euros(a), euros(b), { scale, mode }))

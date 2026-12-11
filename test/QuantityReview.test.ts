@@ -16,80 +16,83 @@ const written = (r: Result.Result<string, Quantity.QuantityError>) =>
 
 describe("Quantity review findings", () => {
   it("compound reading keeps the forms read without it", () => {
-    const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+    const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
     const codec = Result.getOrThrow(
-      Quantity.makeCodec(Money, { write: "fraction", read: { compound: true, unitBefore: true } })
+      QuantityCodec.make(Money, { write: "fraction", read: { compound: true, unitBefore: true } })
     )
     for (const text of ["€ 12.50", "-€ 12.50", "1.5 × 10^3 €"]) {
-      assertTrue(Result.isSuccess(Quantity.decode(text, codec)), text)
+      assertTrue(Result.isSuccess(QuantityCodec.decode(text, codec)), text)
     }
   })
 
   it("a compiled writer writes the symbol chosen, as the interpreted one does", () => {
-    const Money = Quantity.vocabulary({ USD: { "$": 0, "US$": 0 } })
-    const make = () => Result.getOrThrow(Quantity.makeCodec(Money, { write: "fraction", unit: { USD: "US$" } }))
+    const Money = QuantityCodec.vocabulary({ USD: { "$": 0, "US$": 0 } })
+    const make = () => Result.getOrThrow(QuantityCodec.make(Money, { write: "fraction", unit: { USD: "US$" } }))
     const interpreted = make()
     const compiled = make()
     QuantityCompiler.compile(compiled)
     const q = Quantity.make(BigDecimal.fromStringUnsafe("12.5"), Money.units["$"])
-    strictEqual(written(Quantity.encode(q, compiled)), written(Quantity.encode(q, interpreted)))
+    strictEqual(written(QuantityCodec.encode(q, compiled)), written(QuantityCodec.encode(q, interpreted)))
   })
 
   it("a compiled writer keeps the integer digits with a negative minimum precision", () => {
-    const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+    const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
     const options = { group: ",", write: { scale: 2, mode: "half-even", minimum: -2 } } as const
-    const interpreted = Quantity.makeCodec(Money, options)
-    const compiled = Quantity.makeCodec(Money, options)
+    const interpreted = QuantityCodec.make(Money, options)
+    const compiled = QuantityCodec.make(Money, options)
     if (Result.isFailure(interpreted) || Result.isFailure(compiled)) return // refused: nothing to compile
     QuantityCompiler.compile(compiled.success)
     const q = Quantity.make(BigDecimal.fromBigInt(1000n), Money.units["€"])
-    strictEqual(written(Quantity.encode(q, compiled.success)), written(Quantity.encode(q, interpreted.success)))
+    strictEqual(
+      written(QuantityCodec.encode(q, compiled.success)),
+      written(QuantityCodec.encode(q, interpreted.success))
+    )
   })
 
   it("a paired codec writes only what its decoder reads back", () => {
-    const Wide = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 } })
-    const Narrow = Quantity.vocabulary({ EUR: { "€": 0 } })
+    const Wide = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 } })
+    const Narrow = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
     const q = Quantity.make(BigDecimal.fromBigInt(5n), Wide.units["€"])
     // preferring a symbol the decoder lacks
-    const prefers = Quantity.codec(Wide, { write: "fraction", unit: { EUR: "k€" } })
-    const pair = Quantity.codec(prefers, Narrow)
-    const text = Quantity.encode(q, pair)
-    assertTrue(Result.isFailure(text) || Result.isSuccess(Quantity.decode(text.success, pair)))
+    const prefers = QuantityCodec.codec(Wide, { write: "fraction", unit: { EUR: "k€" } })
+    const pair = QuantityCodec.codec(prefers, Narrow)
+    const text = QuantityCodec.encode(q, pair)
+    assertTrue(Result.isFailure(text) || Result.isSuccess(QuantityCodec.decode(text.success, pair)))
     // writing a symbol the decoder lacks
-    const bare = Quantity.vocabulary({ EUR: {} })
-    const narrow = Quantity.codec(Narrow, { write: "fraction" })
-    const pair2 = Quantity.codec(narrow, bare)
-    const text2 = Quantity.encode(q, pair2)
-    assertTrue(Result.isFailure(text2) || Result.isSuccess(Quantity.decode(text2.success, pair2)), written(text2))
+    const bare = QuantityCodec.vocabulary({ EUR: {} })
+    const narrow = QuantityCodec.codec(Narrow, { write: "fraction" })
+    const pair2 = QuantityCodec.codec(narrow, bare)
+    const text2 = QuantityCodec.encode(q, pair2)
+    assertTrue(Result.isFailure(text2) || Result.isSuccess(QuantityCodec.decode(text2.success, pair2)), written(text2))
   })
 
   it("merges codecs whose precisions differ only in key order", () => {
-    const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
-    const a = Result.getOrThrow(Quantity.makeCodec(Money, { write: { scale: 2, mode: "half-even" } }))
+    const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+    const a = Result.getOrThrow(QuantityCodec.make(Money, { write: { scale: 2, mode: "half-even" } }))
     const b = Result.getOrThrow(
-      Quantity.makeCodec(Quantity.vocabulary({ m: {} }), { write: { mode: "half-even", scale: 2 } })
+      QuantityCodec.make(QuantityCodec.vocabulary({ m: {} }), { write: { mode: "half-even", scale: 2 } })
     )
-    assertTrue(Result.isSuccess(Quantity.merge(a, b)))
+    assertTrue(Result.isSuccess(QuantityCodec.merge(a, b)))
   })
 
   it("merge finds a unit written with two symbols past the interning limits", () => {
     // Past the interning limit, equal units of two vocabularies are different objects
     for (let i = 0; i < 5000; i++) Dimension.make(`filler${i}` as "filler")
-    const a = Result.getOrThrow(Quantity.makeVocabulary({ Xyz: { a: 0 } }))
-    const b = Result.getOrThrow(Quantity.makeVocabulary({ Xyz: { b: 0 } }))
-    assertTrue(Result.isFailure(Quantity.merge(a, b)))
+    const a = Result.getOrThrow(QuantityCodec.makeVocabulary({ Xyz: { a: 0 } }))
+    const b = Result.getOrThrow(QuantityCodec.makeVocabulary({ Xyz: { b: 0 } }))
+    assertTrue(Result.isFailure(QuantityCodec.merge(a, b)))
   })
 
   it("first contact: a refusal says which reading option reads the text, and quotes it once", () => {
-    const told = (text: string, codec: Quantity.Decoder) =>
-      Result.match(Quantity.decode(text, codec), { onSuccess: () => "read", onFailure: (e) => e.message })
-    const Money = Quantity.vocabulary({ EUR: { "€": 0 } })
+    const told = (text: string, codec: QuantityCodec.Decoder) =>
+      Result.match(QuantityCodec.decode(text, codec), { onSuccess: () => "read", onFailure: (e) => e.message })
+    const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
     strictEqual(
-      told("3 h 20 min", Result.getOrThrow(Quantity.makeCodec(QuantitySI.vocabulary, { write: "fraction" }))),
+      told("3 h 20 min", Result.getOrThrow(QuantityCodec.make(QuantitySI.vocabulary, { write: "fraction" }))),
       `Invalid Quantity "3 h 20 min": a compound amount (1 h 30 min): read with { read: { compound: true } }`
     )
     strictEqual(
-      told("12.50 EUR", Quantity.decoder(Money, { ...Quantity.notations.fr })),
+      told("12.50 EUR", QuantityCodec.decoder(Money, { ...QuantityCodec.notations.fr })),
       `Invalid Quantity "12.50 EUR": invalid amount: this codec reads amounts written as "1\u202F234,5"; for another notation, make it with one of QuantityCodec.notations (en, fr, de, ch, si, in)`
     )
   })
@@ -105,9 +108,9 @@ describe("Quantity review findings", () => {
   })
 
   it("first contact: a codec's unit key that is a unit, not a dimension, is named so", () => {
-    const Volumes = Quantity.vocabulary({ m: { km: 3 }, s: {}, "m·s^-1": { kmh: "5/18" } })
+    const Volumes = QuantityCodec.vocabulary({ m: { km: 3 }, s: {}, "m·s^-1": { kmh: "5/18" } })
     const told = (key: string) => {
-      const made = Quantity.makeCodec(Volumes as any, { write: "fraction", unit: { [key]: "kmh" } } as any)
+      const made = QuantityCodec.make(Volumes as any, { write: "fraction", unit: { [key]: "kmh" } } as any)
       return Result.isFailure(made) ? made.failure.message : "made"
     }
     const hint = "a key of unit is a dimension as Dimension.format writes it (m, m·s^-1), not a unit"
@@ -123,7 +126,7 @@ describe("Quantity review findings", () => {
     // A rounding mode that is not one lists those that are, in a codec and in an operation
     const modes =
       "one of \"ceil\", \"floor\", \"to-zero\", \"from-zero\", \"half-ceil\", \"half-floor\", \"half-to-zero\", \"half-from-zero\", \"half-even\", \"half-odd\", \"unnecessary\""
-    const codec = Quantity.makeCodec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-up" as any } })
+    const codec = QuantityCodec.make(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-up" as any } })
     assertTrue(
       Result.isFailure(codec) && codec.failure.message.includes(`invalid rounding mode "half-up": ${modes}`),
       String(codec)
@@ -140,7 +143,7 @@ describe("Quantity review findings", () => {
     }
     assertTrue(thrown.includes(`invalid rounding mode "half-up": ${modes}`), thrown)
     // An amount in another notation points to the notations
-    const read = Quantity.decode("12,5 km", QuantitySI.vocabulary)
+    const read = QuantityCodec.decode("12,5 km", QuantitySI.vocabulary)
     strictEqual(
       written(read.pipe(Result.map(Quantity.format))),
       "failure: Invalid Quantity \"12,5 km\": invalid amount: this codec reads amounts written as \"1234.5\"; for another notation, make it with one of QuantityCodec.notations (en, fr, de, ch, si, in)"

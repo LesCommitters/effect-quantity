@@ -38,7 +38,7 @@ const codecMoves: ReadonlyArray<readonly [string, string]> = [
   "vocabulary"
 ].map((name) => [name, name] as const).concat([["make", "makeCodec"]])
 
-describe("the modules of 0.4", () => {
+describe("the modules of 0.5", () => {
   it("QuantityUnit exports the unit API with bare verbs", () => {
     deepStrictEqual(names(QuantityUnit), unitMoves.map(([name]) => name).sort())
   })
@@ -47,9 +47,8 @@ describe("the modules of 0.4", () => {
     deepStrictEqual(names(QuantityCodec), codecMoves.map(([name]) => name).sort())
   })
 
-  it("every moved name stays in Quantity as the same binding", () => {
-    for (const [name, old] of unitMoves) strictEqual((Quantity as any)[old], (QuantityUnit as any)[name], old)
-    for (const [name, old] of codecMoves) strictEqual((Quantity as any)[old], (QuantityCodec as any)[name], old)
+  it("no moved name stays in Quantity: the aliases deprecated in 0.4 are gone", () => {
+    for (const [, old] of [...unitMoves, ...codecMoves]) assertTrue(!(old in Quantity), old)
   })
 
   it("Quantity keeps its own make, multiply, divide, format, refine and Equivalence, on quantities", () => {
@@ -67,10 +66,10 @@ describe("the modules of 0.4", () => {
     }
   })
 
-  it("a unit's power of ten is its exponent; scale stays as its deprecated name", () => {
+  it("a unit's power of ten is its exponent, its deprecated name scale gone", () => {
     const k = QuantityUnit.make(QuantityUnit.one.dimension, 3)
     strictEqual(k.exponent, 3)
-    strictEqual(k.scale, 3)
+    assertTrue(!("scale" in k))
     strictEqual(QuantityUnit.toExponent(3) as unknown, 3)
     strictEqual(QuantityUnit.one.exponent, 0)
   })

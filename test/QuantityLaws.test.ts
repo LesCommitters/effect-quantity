@@ -6,27 +6,27 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityPoint, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal } from "effect"
 import * as fc from "fast-check"
 import { andThen, defined } from "./utils/outcome.ts"
 
 const n = (s: string) => BigDecimal.fromStringUnsafe(s)
-const define = <D extends Dimension.Exponents>(amount: string, unit: Quantity.Unit<D>) =>
-  defined(Quantity.defineUnit(Quantity.make(n(amount), unit)))
-const by = (k: string) => defined(Quantity.defineUnit(Quantity.make(n(k), Quantity.one)))
+const define = <D extends Dimension.Exponents>(amount: string, unit: QuantityUnit.Unit<D>) =>
+  defined(QuantityUnit.define(Quantity.make(n(amount), unit)))
+const by = (k: string) => defined(QuantityUnit.define(Quantity.make(n(k), QuantityUnit.one)))
 
-const m = Quantity.makeUnit(Dimension.make("m"))
-const s = Quantity.makeUnit(Dimension.make("s"))
+const m = QuantityUnit.make(Dimension.make("m"))
+const s = QuantityUnit.make(Dimension.make("s"))
 const lengths = [
   m,
-  Quantity.makeUnit(Dimension.make("m"), 3),
+  QuantityUnit.make(Dimension.make("m"), 3),
   define("1609.344", m),
   define("0.3048", m),
-  Quantity.divideUnit(m, by("3")),
-  Quantity.divideUnit(m, by("7"))
+  QuantityUnit.divide(m, by("3")),
+  QuantityUnit.divide(m, by("7"))
 ]
-const times = [s, define("60", s), define("3600", s), Quantity.divideUnit(s, by("3"))]
+const times = [s, define("60", s), define("3600", s), QuantityUnit.divide(s, by("3"))]
 
 const decimal = fc.tuple(fc.bigInt({ min: -(10n ** 9n), max: 10n ** 9n }), fc.integer({ min: 0, max: 3 }))
   .map(([digits, scale]) => BigDecimal.make(digits, scale))
@@ -37,7 +37,7 @@ const timeUnit = fc.constantFrom(...times)
 
 // Same value, written in the same unit
 const same = (x: Quantity.Quantity, y: Quantity.Quantity) =>
-  assertTrue(Quantity.equals(x, y) && Quantity.UnitEquivalence(x.unit, y.unit))
+  assertTrue(Quantity.equals(x, y) && QuantityUnit.Equivalence(x.unit, y.unit))
 
 // Amounts on both sides of the plain-number range: quotients computed in doubles and in long integers
 const wide = fc.tuple(fc.bigInt({ min: -(10n ** 20n), max: 10n ** 20n }), fc.integer({ min: -3, max: 3 }))
@@ -118,18 +118,18 @@ describe("Quantity: products are a functor", () => {
       if (!Quantity.isDefined(ca) || !Quantity.isDefined(cb)) return
       const product = Quantity.multiply(a, b)
       same(
-        defined(Quantity.convert(product, Quantity.multiplyUnit(u, v))),
+        defined(Quantity.convert(product, QuantityUnit.multiply(u, v))),
         Quantity.multiply(ca, cb)
       )
       // identity and composition of units
-      assertTrue(Quantity.UnitEquivalence(Quantity.multiplyUnit(u, Quantity.one), u))
+      assertTrue(QuantityUnit.Equivalence(QuantityUnit.multiply(u, QuantityUnit.one), u))
       assertTrue(
-        Quantity.UnitEquivalence(
-          Quantity.multiplyUnit(Quantity.multiplyUnit(u, v), u),
-          Quantity.multiplyUnit(u, Quantity.multiplyUnit(v, u))
+        QuantityUnit.Equivalence(
+          QuantityUnit.multiply(QuantityUnit.multiply(u, v), u),
+          QuantityUnit.multiply(u, QuantityUnit.multiply(v, u))
         )
       )
-      assertTrue(Quantity.UnitEquivalence(Quantity.multiplyUnit(u, Quantity.invertUnit(u)), Quantity.one))
+      assertTrue(QuantityUnit.Equivalence(QuantityUnit.multiply(u, QuantityUnit.invert(u)), QuantityUnit.one))
     }))
   })
 })
@@ -151,13 +151,13 @@ describe("Quantity: equality is a congruence", () => {
 })
 
 describe("QuantityPoint: affine operations are natural for affine conversions", () => {
-  const K = Quantity.makeUnit(Dimension.make("K"))
-  const degreeF = Quantity.divideUnit(define("5", K), by("9"))
+  const K = QuantityUnit.make(Dimension.make("K"))
+  const degreeF = QuantityUnit.divide(define("5", K), by("9"))
   const scales = [
     QuantityPoint.makeScale(K, Quantity.make(n("0"), K), "K"),
     QuantityPoint.makeScale(K, Quantity.make(n("273.15"), K), "°C"),
     QuantityPoint.makeScale(degreeF, Quantity.make(n("459.67"), degreeF), "°F"),
-    QuantityPoint.makeScale(Quantity.divideUnit(K, by("3")), Quantity.make(n("-7"), K), "°X")
+    QuantityPoint.makeScale(QuantityUnit.divide(K, by("3")), Quantity.make(n("-7"), K), "°X")
   ]
   const scale = fc.constantFrom(...scales)
   // points on their scale: the SI scales have absolute zero as their lowest point
@@ -251,7 +251,7 @@ describe("Quantity.pow", () => {
   it("agrees with repeated products, composes, and distributes over products", () => {
     fc.assert(fc.property(length, length, exponent, exponent, (a, b, m, n) => {
       if (n >= 0) {
-        let product: Quantity.Quantity = Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)
+        let product: Quantity.Quantity = Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one)
         for (let i = 0; i < n; i++) product = Quantity.multiply(product, a)
         eq(defined(power(a, n)), product)
         // (ab)^n = a^n b^n
@@ -268,31 +268,31 @@ describe("Quantity.pow", () => {
       const direct = power(a, n)
       const inverse = power(a, -n)
       if (Quantity.isDefined(direct) && Quantity.isDefined(inverse)) {
-        eq(Quantity.multiply(direct, inverse), Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one))
+        eq(Quantity.multiply(direct, inverse), Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one))
       }
     }))
   })
   it("is undefined only for a negative power of zero, an inverse with no finite decimal exact in its unit", () => {
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     const of = (n: bigint) => Quantity.make(BigDecimal.fromBigInt(n), m)
     assertTrue(!Quantity.isDefined(Quantity.pow(of(0n), -1)))
     // (3 m)^-1 × 3 m is exactly 1
     assertTrue(
       Quantity.equals(
         Quantity.multiply(defined(Quantity.pow(of(3n), -1)), of(3n)),
-        Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)
+        Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one)
       )
     )
     assertTrue(
       Quantity.equals(
         defined(Quantity.pow(of(0n), 0)),
-        Quantity.make(BigDecimal.fromBigInt(1n), Quantity.one)
+        Quantity.make(BigDecimal.fromBigInt(1n), QuantityUnit.one)
       )
     )
     assertTrue(
       Quantity.equals(
         defined(Quantity.pow(of(8n), -1)),
-        Quantity.make(BigDecimal.fromStringUnsafe("0.125"), Quantity.invertUnit(m))
+        Quantity.make(BigDecimal.fromStringUnsafe("0.125"), QuantityUnit.invert(m))
       )
     )
   })

@@ -1,10 +1,10 @@
-import { Dimension, Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityPoint, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, pipe } from "effect"
 import { describe, expect, it } from "tstyche"
 
 const amount = BigDecimal.fromBigInt(20n)
 const K = QuantitySI.units.K
-const m = Quantity.makeUnit(Dimension.make("m"))
+const m = QuantityUnit.make(Dimension.make("m"))
 const kelvins = Quantity.make(amount, K)
 const metres = Quantity.make(amount, m)
 const warm = QuantityPoint.makeUnsafe(amount, QuantitySI.celsius)

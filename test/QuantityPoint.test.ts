@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityPoint } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityPoint, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, pipe, Result } from "effect"
 import * as fc from "fast-check"
 import { defined } from "./utils/outcome.ts"
@@ -21,7 +21,7 @@ const mul = ([a, b]: Rational, [c, d]: Rational): Rational => reduce([a * c, b *
 const neg = ([a, b]: Rational): Rational => [-a, b]
 const cmp = ([a, b]: Rational, [c, d]: Rational) => Math.sign(Number(a * d - c * b))
 const ten = (k: number): Rational => k >= 0 ? [10n ** BigInt(k), 1n] : [1n, 10n ** BigInt(-k)]
-const factor = (u: Quantity.Unit): Rational => mul([u.numerator, u.denominator], ten(u.exponent))
+const factor = (u: QuantityUnit.Unit): Rational => mul([u.numerator, u.denominator], ten(u.exponent))
 const value = (q: Quantity.Quantity): Rational => mul(mul([q.amount.value, 1n], ten(-q.amount.scale)), factor(q.unit))
 const terminates = ([, d]: Rational) => {
   let q = d < 0n ? -d : d
@@ -33,12 +33,12 @@ const terminates = ([, d]: Rational) => {
 const absolute = (p: QuantityPoint.Point): Rational => add(value(p.offset), value(p.scale.origin))
 
 const n = (s: string) => BigDecimal.fromStringUnsafe(s)
-const K = Quantity.makeUnit(Dimension.make("K"))
-const define = (amount: string, unit: Quantity.Unit<{ readonly K: 1 }>) =>
-  defined(Quantity.defineUnit(Quantity.make(n(amount), unit)))
-const ninth = defined(Quantity.defineUnit(Quantity.make(n("9"), Quantity.one)))
-const degreeF = Quantity.divideUnit(define("5", K), ninth)
-const third = Quantity.divideUnit(K, defined(Quantity.defineUnit(Quantity.make(n("3"), Quantity.one))))
+const K = QuantityUnit.make(Dimension.make("K"))
+const define = (amount: string, unit: QuantityUnit.Unit<{ readonly K: 1 }>) =>
+  defined(QuantityUnit.define(Quantity.make(n(amount), unit)))
+const ninth = defined(QuantityUnit.define(Quantity.make(n("9"), QuantityUnit.one)))
+const degreeF = QuantityUnit.divide(define("5", K), ninth)
+const third = QuantityUnit.divide(K, defined(QuantityUnit.define(Quantity.make(n("3"), QuantityUnit.one))))
 const kelvin = QuantityPoint.makeScale(K, Quantity.make(n("0"), K), "K")
 const celsius = QuantityPoint.makeScale(K, Quantity.make(n("273.15"), K), "°C")
 const fahrenheit = QuantityPoint.makeScale(degreeF, Quantity.make(n("459.67"), degreeF), "°F")
@@ -174,7 +174,7 @@ describe("QuantityPoint", () => {
       "-459 °F"
     )
     // A scale of another dimension than its origin's or lowest point's is refused (from untyped code)
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     let refused = false
     try {
       QuantityPoint.makeScale(K, Quantity.make(n("1"), m) as any, "x")
@@ -186,7 +186,7 @@ describe("QuantityPoint", () => {
 
   it("does not add, scale, or mix points with quantities", () => {
     const p = QuantityPoint.makeUnsafe(n("20"), celsius)
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     // @ts-expect-error points are not quantities: two readings do not add
     void (() => Quantity.sum(p, p))
     // @ts-expect-error nor are they multiplied

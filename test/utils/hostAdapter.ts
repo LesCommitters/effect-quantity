@@ -1,5 +1,6 @@
 // The host's view of the library's values: printing, serialising and inspecting them, and the throwing twins
-import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import type { QuantityCodec } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Result, Schema } from "effect"
 import { inspect } from "node:util"
 import { check } from "./checks.ts"
@@ -19,7 +20,7 @@ export const hostValue = (q: Quantity.Quantity): void => {
     // past what can be written (an exponent past a million): it has no text to print
     return
   }
-  const unit = Quantity.formatUnit(q.unit)
+  const unit = QuantityUnit.format(q.unit)
   const json = { _id: "Quantity", amount: BigDecimal.format(q.amount), unit }
   check(
     String(q) === `Quantity(${text})` && JSON.stringify(q) === JSON.stringify(json) && inspect(q) === inspect(json),
@@ -34,7 +35,7 @@ export const hostValue = (q: Quantity.Quantity): void => {
     () => `${text}: its unit or dimension prints otherwise`
   )
   check(
-    Equal.equals(u, Quantity.makeUnit(d, u.exponent)) === (u.numerator === 1n && u.denominator === 1n) &&
+    Equal.equals(u, QuantityUnit.make(d, u.exponent)) === (u.numerator === 1n && u.denominator === 1n) &&
       !Equal.equals(u, d) && !Equal.equals(d, u) && Equal.equals(d, Dimension.parseUnsafe(Dimension.format(d))),
     () => `${text}: its unit or dimension equal to another kind of value`
   )
@@ -61,14 +62,14 @@ const dimensionFormatter = Schema.toFormatter(QuantitySchema.Dimension)
  * A vocabulary as the host shows it: its names, printed in the order they are serialised; each name a symbol it reads
  * as the unit serialised with it, and every unit it reads named (a symbol read in two spellings is named once)
  */
-export const hostVocabulary = (v: Quantity.Vocabulary<any>): void => {
-  const reads = v.units as Record<string, Quantity.Unit>
+export const hostVocabulary = (v: QuantityCodec.Vocabulary<any>): void => {
+  const reads = v.units as Record<string, QuantityUnit.Unit>
   const shown = (JSON.parse(JSON.stringify(v)) as { units: Record<string, string> }).units
   const named = Object.keys(shown)
   check(String(v) === `Vocabulary(${named.join(", ")})`, () => `${String(v)} prints otherwise`)
   check(
-    named.every((name) => reads[name] !== undefined && Quantity.formatUnit(reads[name]) === shown[name]) &&
-      Object.values(reads).every((u) => named.some((name) => Quantity.UnitEquivalence(reads[name], u))),
+    named.every((name) => reads[name] !== undefined && QuantityUnit.format(reads[name]) === shown[name]) &&
+      Object.values(reads).every((u) => named.some((name) => QuantityUnit.Equivalence(reads[name], u))),
     () => `${String(v)} serialises otherwise`
   )
 }

@@ -1,10 +1,17 @@
 import { describe, it } from "@effect/vitest"
 import { assertTrue, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantityPoint, QuantitySchema } from "@lescommitters/effect-quantity"
+import {
+  Dimension,
+  Quantity,
+  QuantityCodec,
+  QuantityPoint,
+  QuantitySchema,
+  QuantityUnit
+} from "@lescommitters/effect-quantity"
 import { BigDecimal, Equal, Hash, Result, Schema } from "effect"
 import { cpuNow } from "./utils/timing.ts"
 
-const V = Quantity.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
+const V = QuantityCodec.vocabulary({ EUR: { "€": 0, "k€": 3 }, m: {}, "1": { "%": -2 } })
 const fast = <A>(label: string, f: () => A): A => {
   const start = cpuNow()
   const result = f()
@@ -13,9 +20,9 @@ const fast = <A>(label: string, f: () => A): A => {
   return result
 }
 // A profile bounding exponents to 1000, below the default: what passes its bound is refused, fast
-const bounded1000 = Quantity.codec(V, { write: "fraction", read: { maximumExponent: 1000 } })
+const bounded1000 = QuantityCodec.codec(V, { write: "fraction", read: { maximumExponent: 1000 } })
 const refused = (input: string) => {
-  const result = fast(input, () => Quantity.decode(input, bounded1000))
+  const result = fast(input, () => QuantityCodec.decode(input, bounded1000))
   assertTrue(Result.isFailure(result), `${input} was read`)
   assertTrue(/power of ten|safe integer|exponent past/.test(result.failure.message), result.failure.message)
 }
@@ -26,21 +33,21 @@ describe("Quantity under attack", () => {
     refused("1 k€^99999999·€^-99999999")
     refused("1 k€^4000000000000000·€^-4000000000000000")
     refused("1 m/%^600")
-    assertTrue(Result.isFailure(Quantity.parseUnit("%^501", bounded1000)))
-    assertTrue(Result.isSuccess(Quantity.decode("1 %^500", bounded1000)))
+    assertTrue(Result.isFailure(QuantityUnit.parse("%^501", bounded1000)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 %^500", bounded1000)))
     // the default bound, 10 000: a unit's exponent (at most 1000) keeps % within it
-    assertTrue(Result.isSuccess(Quantity.decode("1 %^1000", V)))
-    assertTrue(Result.isSuccess(Quantity.decode("1 k€^2·€^-2", V)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 %^1000", V)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 k€^2·€^-2", V)))
   })
 
   it("reads what a profile allows past the default bounds", () => {
-    const T = Quantity.vocabulary({ EUR: { "€": 0, "T€": 12 }, "1": { "%": -2 } })
-    const wide = Quantity.codec(T, { write: "fraction", read: { maximumExponent: 100_000 } })
+    const T = QuantityCodec.vocabulary({ EUR: { "€": 0, "T€": 12 }, "1": { "%": -2 } })
+    const wide = QuantityCodec.codec(T, { write: "fraction", read: { maximumExponent: 100_000 } })
     // a unit's power of ten past the default bound (10^10800), its exponents within 1000
-    assertTrue(Result.isFailure(Quantity.decode("1 T€^900", T)))
-    assertTrue(Result.isSuccess(Quantity.decode("1 T€^900", wide)))
+    assertTrue(Result.isFailure(QuantityCodec.decode("1 T€^900", T)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 T€^900", wide)))
     // a unit's exponent is at most 1000, whatever the profile
-    assertTrue(Result.isFailure(Quantity.decode("1 %^1001", wide)))
+    assertTrue(Result.isFailure(QuantityCodec.decode("1 %^1001", wide)))
   })
 
   it("decodes only bounded quantities from JSON", () => {
@@ -56,61 +63,67 @@ describe("Quantity under attack", () => {
 
   it("keeps the worst bounded operations fast", () => {
     const eur = (text: string) =>
-      Result.getOrThrow(Quantity.refine(Quantity.decodeUnsafe(text, V), Dimension.make("EUR")))
+      Result.getOrThrow(Quantity.refine(QuantityCodec.decodeUnsafe(text, V), Dimension.make("EUR")))
     const big = eur("1e1000 €")
     const small = eur("1e-1000 k€")
     fast("sum of extremes", () => Quantity.sum(big, small))
     fast("compare extremes", () => Quantity.isLessThan(small, big))
-    fast("format extremes", () => Quantity.encode(Quantity.sum(big, small), Quantity.codec(V, { write: "fraction" })))
+    fast(
+      "format extremes",
+      () => QuantityCodec.encode(Quantity.sum(big, small), QuantityCodec.codec(V, { write: "fraction" }))
+    )
     const digits = eur("9".repeat(990) + " €")
     fast("exact ratio of long amounts", () => Quantity.ratio(digits, eur("7".repeat(989) + "3 €")))
   })
 })
 
 describe("Quantity under attack, round 2", () => {
-  const SIV = Quantity.vocabulary({
+  const SIV = QuantityCodec.vocabulary({
     m: { km: 3, nm: -9, mi: "1609.344" },
     s: { min: "60", h: "3600" },
     "1": { "%": -2 }
   })
-  const read = (text: string, codec: Quantity.Decoder = SIV) => Quantity.decodeUnsafe(text, codec)
-  const encoded = (q: Quantity.Quantity, codec: Quantity.Encoder) => Quantity.encode(q, codec)
+  const read = (text: string, codec: QuantityCodec.Decoder = SIV) => QuantityCodec.decodeUnsafe(text, codec)
+  const encoded = (q: Quantity.Quantity, codec: QuantityCodec.Encoder) => QuantityCodec.encode(q, codec)
 
   it("merges keep each unit's exact factor", () => {
-    const merged = Result.getOrThrow(Quantity.merge(SIV, Quantity.vocabulary({ EUR: { "€": 0 } })))
+    const merged = Result.getOrThrow(QuantityCodec.merge(SIV, QuantityCodec.vocabulary({ EUR: { "€": 0 } })))
     for (const text of ["1 h", "1 min", "1 mi", "3 km"]) {
       assertTrue(Quantity.equals(read(text, merged), read(text)), text)
     }
   })
 
   it("writes zero once, and in its base unit when compacting", () => {
-    const tens = Quantity.codec(SIV, { write: { scale: -1, mode: "half-even" }, read: Quantity.readings.strict })
+    const tens = QuantityCodec.codec(SIV, {
+      write: { scale: -1, mode: "half-even" },
+      read: QuantityCodec.readings.strict
+    })
     const zero = encoded(read("3 m"), tens)
     assertTrue(Result.isSuccess(zero) && zero.success === "0 m")
-    assertTrue(Result.isSuccess(Quantity.decode("0 m", tens)))
-    const compact = encoded(read("0 m"), Quantity.codec(SIV, { write: "fraction", unit: "compact" }))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("0 m", tens)))
+    const compact = encoded(read("0 m"), QuantityCodec.codec(SIV, { write: "fraction", unit: "compact" }))
     assertTrue(Result.isSuccess(compact) && compact.success === "0 m")
   })
 
   it("never writes a text its own codec refuses", () => {
-    const short = Quantity.codec(SIV, { write: "fraction", read: { maximumLength: 6 } })
+    const short = QuantityCodec.codec(SIV, { write: "fraction", read: { maximumLength: 6 } })
     assertTrue(Result.isFailure(encoded(read("123456 m"), short)))
     assertTrue(
       Result.isFailure(
         encoded(
           read("5 %").pipe(Quantity.times(0)),
-          Quantity.codec(Quantity.vocabulary({ m: {} }), { write: "fraction", read: { unitless: false } })
+          QuantityCodec.codec(QuantityCodec.vocabulary({ m: {} }), { write: "fraction", read: { unitless: false } })
         )
       )
     )
-    const bounded = Quantity.codec(SIV, { write: "fraction", read: { maximumExponent: 1 } })
+    const bounded = QuantityCodec.codec(SIV, { write: "fraction", read: { maximumExponent: 1 } })
     const written = encoded(read("5 nm^2"), bounded)
-    assertTrue(Result.isSuccess(written) && Result.isSuccess(Quantity.decode(written.success, bounded)))
+    assertTrue(Result.isSuccess(written) && Result.isSuccess(QuantityCodec.decode(written.success, bounded)))
     // A preferred unit that starts like a number would read as more of the amount
     let refusedPreferred = false
     try {
       // @ts-expect-error a preferred unit is checked at runtime too
-      Quantity.codec(SIV, { group: " ", unit: { "s^-1": "1/s" } })
+      QuantityCodec.codec(SIV, { group: " ", unit: { "s^-1": "1/s" } })
     } catch {
       refusedPreferred = true
     }
@@ -118,15 +131,15 @@ describe("Quantity under attack, round 2", () => {
   })
 
   it("refuses unit exponents past the bound, and later compound parts not less than one of the unit before", () => {
-    assertTrue(Result.isFailure(Quantity.decode("5 m^1001", SIV)))
-    assertTrue(Result.isSuccess(Quantity.decode("5 m^1000", SIV)))
-    const compound = Quantity.codec(SIV, { write: "fraction", read: { compound: true } })
-    assertTrue(Result.isFailure(Quantity.decode("1 h 70 min", compound)))
-    assertTrue(Result.isSuccess(Quantity.decode("1 h 59 min", compound)))
+    assertTrue(Result.isFailure(QuantityCodec.decode("5 m^1001", SIV)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("5 m^1000", SIV)))
+    const compound = QuantityCodec.codec(SIV, { write: "fraction", read: { compound: true } })
+    assertTrue(Result.isFailure(QuantityCodec.decode("1 h 70 min", compound)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("1 h 59 min", compound)))
   })
 
   it("compares, sums and raises far-apart or huge amounts fast, never for seconds", () => {
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     const tiny = Quantity.make(BigDecimal.make(1n, 1e9), m)
     const one = Quantity.make(BigDecimal.make(1n, 0), m)
     fast("order", () => assertTrue(Quantity.Order(tiny, one) === -1 && !Quantity.equals(tiny, one)))
@@ -141,73 +154,75 @@ describe("Quantity under attack, round 2", () => {
   })
 
   it("refuses a unit whose exact factor grows past its bound, at once", () => {
-    const J = Quantity.vocabulary({ J: { eV: "0.0000000000000000001602176634" } })
+    const J = QuantityCodec.vocabulary({ J: { eV: "0.0000000000000000001602176634" } })
     const text = "1 " + "eV⁹⁹⁹·".repeat(140) + "eV"
-    fast("eV product", () => assertTrue(Result.isFailure(Quantity.decode(text, J))))
+    fast("eV product", () => assertTrue(Result.isFailure(QuantityCodec.decode(text, J))))
   })
 })
 
 describe("Quantity under attack, round 3", () => {
-  const SIV = Quantity.vocabulary({ m: { cm: -2, km: 3 }, s: { ms: -3, min: "60" }, EUR: { "€": 0 } })
+  const SIV = QuantityCodec.vocabulary({ m: { cm: -2, km: 3 }, s: { ms: -3, min: "60" }, EUR: { "€": 0 } })
 
   it("refuses symbols and dimension names that would read as part of an amount", () => {
     for (
       const definition of [{ GAS: { CO2: 0 } }, { L: { e3: 3 } }, { L: { "m-1": 0 } }, { CO2: {} }, { L: { "2x": 0 } }]
     ) {
-      assertTrue(Result.isFailure(Quantity.makeVocabulary(definition)), JSON.stringify(definition))
+      assertTrue(Result.isFailure(QuantityCodec.makeVocabulary(definition)), JSON.stringify(definition))
     }
   })
 
   it("reads a unit attached before the amount only when it cannot be a power", () => {
-    for (const text of ["cm3", "ms2", "m2", "-m5"]) assertTrue(Result.isFailure(Quantity.decode(text, SIV)), text)
-    assertTrue(Result.isSuccess(Quantity.decode("m 2", SIV)))
-    assertTrue(Result.isSuccess(Quantity.decode("€12", SIV)))
+    for (const text of ["cm3", "ms2", "m2", "-m5"]) assertTrue(Result.isFailure(QuantityCodec.decode(text, SIV)), text)
+    assertTrue(Result.isSuccess(QuantityCodec.decode("m 2", SIV)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("€12", SIV)))
   })
 
   it("refuses a grouped integer starting with 0", () => {
-    const en = Quantity.codec(SIV, { ...Quantity.notations.en, write: "fraction" })
+    const en = QuantityCodec.codec(SIV, { ...QuantityCodec.notations.en, write: "fraction" })
     for (const text of ["0,500 m", "00,500 m", "01,234 m"]) {
-      assertTrue(Result.isFailure(Quantity.decode(text, en)), text)
+      assertTrue(Result.isFailure(QuantityCodec.decode(text, en)), text)
     }
-    assertTrue(Result.isSuccess(Quantity.decode("0.5 m", en)))
+    assertTrue(Result.isSuccess(QuantityCodec.decode("0.5 m", en)))
     assertTrue(
-      Result.isFailure(Quantity.decode("0.500 m", Quantity.codec(SIV, { ...Quantity.notations.de, write: "fraction" })))
+      Result.isFailure(
+        QuantityCodec.decode("0.500 m", QuantityCodec.codec(SIV, { ...QuantityCodec.notations.de, write: "fraction" }))
+      )
     )
   })
 
   it("reads the fractions a strict codec writes", () => {
-    const c = Quantity.codec(SIV, {
-      ...Quantity.notations.en,
+    const c = QuantityCodec.codec(SIV, {
+      ...QuantityCodec.notations.en,
       write: "fraction",
       unit: { s: "min" },
-      read: Quantity.readings.strict
+      read: QuantityCodec.readings.strict
     })
-    const written = Quantity.encode(Quantity.decodeUnsafe("1234567 s", SIV), c)
-    assertTrue(Result.isSuccess(written) && Result.isSuccess(Quantity.decode(written.success, c)))
+    const written = QuantityCodec.encode(QuantityCodec.decodeUnsafe("1234567 s", SIV), c)
+    assertTrue(Result.isSuccess(written) && Result.isSuccess(QuantityCodec.decode(written.success, c)))
   })
 
   it("refuses any-case reading where symbols share a capital", () => {
     for (const symbols of [{ "ς": 0, "σ": 3 }, { "ß": 0, ss: 3 }, { "ı": 0, i: 3 }, { "θ": 0, "ϑ": 3 }]) {
-      const V = Quantity.vocabulary({ L: symbols } as any)
+      const V = QuantityCodec.vocabulary({ L: symbols } as any)
       assertTrue(
-        Result.isFailure(Quantity.makeCodec(V as any, { write: "fraction", read: { anyCase: true } } as any)),
+        Result.isFailure(QuantityCodec.make(V as any, { write: "fraction", read: { anyCase: true } } as any)),
         JSON.stringify(symbols)
       )
     }
   })
 
   it("raises units to integer powers only, failing with QuantityError", () => {
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     for (const n of [1.5, NaN, Infinity]) {
-      const r = Result.try(() => Quantity.powUnit(m, n as 2))
+      const r = Result.try(() => QuantityUnit.pow(m, n as 2))
       assertTrue(Result.isFailure(r) && Quantity.isQuantityError(r.failure))
     }
   })
 })
 
 describe("Quantity under attack, round 4", () => {
-  const L = Quantity.vocabulary({ L: { m: 0, km: 3, ft: "0.3048", mi: "1609.344" }, T: { s: 0 } })
-  const unit = (s: string) => Result.getOrThrow(Quantity.parseUnit(s, L))
+  const L = QuantityCodec.vocabulary({ L: { m: 0, km: 3, ft: "0.3048", mi: "1609.344" }, T: { s: 0 } })
+  const unit = (s: string) => Result.getOrThrow(QuantityUnit.parse(s, L))
   // Lengths, their dimension known at compile time
   const q = (amount: BigDecimal.BigDecimal, s: string) =>
     Result.getOrThrow(Quantity.refine(Quantity.make(amount, unit(s)), Dimension.make("L")))
@@ -222,13 +237,15 @@ describe("Quantity under attack, round 4", () => {
   it("ratio and ratioRounded of amounts far apart are fast, and exact", () => {
     const far = q(BigDecimal.make(1n, 1_000_000), "m")
     const r = fast("ratio", () => Quantity.ratio(far, one))
-    assertTrue(Quantity.isDefined(r) && Equal.equals(r, Quantity.make(BigDecimal.make(1n, 1_000_000), Quantity.one)))
+    assertTrue(
+      Quantity.isDefined(r) && Equal.equals(r, Quantity.make(BigDecimal.make(1n, 1_000_000), QuantityUnit.one))
+    )
     const rr = fast("ratioRounded", () => Quantity.ratioRounded(far, one, { scale: 3, mode: "half-even" }))
     assertTrue(Quantity.isDefined(rr) && BigDecimal.isZero(rr))
     const mixed = Quantity.ratio(q(BigDecimal.fromBigInt(3n), "mi"), q(BigDecimal.fromBigInt(2n), "km"))
     assertTrue(
       Quantity.isDefined(mixed) &&
-        Equal.equals(mixed, Quantity.make(BigDecimal.fromStringUnsafe("2.414016"), Quantity.one))
+        Equal.equals(mixed, Quantity.make(BigDecimal.fromStringUnsafe("2.414016"), QuantityUnit.one))
     )
     // 1 km / 1 ft has no finite decimal: exact all the same, 0.3048 of it is 1000
     const kmPerFoot = fast(
@@ -238,13 +255,13 @@ describe("Quantity under attack, round 4", () => {
     assertTrue(Quantity.isDefined(kmPerFoot))
     assertTrue(Equal.equals(
       Quantity.timesBigDecimal(kmPerFoot, BigDecimal.fromStringUnsafe("0.3048")),
-      Quantity.make(BigDecimal.fromBigInt(1000n), Quantity.one)
+      Quantity.make(BigDecimal.fromBigInt(1000n), QuantityUnit.one)
     ))
   })
 
   it("convertRounded refuses a rounding scale past the digits it can align, whatever its sign", () => {
     for (const scale of [1_000_001, -1_000_001, 9e15]) {
-      const r = Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
+      const r = Quantity.convertRounded(one, Result.getOrThrow(QuantityUnit.refine(unit("km"), Dimension.make("L"))), {
         scale,
         mode: "floor"
       })
@@ -252,7 +269,7 @@ describe("Quantity under attack, round 4", () => {
     }
     // a scale that is no whole number is outside the domain, not beyond the range (quantity-spec I20)
     for (const scale of [1.5, Number.NaN]) {
-      const r = Quantity.convertRounded(one, Result.getOrThrow(Quantity.refineUnit(unit("km"), Dimension.make("L"))), {
+      const r = Quantity.convertRounded(one, Result.getOrThrow(QuantityUnit.refine(unit("km"), Dimension.make("L"))), {
         scale,
         mode: "floor"
       })
@@ -285,16 +302,16 @@ describe("Quantity under attack, round 4", () => {
 
   it("refuses symbols and dimension names holding an invisible character", () => {
     for (const symbol of ["m­", "m‎", "m‮", "m\u0007", "m️", "⁠m"]) {
-      assertTrue(Result.isFailure(Quantity.makeVocabulary({ L: { [symbol]: 0 } })), JSON.stringify(symbol))
-      assertTrue(Result.isFailure(Quantity.makeVocabulary({ [symbol]: { x: 0 } })), JSON.stringify(symbol))
+      assertTrue(Result.isFailure(QuantityCodec.makeVocabulary({ L: { [symbol]: 0 } })), JSON.stringify(symbol))
+      assertTrue(Result.isFailure(QuantityCodec.makeVocabulary({ [symbol]: { x: 0 } })), JSON.stringify(symbol))
     }
-    assertTrue(Result.isSuccess(Quantity.makeVocabulary({ L: { "é": 0, "Å": 1 } })))
+    assertTrue(Result.isSuccess(QuantityCodec.makeVocabulary({ L: { "é": 0, "Å": 1 } })))
   })
 })
 
 describe("Quantity under attack, round 5", () => {
-  const L = Quantity.vocabulary({ m: { km: 3, mm: -3 }, N: { kN: 3 }, J: { kWh: "3600000" } })
-  const unit = (s: string) => Result.getOrThrow(Quantity.parseUnit(s, L))
+  const L = QuantityCodec.vocabulary({ m: { km: 3, mm: -3 }, N: { kN: 3 }, J: { kWh: "3600000" } })
+  const unit = (s: string) => Result.getOrThrow(QuantityUnit.parse(s, L))
   // Lengths, their dimension known at compile time
   const q = (amount: string, s: string) =>
     Result.getOrThrow(Quantity.refine(Quantity.make(BigDecimal.fromStringUnsafe(amount), unit(s)), Dimension.make("m")))
@@ -319,16 +336,18 @@ describe("Quantity under attack, round 5", () => {
 
   it("compact units are the compact units of the amounts written: fixed points", () => {
     const whole = Result.getOrThrow(
-      Quantity.makeCodec(L, { unit: "compact", write: { scale: 0, mode: "half-even" } })
+      QuantityCodec.make(L, { unit: "compact", write: { scale: 0, mode: "half-even" } })
     )
-    deepStrictEqualText(Result.getOrThrow(Quantity.encode(q("999.6", "m"), whole)), "1 km")
-    deepStrictEqualText(Result.getOrThrow(Quantity.encode(q("0.0004", "mm"), whole)), "0 m")
-    const compact = Result.getOrThrow(Quantity.makeCodec(L, { write: "fraction", unit: "compact" }))
-    const perKm = Result.getOrThrow(Quantity.decode("12 kWh/km", compact))
-    const written = Result.getOrThrow(Quantity.encode(perKm, compact))
-    const again = Result.getOrThrow(Quantity.encode(Result.getOrThrow(Quantity.decode(written, compact)), compact))
+    deepStrictEqualText(Result.getOrThrow(QuantityCodec.encode(q("999.6", "m"), whole)), "1 km")
+    deepStrictEqualText(Result.getOrThrow(QuantityCodec.encode(q("0.0004", "mm"), whole)), "0 m")
+    const compact = Result.getOrThrow(QuantityCodec.make(L, { write: "fraction", unit: "compact" }))
+    const perKm = Result.getOrThrow(QuantityCodec.decode("12 kWh/km", compact))
+    const written = Result.getOrThrow(QuantityCodec.encode(perKm, compact))
+    const again = Result.getOrThrow(
+      QuantityCodec.encode(Result.getOrThrow(QuantityCodec.decode(written, compact)), compact)
+    )
     deepStrictEqualText(again, written)
-    const tens = Quantity.makeCodec(L, { unit: "compact", write: { scale: -1, mode: "half-even" } })
+    const tens = QuantityCodec.make(L, { unit: "compact", write: { scale: -1, mode: "half-even" } })
     assertTrue(Result.isFailure(tens))
   })
 })
@@ -338,17 +357,17 @@ function deepStrictEqualText(a: string, b: string) {
 }
 
 describe("Quantity under attack, round 6", () => {
-  const V = Quantity.vocabulary({ m: { km: 3, mm: -3, third: "1/3" } })
-  const fixedPoint = (codec: Quantity.Codec, text: string, written: string) => {
-    const first = Result.getOrThrow(Quantity.encode(Result.getOrThrow(Quantity.decode(text, codec)), codec))
+  const V = QuantityCodec.vocabulary({ m: { km: 3, mm: -3, third: "1/3" } })
+  const fixedPoint = (codec: QuantityCodec.Codec, text: string, written: string) => {
+    const first = Result.getOrThrow(QuantityCodec.encode(Result.getOrThrow(QuantityCodec.decode(text, codec)), codec))
     deepStrictEqualText(first, written)
-    const again = Result.getOrThrow(Quantity.encode(Result.getOrThrow(Quantity.decode(first, codec)), codec))
+    const again = Result.getOrThrow(QuantityCodec.encode(Result.getOrThrow(QuantityCodec.decode(first, codec)), codec))
     deepStrictEqualText(again, first)
   }
 
   it("a compact zero is written in the base unit, whatever the unit the value is held in", () => {
     const whole = Result.getOrThrow(
-      Quantity.makeCodec(V, { unit: "compact", write: { scale: 0, mode: "half-even" } })
+      QuantityCodec.make(V, { unit: "compact", write: { scale: 0, mode: "half-even" } })
     )
     // compact depends on the value only (quantity-spec D65): 1/30 m is 33 mm, whatever unit held it
     fixedPoint(whole, "0.1 third", "33 mm")
@@ -357,12 +376,12 @@ describe("Quantity under attack, round 6", () => {
 
   it("fractions are written from their value alone, as a fixed point", () => {
     // a writing is a function of the value (quantity-spec D78): equal values read from any unit, one text
-    const fractions = Result.getOrThrow(Quantity.makeCodec(V, { write: "fraction" }))
+    const fractions = Result.getOrThrow(QuantityCodec.make(V, { write: "fraction" }))
     fixedPoint(fractions, "1/3 km", "1000/3 m")
     fixedPoint(fractions, "1000/3 m", "1000/3 m")
     fixedPoint(fractions, "1000 third", "1000/3 m")
     fixedPoint(fractions, "1/7 m", "1/7 m")
-    const inKm = Result.getOrThrow(Quantity.makeCodec(V, { write: "fraction", unit: { m: "km" } }))
+    const inKm = Result.getOrThrow(QuantityCodec.make(V, { write: "fraction", unit: { m: "km" } }))
     fixedPoint(inKm, "1000/3 m", "1/3 km")
   })
 })
@@ -379,7 +398,7 @@ describe("Quantity under attack, round 7", () => {
 describe("Quantity under attack, round 8", () => {
   it("the JSON codec writes only amounts its reader takes, bounded in normal form", () => {
     const json = Schema.toCodecJson(QuantitySchema.Quantity)
-    const m = Quantity.makeUnit(Dimension.make("m"))
+    const m = QuantityUnit.make(Dimension.make("m"))
     const far = Quantity.make(BigDecimal.make(10n ** 999n, -5), m)
     assertTrue(Result.isFailure(Result.try(() => Schema.encodeUnknownSync(json)(far))))
     const near = Quantity.make(BigDecimal.make(10n ** 999n, 1), m)
@@ -390,7 +409,7 @@ describe("Quantity under attack, round 8", () => {
 
 describe("Quantity under attack, round 9", () => {
   it("zero aligns with any amount at once, however far its exponent", () => {
-    const eur = Quantity.makeUnit(Dimension.make("EUR"))
+    const eur = QuantityUnit.make(Dimension.make("EUR"))
     const tiny = Quantity.make(BigDecimal.make(1n, 1e9), eur)
     const zero = Quantity.make(BigDecimal.make(0n, 0), eur)
     const start = cpuNow()
@@ -401,14 +420,14 @@ describe("Quantity under attack, round 9", () => {
 })
 
 describe("Quantity under attack, round 10", () => {
-  const k = Quantity.makeUnit(Dimension.make("K"))
+  const k = QuantityUnit.make(Dimension.make("K"))
   it("zero aligns at once with an amount in a unit far from its own", () => {
-    const far = Quantity.make(BigDecimal.make(1n, 0), Quantity.makeUnit(Dimension.make("K"), 1_000_000_000))
+    const far = Quantity.make(BigDecimal.make(1n, 0), QuantityUnit.make(Dimension.make("K"), 1_000_000_000))
     const zero = Quantity.make(BigDecimal.make(0n, 0), k)
     assertTrue(Quantity.equals(Quantity.sum(far, zero), far))
   })
   it("a product's exponent past a safe integer is refused with a QuantityError", () => {
-    const y = Quantity.make(BigDecimal.make(1n, 2 ** 50), Quantity.one)
+    const y = Quantity.make(BigDecimal.make(1n, 2 ** 50), QuantityUnit.one)
     let thrown: unknown
     try {
       Quantity.multiply(y, y)
@@ -428,7 +447,7 @@ describe("Quantity under attack, round 10", () => {
 })
 
 describe("Quantity under attack, round 11", () => {
-  const m = Quantity.makeUnit(Dimension.make("m"))
+  const m = QuantityUnit.make(Dimension.make("m"))
   const quantityError = (f: () => unknown): boolean => {
     try {
       f()
@@ -461,24 +480,24 @@ describe("Quantity under attack, round 11", () => {
       assertTrue(written)
     }
     assertTrue(quantityError(() => at(1n, 2 ** 50 + 1)))
-    const far = Quantity.toScale(2 ** 51)
-    assertTrue(Quantity.isDefined(far) && quantityError(() => Quantity.makeUnit(Dimension.make("m"), far)))
+    const far = QuantityUnit.toExponent(2 ** 51)
+    assertTrue(Quantity.isDefined(far) && quantityError(() => QuantityUnit.make(Dimension.make("m"), far)))
   })
   it("a unit's power is bounded before it is computed, small factors included", () => {
-    const three = Quantity.defineUnit(Quantity.make(BigDecimal.fromBigInt(3n), m))
+    const three = QuantityUnit.define(Quantity.make(BigDecimal.fromBigInt(3n), m))
     if (!Quantity.isDefined(three)) throw new Error("3 m defines a unit")
     const start = cpuNow()
-    assertTrue(quantityError(() => Quantity.powUnit(three, 1_000_000_000)))
+    assertTrue(quantityError(() => QuantityUnit.pow(three, 1_000_000_000)))
     assertTrue(cpuNow() - start < 1000)
   })
   it("a dimension's exponent past the safe integers is a QuantityError in unit arithmetic", () => {
-    const huge = Quantity.makeUnit(Result.getOrThrow(Dimension.parse("m^9007199254740991")))
-    assertTrue(quantityError(() => Quantity.multiplyUnit(huge, m)))
+    const huge = QuantityUnit.make(Result.getOrThrow(Dimension.parse("m^9007199254740991")))
+    assertTrue(quantityError(() => QuantityUnit.multiply(huge, m)))
   })
 })
 
 describe("Quantity under attack, round 12", () => {
-  const m = Quantity.makeUnit(Dimension.make("m"))
+  const m = QuantityUnit.make(Dimension.make("m"))
   const quantityError = (f: () => unknown): boolean => {
     try {
       f()
@@ -488,30 +507,33 @@ describe("Quantity under attack, round 12", () => {
     }
   }
   it("defined units keep their scale within ±2^50", () => {
-    const scale = Quantity.toScale(2 ** 50)
+    const scale = QuantityUnit.toExponent(2 ** 50)
     if (!Quantity.isDefined(scale)) throw new Error("2^50 is a scale")
-    const edge = Quantity.makeUnit(Dimension.make("m"), scale)
-    assertTrue(quantityError(() => Quantity.defineUnit(Quantity.make(BigDecimal.make(1n, -(2 ** 50)), edge))))
+    const edge = QuantityUnit.make(Dimension.make("m"), scale)
+    assertTrue(quantityError(() => QuantityUnit.define(Quantity.make(BigDecimal.make(1n, -(2 ** 50)), edge))))
   })
   it("vocabulary scales stay within ±2^50", () => {
-    assertTrue(Result.isFailure(Quantity.makeVocabulary({ m: { a: 2 ** 51 } })))
+    assertTrue(Result.isFailure(QuantityCodec.makeVocabulary({ m: { a: 2 ** 51 } })))
   })
   it("a fraction's power of ten is bounded with its digits, so it is written at once", () => {
-    const third = Quantity.defineUnit(Quantity.make(BigDecimal.make(3n, 1_000_000), m))
+    const third = QuantityUnit.define(Quantity.make(BigDecimal.make(3n, 1_000_000), m))
     if (!Quantity.isDefined(third)) throw new Error("3e-1000000 m defines a unit")
     const start = cpuNow()
-    assertTrue(quantityError(() => Quantity.invertUnit(third)))
+    assertTrue(quantityError(() => QuantityUnit.invert(third)))
     assertTrue(cpuNow() - start < 1000)
   })
 })
 
 describe("Quantity under attack, round 13", () => {
-  const m = Quantity.makeUnit(Dimension.make("m"))
+  const m = QuantityUnit.make(Dimension.make("m"))
   it("a codec refuses an amount whose text would pass its length before writing any of it", () => {
-    const codec = Quantity.codec(Quantity.vocabulary({ m: {} }), { ...Quantity.notations.fr, write: "fraction" })
+    const codec = QuantityCodec.codec(QuantityCodec.vocabulary({ m: {} }), {
+      ...QuantityCodec.notations.fr,
+      write: "fraction"
+    })
     const start = cpuNow()
-    assertTrue(Result.isFailure(Quantity.encode(Quantity.make(BigDecimal.make(1n, 2 ** 30), m), codec)))
-    assertTrue(Result.isFailure(Quantity.encode(Quantity.make(BigDecimal.make(1n, -(2 ** 30)), m), codec)))
+    assertTrue(Result.isFailure(QuantityCodec.encode(Quantity.make(BigDecimal.make(1n, 2 ** 30), m), codec)))
+    assertTrue(Result.isFailure(QuantityCodec.encode(Quantity.make(BigDecimal.make(1n, -(2 ** 30)), m), codec)))
     assertTrue(cpuNow() - start < 1000)
   })
   it("sumAll gives one outcome in every order of its terms", () => {
@@ -526,8 +548,8 @@ describe("Quantity under attack, round 13", () => {
 
 describe("Quantity under attack, round 14", () => {
   it("equal values are made or refused alike, however their digits and units write them", () => {
-    const m = Quantity.makeUnit(Dimension.make("m"))
-    const km = Quantity.makeUnit(Dimension.make("m"), 3)
+    const m = QuantityUnit.make(Dimension.make("m"))
+    const km = QuantityUnit.make(Dimension.make("m"), 3)
     const L = 2 ** 50
     const fate = (f: () => unknown): string => {
       try {

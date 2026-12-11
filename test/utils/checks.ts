@@ -1,5 +1,5 @@
 // The runner's own checks, beside the specification's cases: each counted, each failure named
-import { Quantity } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityUnit } from "@lescommitters/effect-quantity"
 
 export const runnerChecks = { support: 0, violations: [] as Array<string> }
 
@@ -14,7 +14,7 @@ export const check = (ok: boolean, what: () => string) => {
 
 // One quantity and another: the same value in the same unit
 export const same = (x: Quantity.Quantity, y: Quantity.Quantity): boolean =>
-  Quantity.equals(x as any, y as any) && Quantity.UnitEquivalence(x.unit, y.unit)
+  Quantity.equals(x as any, y as any) && QuantityUnit.Equivalence(x.unit, y.unit)
 
 // The runner invents no check of its own: each it holds is a case or a property of the specification. The adapters
 // hold entries-agree (quantity-spec D76): each case's outcome is the same through every entry point the library

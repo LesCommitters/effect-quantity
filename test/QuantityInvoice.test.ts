@@ -4,14 +4,14 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { Dimension, Quantity, QuantitySchema } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantityCodec, QuantitySchema, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Result, Schema } from "effect"
 import { defined } from "./utils/outcome.ts"
 
 // What the application talks about: euros, seats, and rates in percent
-const Billing = Quantity.vocabulary({ EUR: { "€": 0 }, seat: {}, "1": { "%": -2 } })
-const french = Quantity.codec(Billing, {
-  ...Quantity.notations.fr,
+const Billing = QuantityCodec.vocabulary({ EUR: { "€": 0 }, seat: {}, "1": { "%": -2 } })
+const french = QuantityCodec.codec(Billing, {
+  ...QuantityCodec.notations.fr,
   write: { EUR: { scale: 2, mode: "half-even" }, "*": "fraction" }
 })
 
@@ -44,7 +44,7 @@ describe("an invoice, end to end", () => {
     const cent = Quantity.make(BigDecimal.fromStringUnsafe("0.01"), Billing.units["€"])
     const due = defined(Quantity.round(total, { quantum: cent, mode: "half-even" }))
 
-    const write = (q: Quantity.Quantity) => Result.getOrThrow(Quantity.encode(q, french))
+    const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, french))
     strictEqual(write(gross), "1\u202F476,00 €")
     strictEqual(write(due), "1\u202F549,80 €")
 
@@ -60,9 +60,9 @@ describe("an invoice, end to end", () => {
 
 describe("Quantity: exchange rates are quantities, not unit factors", () => {
   it("converts currencies through a dated rate, checked by dimension", () => {
-    const EUR = Quantity.makeUnit(Dimension.make("EUR"))
-    const USD = Quantity.makeUnit(Dimension.make("USD"))
-    const rate = Quantity.make(BigDecimal.fromStringUnsafe("1.0825"), Quantity.divideUnit(USD, EUR))
+    const EUR = QuantityUnit.make(Dimension.make("EUR"))
+    const USD = QuantityUnit.make(Dimension.make("USD"))
+    const rate = Quantity.make(BigDecimal.fromStringUnsafe("1.0825"), QuantityUnit.divide(USD, EUR))
     const price = Quantity.make(BigDecimal.fromStringUnsafe("200"), EUR)
     const dollars = Quantity.multiply(price, rate) // EUR × USD/EUR: Quantity<{ USD: 1 }>
     assertTrue(Quantity.equals(dollars, Quantity.make(BigDecimal.fromStringUnsafe("216.5"), USD)))

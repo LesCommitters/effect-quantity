@@ -3,7 +3,7 @@
  */
 import { describe, it } from "@effect/vitest"
 import { assertTrue, deepStrictEqual, strictEqual } from "@effect/vitest/utils"
-import { Quantity, QuantityPoint, QuantitySI } from "@lescommitters/effect-quantity"
+import { Quantity, QuantityPoint, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal, Duration, Option, Result } from "effect"
 
 const { m, s, min, h, km } = QuantitySI.units
@@ -39,13 +39,13 @@ describe("Quantity outcomes", () => {
   })
 
   it("out of domain: an argument the operation is not defined for", () => {
-    isReason(Quantity.defineUnit(zero), "out-of-domain")
+    isReason(QuantityUnit.define(zero), "out-of-domain")
     // weights that are all zero distribute nothing: outside the domain, not a division
     isReason(Quantity.allocate(metres("10"), { ratios: [0, 0], quantum: metres("1") }), "out-of-domain")
     isReason(Quantity.allocate(metres("10"), { ratios: [], quantum: metres("1") }), "out-of-domain")
-    isReason(Quantity.toScale(1.5), "out-of-domain")
+    isReason(QuantityUnit.toExponent(1.5), "out-of-domain")
     // an integer a number cannot hold exactly is past the range, not outside the domain
-    isReason(Quantity.toScale(2 ** 53), "out-of-range")
+    isReason(QuantityUnit.toExponent(2 ** 53), "out-of-range")
     isReason(Quantity.round(metres("1"), { quantum: zero, mode: "half-even" }), "out-of-domain")
     isReason(Quantity.floor(metres("1"), metres("-1")), "out-of-domain")
     isReason(Quantity.timesNumber(metres("1"), Number.NaN), "out-of-domain")
