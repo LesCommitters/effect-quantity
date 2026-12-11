@@ -3,6 +3,31 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.6.0
+
+Agrees with every case and property of quantity-spec 0.9.6.
+
+### Changed
+
+`QuantityKind` is simpler: a kind makes, checks and maps its values, and the operations are the same for every kind,
+written once in the module. The module is `@stability unstable`; 0.5.1 is its only earlier release.
+
+| 0.5.1 | 0.6.0 |
+| --- | --- |
+| `Net.sum(a, b)`, `Net.subtract`, `Net.min`, `Net.max` | `QuantityKind.sum(a, b)`, `subtract`, `min`, `max` (dual: `pipe(a, QuantityKind.sum(b))`) |
+| `Net.negate`, `Net.times`, `Net.convert` | `QuantityKind.negate`, `times`, `convert` |
+| `Net.Order`, `Net.Equivalence` | `QuantityKind.Order`, `QuantityKind.Equivalence`, for any one kind |
+| `Net.make(amount)` | `Net(amount)` |
+| `Net.from(q)` | `Net.check(q)`: `"inexact"` off the kind's step, the value itself when the type proves the step |
+| `Net.read(text)`, a `Result` | `Net.check` on a quantity read with `QuantityCodec` or `QuantitySchema` |
+| `QuantityKind.Binary<A>` | `QuantityKind.Binary`, generic over the kind |
+
+### Added
+
+- `Net.map(x, f)`: a value of the kind whose quantity `f` gives, a function within the dimension, checked again: the
+  function's reason, or `"inexact"` off the step unless `f`'s type proves it (a rounding to the step). A discount, a
+  rounding, any computation that stays a net price.
+
 ## 0.5.1
 
 Agrees with every case and property of quantity-spec 0.9.6.
