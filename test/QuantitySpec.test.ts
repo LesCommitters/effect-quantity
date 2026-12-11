@@ -1403,8 +1403,9 @@ const operate = (c: any): unknown => {
       return Quantity.isZero(a)
     case "isMultipleOf": {
       const r = outcome((Quantity.isMultipleOf as any)(a, b), (r: boolean) => r)
-      // a positive quantum named as a step answers the same, as a guard (D85)
+      // a positive quantum named as a step answers the same, as a guard (D85); one not positive is no step at all
       if (typeof r === "boolean") strictEqual((Quantity.isMultipleOf as any)(a, Quantity.step("Q", b as any)), r)
+      else if (r === "out-of-domain") throws(() => Quantity.step("Q", b as any))
       return r
     }
     case "isPositive":
