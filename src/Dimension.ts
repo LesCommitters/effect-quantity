@@ -10,7 +10,7 @@
  * group: `Poste × (Cents / Poste)` is `Cents`. Base dimensions are plain
  * names declared by the application; this module has no built-in SI system.
  *
- * Units and scaled values built on dimensions live in `Quantity`.
+ * Units built on dimensions live in `QuantityUnit`, and quantities in `Quantity`.
  *
  * @stability unstable
  * @since 0.1.0

@@ -9,6 +9,11 @@
  * built. Products, quotients and powers of units compute their dimension in
  * the types, as quantities do.
  *
+ * A unit may also name a kind of quantity (`withKind`): the gray and the
+ * sievert are one unit to the dimension, `J/kg`, but two kinds, which
+ * `Quantity` refuses to add or compare. Products, quotients and powers name
+ * no kind.
+ *
  * Quantities in these units live in `Quantity`; texts such as `"k€/seat"` are
  * read by `parse` through a vocabulary of `QuantityCodec`.
  *
