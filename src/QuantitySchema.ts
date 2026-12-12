@@ -1,6 +1,7 @@
 /**
- * Schemas for dimensions and quantities: `Dimension`, `Quantity` (encoded with no vocabulary), `QuantityFromString`
- * (read through a vocabulary), `QuantityFromAmount` (an amount in a fixed unit), and checks on quantities.
+ * Schemas for dimensions and quantities: `Dimension`, `Quantity` (encoded with no vocabulary, its kind included),
+ * `QuantityOf` (of one dimension, at a boundary), `QuantityFromString` (read through a codec), `QuantityFromAmount`
+ * (an amount in a fixed unit), `Kinded` (the values of a `QuantityKind`), and checks on quantities.
  *
  * @since 0.1.0
  */

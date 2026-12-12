@@ -9,7 +9,13 @@
  * - A `Codec` adds how amounts are written (`write`: exactly, as a fraction, or
  *   rounded by a precision it names), the notation (`decimal`, `group`, unit
  *   separators), and the unit written for each dimension.
- * - `decode` reads a quantity from text, `encode` writes one.
+ * - `decode` reads a quantity from text, `encode` writes one. Both are dual:
+ *   `QuantityCodec.decode(codec)` is a reader to keep, as in
+ *   `flow(QuantityCodec.decode(codec), Result.getOrThrow)`.
+ * - A symbol may name a kind of quantity (`withKinds`, or a declared
+ *   `[symbol, factor, kind]`): `Gy` an absorbed dose, `Sv` a dose equivalent.
+ *   A value read in it is of that kind, and is written in a text of its kind
+ *   or of none, never of another's (`1000 N·m` is not written `1 kJ`).
  *
  * **Example** (Amounts as written in France)
  *

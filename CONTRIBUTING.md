@@ -25,3 +25,6 @@ find exactly those.
 - `pnpm quantity-vendor <version>`: vendor a release of the suite (checked against its `SHA256SUMS`)
 - `pnpm quantity-codegen`: regenerate `QuantitySI`'s vocabulary from the vendored specification; a test fails while it
   is stale
+- `pnpm coverage-spec`: the coverage of the library by the conformance suite alone, which must be 100% (statements,
+  branches, functions), with no exemption list. A branch the suite misses gets a case proposed to the specification,
+  or is shown unreachable and removed.
