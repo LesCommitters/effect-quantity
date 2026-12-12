@@ -1,5 +1,5 @@
 import { Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 const { m, s, km, h } = QuantitySI.units
@@ -22,7 +22,7 @@ const display = QuantityCodec.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },
   unit: { "m·s^-1": "km/h", m: ["m", "km"] }
 })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, display))
+const write = flow(QuantityCodec.encode(display), Result.getOrThrow)
 strictEqual(write(speed), "21.1 km/h")
 strictEqual(write(distance), "42.2 km")
 strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")

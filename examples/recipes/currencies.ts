@@ -1,5 +1,5 @@
 import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
@@ -21,8 +21,8 @@ const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-e
 if (!Quantity.isDefined(refunded)) throw new Error(refunded)
 
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
-const write = (q: Quantity.Quantity) =>
-  Result.getOrThrow(QuantityCodec.encode(q, QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
+const twoDecimals = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = flow(QuantityCodec.encode(twoDecimals), Result.getOrThrow)
 strictEqual(write(charged), "21.65 $")
 strictEqual(write(refunded), "19.99 €")
 
