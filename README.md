@@ -92,27 +92,29 @@ Every recipe below is type-checked and run by the test suite, exactly as written
 
 ```ts
 import { Dimension, Quantity, QuantityCodec } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, pipe, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // The currencies you handle, and a codec writing them as a French invoice does, to the cent
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
 const invoice = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
-// Text read is of a dimension known at run time only: refined to euros, it is typed as euros
+// Text read is of a dimension known at run time only: refined to euros, it is typed as euros. Helpers defined once
+// are flows: their steps are built once, not on every call
 const EUR = Dimension.make("EUR")
-const read = (text: string) => Result.getOrThrow(Quantity.refine(QuantityCodec.decodeUnsafe(text, invoice), EUR))
-const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, invoice))
+const read = flow(QuantityCodec.decode(invoice), Result.flatMap(Quantity.refine(EUR)), Result.getOrThrow)
+const write = flow(QuantityCodec.encode(invoice), Result.getOrThrow)
 const cent = read("0,01 €")
 
 // Sums are exact: no rounding happens unless you ask for it
 const subtotal = Quantity.sumAll([read("19,99 €"), read("5,01 €"), read("0,10 €")])
 strictEqual(write(subtotal), "25,10 €")
 
-// VAT at 5.5 %: rounded to the cent, half to even, where you say so
-const vat = Quantity.round(Quantity.timesBigDecimal(subtotal, BigDecimal.fromStringUnsafe("0.055")), {
-  quantum: cent,
-  mode: "half-even"
-})
+// VAT at 5.5 %: rounded to the cent, half to even, where you say so; a computation from a value is a pipe
+const vat = pipe(
+  subtotal,
+  Quantity.timesBigDecimal(BigDecimal.fromStringUnsafe("0.055")),
+  Quantity.round({ quantum: cent, mode: "half-even" })
+)
 if (!Quantity.isDefined(vat)) throw new Error(vat)
 strictEqual(write(vat), "1,38 €")
 
@@ -126,7 +128,7 @@ deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
 
 ```ts
 import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
@@ -154,7 +156,7 @@ const total: Cents = Quantity.sum(subtotal, vat)
 // Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
 const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, receipt))
+const write = flow(QuantityCodec.encode(receipt), Result.getOrThrow)
 deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
 strictEqual(write(subtotal), "11.02 €")
 strictEqual(write(vat), "2.20 €")
@@ -165,7 +167,7 @@ strictEqual(write(total), "13.22 €")
 
 ```ts
 import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 // Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
@@ -187,8 +189,8 @@ const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-e
 if (!Quantity.isDefined(refunded)) throw new Error(refunded)
 
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
-const write = (q: Quantity.Quantity) =>
-  Result.getOrThrow(QuantityCodec.encode(q, QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })))
+const twoDecimals = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = flow(QuantityCodec.encode(twoDecimals), Result.getOrThrow)
 strictEqual(write(charged), "21.65 $")
 strictEqual(write(refunded), "19.99 €")
 
@@ -204,7 +206,7 @@ strictEqual(write(Quantity.timesBigInt(usCent, 2165n)), "21.65 $")
 
 ```ts
 import { Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { strictEqual } from "node:assert"
 
 const { m, s, km, h } = QuantitySI.units
@@ -227,7 +229,7 @@ const display = QuantityCodec.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },
   unit: { "m·s^-1": "km/h", m: ["m", "km"] }
 })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, display))
+const write = flow(QuantityCodec.encode(display), Result.getOrThrow)
 strictEqual(write(speed), "21.1 km/h")
 strictEqual(write(distance), "42.2 km")
 strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")

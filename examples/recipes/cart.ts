@@ -1,5 +1,5 @@
 import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, Result } from "effect"
+import { BigDecimal, flow, Result } from "effect"
 import { deepStrictEqual, strictEqual } from "node:assert"
 
 // A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
@@ -27,7 +27,7 @@ const total: Cents = Quantity.sum(subtotal, vat)
 // Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
 const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = (q: Quantity.Quantity) => Result.getOrThrow(QuantityCodec.encode(q, receipt))
+const write = flow(QuantityCodec.encode(receipt), Result.getOrThrow)
 deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
 strictEqual(write(subtotal), "11.02 €")
 strictEqual(write(vat), "2.20 €")
