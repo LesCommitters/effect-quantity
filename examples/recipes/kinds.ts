@@ -12,7 +12,7 @@ const Gross = QuantityKind.make("GrossPrice", euro, { step: Cent })
 const net = QuantityKind.sum(Net("1200"), Net("299.99"))
 strictEqual(Quantity.format(net), "1499.99 EUR")
 strictEqual(net.unit.kind, "NetPrice")
-// QuantityKind.sum(net, Gross("1")) does not compile, and Quantity.sum(net, Gross("1")) throws
+// QuantityKind.sum(net, Gross("1")) does not compile, nor Quantity.sum(net, Gross("1"))
 // Net("0.005") throws: a net price is a whole number of cents
 
 // Anything else is a function of the quantity: rounded to the cent, the result is a net price again

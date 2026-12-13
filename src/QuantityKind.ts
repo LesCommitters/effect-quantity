@@ -10,7 +10,8 @@
  * (`QuantityUnit.withKind`): `Quantity` refuses to add, subtract, compare or
  * round two kinds at run time (VIM 1.2), keeps the kind through conversions
  * and scaling, and gives a product or a quotient none. This module puts the
- * kind in the type as well, so that mixing two kinds does not compile.
+ * kind in the type as well, so that mixing two kinds does not compile, with
+ * these operations or with `Quantity`'s own.
  *
  * - A kind is declared once, with a name and the unit its bare amounts are
  *   read in, and optionally a step (`Quantity.step`) its values are
@@ -38,7 +39,7 @@
  * const total = QuantityKind.sum(Net("1200"), Net("300"))
  * Quantity.format(total) // => "1500 EUR"
  * total.unit.kind // => "NetPrice"
- * // QuantityKind.sum(total, Gross("1")) does not compile; Quantity.sum throws
+ * // QuantityKind.sum(total, Gross("1")) does not compile, nor Quantity.sum
  * Gross.check(QuantityKind.forget(total)).unit.kind // => "GrossPrice"
  * ```
  *
@@ -50,14 +51,13 @@ import { dual } from "effect/Function"
 import type * as Ordering from "effect/Ordering"
 import * as Dimension from "./Dimension.ts"
 import * as unchecked from "./internal/quantity.ts"
-import { ofKind$ as ofKind } from "./internal/quantity/quantity.ts"
+import { type KindTypeId, ofKind$ as ofKind } from "./internal/quantity/quantity.ts"
 import * as Quantity from "./Quantity.ts"
 import * as QuantityUnit from "./QuantityUnit.ts"
 
 type Exponents = Dimension.Exponents
 
 // The kind in the type only: a value of a kind is a quantity whose unit names it
-declare const KindTypeId: unique symbol
 
 // The quantity of a kind's value: a multiple of the kind's step when it has one
 type Of<D extends Exponents, N extends string> = [N] extends [never] ? Quantity.Quantity<D>

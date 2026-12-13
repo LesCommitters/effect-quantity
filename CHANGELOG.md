@@ -3,6 +3,17 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## Unreleased
+
+### Changed
+
+- **Two kinds do not compile together in `Quantity` either.** Where the types name two kinds (values of
+  `QuantityKind`), `Quantity.sum`, `subtract`, the comparisons, `min`, `max`, `ratio`, `ratioRounded`, `remainder`,
+  `round`, `allocate`, `split`, `between`, `clamp`, `equalsWithin`, `equalsWithinRelative` and `isMultipleOf` refuse
+  them at compile time, as `QuantityKind`'s operations do; they used to compile and throw. A value of no kind beside
+  one of a kind still compiles, and takes its kind. Values whose kinds the types do not see (read, or of a unit naming
+  a kind) are still refused at run time. `Equal` and `Quantity.Order` still compare values only.
+
 ## 0.7.0
 
 Agrees with every case and property of quantity-spec 0.10.0.
