@@ -318,21 +318,54 @@ interface Options<B extends Exponents, C = unknown> {
   }
 }
 
-// A dual operation on two quantities of one dimension. The check sits on
+/**
+ * The mark a value of a kind carries in its type (`QuantityKind.Kinded`).
+ *
+ * @internal
+ */
+export declare const KindTypeId: unique symbol
+
+// The kind a quantity's type names (`QuantityKind`), never for one of no kind
+type KindOf<Q> = Q extends { readonly [KindTypeId]: { readonly _K: (_: never) => infer K } } ? K : never
+
+// Two quantities meet in an operation of one kind when their types name at most one kind (VIM 1.2); else the second
+// is refused, naming both kinds
+type KindsMeet<S, T> = [KindOf<S>] extends [never] ? unknown
+  : [KindOf<T>] extends [never] ? unknown
+  : [KindOf<S>] extends [KindOf<T>] ? [KindOf<T>] extends [KindOf<S>] ? unknown
+    : { readonly "two kinds do not meet (VIM 1.2)": readonly [KindOf<S>, KindOf<T>] }
+  : { readonly "two kinds do not meet (VIM 1.2)": readonly [KindOf<S>, KindOf<T>] }
+
+// What a quantity beside one of the type `S` may be: of no kind, or of the kind `S` names (VIM 1.2)
+type KindLike<S> = [KindOf<S>] extends [never] ? unknown
+  : { readonly [KindTypeId]?: { readonly _K: (_: never) => KindOf<S> } }
+
+// A dual operation on two quantities of one dimension and at most one kind. The check sits on
 // either argument, so a generic call (such as `make(…)`) infers in both places.
 type Binary<R extends keyof Results<Exponents>> = {
-  <B extends Exponents>(that: Quantity<B>): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R]
-  <A extends Exponents, B extends Exponents>(self: Quantity<A>, that: Quantity<B> & SameAs<A, B>): Results<A>[R]
-  <A extends Exponents, B extends Exponents>(self: Quantity<A> & SameAs<B, A>, that: Quantity<B>): Results<A>[R]
+  <B extends Exponents, T>(
+    that: Quantity<B> & T
+  ): <A extends Exponents, S>(self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>) => Results<A>[R]
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S,
+    that: Quantity<B> & T & SameAs<A, B> & KindsMeet<S, T>
+  ): Results<A>[R]
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>,
+    that: Quantity<B> & T
+  ): Results<A>[R]
 }
 
 // A dual operation on two quantities that keeps multiples of one step (D85): two multiples of a step give one, read
 // before `Binary`, which takes the rest
 type Keeping = {
-  <A extends Exponents, N extends string>(
-    that: MultipleOf<A, N>
-  ): <S extends Quantity<A>>(self: S) => KeptBoth<S, MultipleOf<A, N>>
-  <A extends Exponents, N extends string>(self: MultipleOf<A, N>, that: MultipleOf<A, N>): MultipleOf<A, N>
+  <A extends Exponents, N extends string, T>(
+    that: MultipleOf<A, N> & T
+  ): <S extends Quantity<A>>(self: S & KindsMeet<T, S>) => KeptBoth<S, MultipleOf<A, N>>
+  <A extends Exponents, N extends string, S, T>(
+    self: MultipleOf<A, N> & S,
+    that: MultipleOf<A, N> & T & KindsMeet<S, T>
+  ): MultipleOf<A, N>
 }
 
 // A dual rounding to a step, read before `Binary`: a multiple of it, with no reason (a step is positive)
@@ -378,18 +411,18 @@ export interface DivisionOptions {
 
 // A dual operation on two quantities of one dimension, with the options of a division
 type WithConvention<R extends keyof Results<Exponents>> = {
-  <B extends Exponents>(
-    that: Quantity<B>,
+  <B extends Exponents, T>(
+    that: Quantity<B> & T,
     options?: DivisionOptions
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R]
-  <A extends Exponents, B extends Exponents>(
-    self: Quantity<A>,
-    that: Quantity<B> & SameAs<A, B>,
+  ): <A extends Exponents, S>(self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>) => Results<A>[R]
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S,
+    that: Quantity<B> & T & SameAs<A, B> & KindsMeet<S, T>,
     options?: DivisionOptions
   ): Results<A>[R]
-  <A extends Exponents, B extends Exponents>(
-    self: Quantity<A> & SameAs<B, A>,
-    that: Quantity<B>,
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>,
+    that: Quantity<B> & T,
     options?: DivisionOptions
   ): Results<A>[R]
 }
@@ -397,26 +430,32 @@ type WithConvention<R extends keyof Results<Exponents>> = {
 // A dual operation rounding by the mode of its options: `"inexact"` among its reasons when that mode may be
 // `"unnecessary"`
 type WithMode<O extends "round" | "prorate", R extends keyof Results<Exponents>> = {
-  <B extends Exponents, M extends RoundingMode>(
-    options: Options<B>[O] & { readonly mode: M }
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R] | InexactBy<M>
-  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
-    self: Quantity<A>,
-    options: Options<B, SameAs<A, B>>[O] & { readonly mode: M }
+  <B extends Exponents, M extends RoundingMode, T>(
+    options: Options<B, T>[O] & { readonly mode: M }
+  ): <A extends Exponents, S>(self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>) => Results<A>[R] | InexactBy<M>
+  <A extends Exponents, B extends Exponents, M extends RoundingMode, S>(
+    self: Quantity<A> & S,
+    options: Options<B, SameAs<A, B> & KindLike<S>>[O] & { readonly mode: M }
   ): Results<A>[R] | InexactBy<M>
-  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
-    self: Quantity<A> & SameAs<B, A>,
-    options: Options<B>[O] & { readonly mode: M }
+  <A extends Exponents, B extends Exponents, M extends RoundingMode, S, T>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>,
+    options: Options<B, T>[O] & { readonly mode: M }
   ): Results<A>[R] | InexactBy<M>
 }
 
 // A dual operation on a quantity and options holding quantities of its dimension
 type WithOptions<O extends keyof Options<Exponents>, R extends keyof Results<Exponents>> = {
-  <B extends Exponents>(
-    options: Options<B>[O]
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Results<A>[R]
-  <A extends Exponents, B extends Exponents>(self: Quantity<A>, options: Options<B, SameAs<A, B>>[O]): Results<A>[R]
-  <A extends Exponents, B extends Exponents>(self: Quantity<A> & SameAs<B, A>, options: Options<B>[O]): Results<A>[R]
+  <B extends Exponents, T>(
+    options: Options<B, T>[O]
+  ): <A extends Exponents, S>(self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>) => Results<A>[R]
+  <A extends Exponents, B extends Exponents, S>(
+    self: Quantity<A> & S,
+    options: Options<B, SameAs<A, B> & KindLike<S>>[O]
+  ): Results<A>[R]
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>,
+    options: Options<B, T>[O]
+  ): Results<A>[R]
 }
 
 /**
@@ -2964,20 +3003,20 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
  * @since 0.1.0
  */
 export const ratioRounded: {
-  <B extends Exponents, M extends RoundingMode>(
-    that: Quantity<B>,
+  <B extends Exponents, M extends RoundingMode, T>(
+    that: Quantity<B> & T,
     rounding: Rounding<M> | NumberRounding<M>
-  ): <A extends Exponents>(
-    self: Quantity<A> & SameAs<B, A>
+  ): <A extends Exponents, S>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>
   ) => Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
-  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
-    self: Quantity<A>,
-    that: Quantity<B> & SameAs<A, B>,
+  <A extends Exponents, B extends Exponents, M extends RoundingMode, S, T>(
+    self: Quantity<A> & S,
+    that: Quantity<B> & T & SameAs<A, B> & KindsMeet<S, T>,
     rounding: Rounding<M> | NumberRounding<M>
   ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
-  <A extends Exponents, B extends Exponents, M extends RoundingMode>(
-    self: Quantity<A> & SameAs<B, A>,
-    that: Quantity<B>,
+  <A extends Exponents, B extends Exponents, M extends RoundingMode, S, T>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>,
+    that: Quantity<B> & T,
     rounding: Rounding<M> | NumberRounding<M>
   ): Outcome<BigDecimal.BigDecimal, "division-by-zero" | "out-of-domain" | "out-of-range" | InexactBy<M>>
 } = dual(
@@ -3324,12 +3363,14 @@ export const step = <const N extends string, D extends Exponents>(
 export const isMultipleOf: {
   <A extends Exponents, N extends string>(step: Step<A, N>): (self: Quantity<A>) => self is MultipleOf<A, N>
   <A extends Exponents, N extends string>(self: Quantity<NoInfer<A>>, step: Step<A, N>): self is MultipleOf<A, N>
-  <B extends Exponents>(
-    quantum: Quantity<B>
-  ): <A extends Exponents>(self: Quantity<A> & SameAs<B, A>) => Outcome<boolean, "out-of-domain">
-  <A extends Exponents, B extends Exponents>(
-    self: Quantity<A>,
-    quantum: Quantity<B> & SameAs<A, B>
+  <B extends Exponents, T>(
+    quantum: Quantity<B> & T
+  ): <A extends Exponents, S>(
+    self: Quantity<A> & S & SameAs<B, A> & KindsMeet<T, S>
+  ) => Outcome<boolean, "out-of-domain">
+  <A extends Exponents, B extends Exponents, S, T>(
+    self: Quantity<A> & S,
+    quantum: Quantity<B> & T & SameAs<A, B> & KindsMeet<S, T>
   ): Outcome<boolean, "out-of-domain">
 } = dual(2, (self: QuantityImpl, quantum: QuantityImpl): Outcome<boolean, "out-of-domain"> => {
   const rounded = roundTo(self, quantum, "unnecessary")
@@ -4202,12 +4243,15 @@ export const max: Keeping & Binary<"quantity"> = dual(
  * @since 0.1.0
  */
 export const clamp: {
-  <A extends Exponents, N extends string>(
-    options: { readonly minimum: MultipleOf<A, N>; readonly maximum: MultipleOf<A, N> }
-  ): <S extends Quantity<A>>(self: S) => Outcome<KeptBoth<S, MultipleOf<A, N>>, "out-of-domain">
-  <A extends Exponents, N extends string>(
-    self: MultipleOf<A, N>,
-    options: { readonly minimum: MultipleOf<A, N>; readonly maximum: MultipleOf<A, N> }
+  <A extends Exponents, N extends string, T>(
+    options: { readonly minimum: MultipleOf<A, N> & T; readonly maximum: MultipleOf<A, N> & T }
+  ): <S extends Quantity<A>>(self: S & KindsMeet<T, S>) => Outcome<KeptBoth<S, MultipleOf<A, N>>, "out-of-domain">
+  <A extends Exponents, N extends string, S>(
+    self: MultipleOf<A, N> & S,
+    options: {
+      readonly minimum: MultipleOf<A, N> & KindLike<S>
+      readonly maximum: MultipleOf<A, N> & KindLike<S>
+    }
   ): Outcome<MultipleOf<A, N>, "out-of-domain">
 } & WithOptions<"range", "clamped"> = dual(
   2,
@@ -4267,14 +4311,14 @@ export const between: WithOptions<"range", "boolean"> = dual(
  * @since 0.1.0
  */
 export const equalsWithin: {
-  <D extends Exponents>(
-    that: Quantity<D>,
-    tolerance: Quantity<D>
-  ): (self: Quantity<D> & SameAs<D, D>) => Outcome<boolean, "out-of-domain">
-  <D extends Exponents>(
-    self: Quantity<D> & SameAs<D, D>,
-    that: Quantity<D>,
-    tolerance: Quantity<D>
+  <D extends Exponents, T, U>(
+    that: Quantity<D> & T,
+    tolerance: Quantity<D> & U & KindsMeet<T, U>
+  ): <S>(self: Quantity<D> & S & SameAs<D, D> & KindsMeet<T, S> & KindsMeet<U, S>) => Outcome<boolean, "out-of-domain">
+  <D extends Exponents, S, T, U>(
+    self: Quantity<D> & S & SameAs<D, D>,
+    that: Quantity<D> & T & KindsMeet<S, T>,
+    tolerance: Quantity<D> & U & KindsMeet<S, U> & KindsMeet<T, U>
   ): Outcome<boolean, "out-of-domain">
 } = dual(3, (self: Quantity, that: Quantity, tolerance: Quantity): Outcome<boolean, "out-of-domain"> => {
   const difference = abs(add(self as QuantityImpl, that as QuantityImpl, true))
@@ -4327,14 +4371,14 @@ export type Relation = "approximately" | "essentially"
  * @since 0.1.0
  */
 export const equalsWithinRelative: {
-  <D extends Exponents>(
-    that: Quantity<D>,
+  <D extends Exponents, T>(
+    that: Quantity<D> & T,
     rate: Quantity<{}>,
     relation?: Relation
-  ): (self: Quantity<D> & SameAs<D, D>) => Outcome<boolean, "out-of-domain">
-  <D extends Exponents>(
-    self: Quantity<D> & SameAs<D, D>,
-    that: Quantity<D>,
+  ): <S>(self: Quantity<D> & S & SameAs<D, D> & KindsMeet<T, S>) => Outcome<boolean, "out-of-domain">
+  <D extends Exponents, S, T>(
+    self: Quantity<D> & S & SameAs<D, D>,
+    that: Quantity<D> & T & KindsMeet<S, T>,
     rate: Quantity<{}>,
     relation?: Relation
   ): Outcome<boolean, "out-of-domain">

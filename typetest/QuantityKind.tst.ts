@@ -80,6 +80,43 @@ describe("a kind's schema", () => {
   })
 })
 
+describe("the quantities' own operations", () => {
+  const rate = Quantity.make(BigDecimal.fromStringUnsafe("0.1"), QuantityUnit.make(Dimension.dimensionless))
+  const netCents = QuantityKind.make("NetC", euro, { step: Cent })("1")
+  const grossCents = QuantityKind.make("GrossC", euro, { step: Cent })("1")
+  it("refuse two kinds in the types (VIM 1.2), as at run time", () => {
+    expect(Quantity.sum).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.subtract(gross)).type.not.toBeCallableWith(net)
+    expect(Quantity.min).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.max(gross)).type.not.toBeCallableWith(net)
+    expect(Quantity.isLessThan).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.ratio).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.ratioRounded).type.not.toBeCallableWith(net, gross, { scale: 2, mode: "half-even" })
+    expect(Quantity.remainder).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.round).type.not.toBeCallableWith(net, { quantum: Gross("0.01"), mode: "half-even" })
+    expect(Quantity.round({ quantum: Gross("0.01"), mode: "half-even" })).type.not.toBeCallableWith(net)
+    expect(Quantity.allocate).type.not.toBeCallableWith(net, { ratios: [1, 1], quantum: Gross("0.01") })
+    expect(Quantity.split).type.not.toBeCallableWith(net, { parts: 2, quantum: Gross("0.01") })
+    expect(Quantity.between).type.not.toBeCallableWith(net, { minimum: gross, maximum: gross })
+    expect(Quantity.clamp).type.not.toBeCallableWith(net, { minimum: gross, maximum: gross })
+    expect(Quantity.equalsWithin).type.not.toBeCallableWith(net, gross, gross)
+    expect(Quantity.equalsWithinRelative).type.not.toBeCallableWith(net, gross, rate)
+    expect(Quantity.isMultipleOf).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.sum).type.not.toBeCallableWith(netCents, grossCents)
+  })
+  it("take one kind, or a quantity of no kind beside it", () => {
+    expect(Quantity.sum).type.toBeCallableWith(net, net)
+    expect(Quantity.sum).type.toBeCallableWith(net, at("1"))
+    expect(Quantity.sum).type.toBeCallableWith(at("1"), net)
+    expect(Quantity.round).type.toBeCallableWith(net, { quantum: at("0.01"), mode: "half-even" })
+    expect(Quantity.allocate).type.toBeCallableWith(net, { ratios: [1, 1], quantum: Net("0.01") })
+    expect(Quantity.between).type.toBeCallableWith(net, { minimum: at("0"), maximum: net })
+    expect(Quantity.equalsWithin).type.toBeCallableWith(net, net, at("0.1"))
+    expect(Quantity.isMultipleOf).type.toBeCallableWith(net, at("0.01"))
+    expect(Quantity.sum).type.toBeCallableWith(netCents, netCents)
+  })
+})
+
 describe("the operations of every kind", () => {
   it("take values of one kind only", () => {
     expect(QuantityKind.sum(net, net)).type.toBe<QuantityKind.Kinded<"NetPrice", Eur>>()

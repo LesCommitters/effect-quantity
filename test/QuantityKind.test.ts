@@ -93,12 +93,12 @@ describe("the operations of every kind", () => {
     same(QuantityKind.convert(a, kiloEuro), Quantity.make(BigDecimal.fromStringUnsafe("0.01"), kiloEuro), "NetPrice")
     same(pipe(a, QuantityKind.convert(kiloEuro)), at("10"), "NetPrice")
   })
-  it("are the quantities' own, which refuse two kinds at run time where the types do not", () => {
+  it("are the quantities' own, which refuse two kinds at run time too (for values the types do not see)", () => {
     throws(() => QuantityKind.sum(Net("1"), Gross("1") as any))
     throws(() => QuantityKind.subtract(Gross("1"), Net("1") as any))
     throws(() => QuantityKind.min(Gross("1"), Net("1") as any))
-    throws(() => Quantity.sum(Net("1"), Gross("1")))
-    throws(() => Quantity.isLessThan(Net("1"), Gross("1")))
+    throws(() => Quantity.sum(Net("1"), Gross("1") as any))
+    throws(() => Quantity.isLessThan(Net("1"), Gross("1") as any))
     // a quantity of no kind takes the kind
     same(QuantityKind.sum(Net("1"), at("1") as any), at("2"), "NetPrice")
   })
