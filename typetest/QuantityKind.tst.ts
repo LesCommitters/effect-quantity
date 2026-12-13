@@ -102,6 +102,8 @@ describe("the quantities' own operations", () => {
     expect(Quantity.equalsWithin).type.not.toBeCallableWith(net, gross, gross)
     expect(Quantity.equalsWithinRelative).type.not.toBeCallableWith(net, gross, rate)
     expect(Quantity.isMultipleOf).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.equals).type.not.toBeCallableWith(net, gross)
+    expect(Quantity.equals(gross)).type.not.toBeCallableWith(net)
     expect(Quantity.sum).type.not.toBeCallableWith(netCents, grossCents)
   })
   it("take one kind, or a quantity of no kind beside it", () => {
@@ -113,6 +115,7 @@ describe("the quantities' own operations", () => {
     expect(Quantity.between).type.toBeCallableWith(net, { minimum: at("0"), maximum: net })
     expect(Quantity.equalsWithin).type.toBeCallableWith(net, net, at("0.1"))
     expect(Quantity.isMultipleOf).type.toBeCallableWith(net, at("0.01"))
+    expect(Quantity.equals).type.toBeCallableWith(net, at("10"))
     expect(Quantity.sum).type.toBeCallableWith(netCents, netCents)
   })
 })

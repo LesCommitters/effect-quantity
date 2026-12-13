@@ -4053,15 +4053,17 @@ export const Equivalence: Equ.Equivalence<Quantity> = Equ.make((self, that) =>
 )
 
 /**
- * Checks whether two quantities denote the same value.
+ * Checks whether two quantities denote the same value. Two kinds the types
+ * name do not compile together, as in the comparisons; a value of no kind
+ * beside one of a kind does.
  *
  * @stability unstable
  * @category predicates
  * @since 0.1.0
  */
 export const equals: {
-  (that: Quantity): (self: Quantity) => boolean
-  (self: Quantity, that: Quantity): boolean
+  <T>(that: Quantity & T): <S>(self: Quantity & S & KindsMeet<T, S>) => boolean
+  <S, T>(self: Quantity & S, that: Quantity & T & KindsMeet<S, T>): boolean
 } = dual(2, Equivalence)
 
 /**
