@@ -9,7 +9,7 @@ whole suite it agrees with. Until 1.0, a minor version may change behaviour; eac
 
 - **Two kinds do not compile together in `Quantity` either.** Where the types name two kinds (values of
   `QuantityKind`), `Quantity.sum`, `subtract`, the comparisons, `min`, `max`, `ratio`, `ratioRounded`, `remainder`,
-  `round`, `allocate`, `split`, `between`, `clamp`, `equalsWithin`, `equalsWithinRelative` and `isMultipleOf` refuse
+  `round`, `allocate`, `split`, `between`, `clamp`, `equalsWithin`, `equalsWithinRelative`, `isMultipleOf` and `equals` refuse
   them at compile time, as `QuantityKind`'s operations do; they used to compile and throw. A value of no kind beside
   one of a kind still compiles, and takes its kind. Values whose kinds the types do not see (read, or of a unit naming
   a kind) are still refused at run time. `Equal` and `Quantity.Order` still compare values only.
