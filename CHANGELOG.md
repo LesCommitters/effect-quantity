@@ -3,7 +3,9 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
-## Unreleased
+## 0.8.0
+
+Agrees with every case and property of quantity-spec 0.10.0.
 
 ### Changed
 
