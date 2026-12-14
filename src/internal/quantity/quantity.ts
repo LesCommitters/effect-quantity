@@ -2989,6 +2989,47 @@ export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: Quantit
 })
 
 /**
+ * Divides an integer by an integer, rounded to a whole number by `mode`:
+ * `round(x / y, mode)` over the rationals, exactly, whatever the size of
+ * the integers. Returns `"division-by-zero"` when `y` is zero, and
+ * `"inexact"` when the mode is `"unnecessary"` and the quotient is not whole.
+ *
+ * **Details**
+ *
+ * The mode rounds the true quotient, whatever the operands' signs: `7 ÷ -2`
+ * is `-3` to zero, `-4` half from zero and floor (quantity-spec D92). It is
+ * `divideRounded` of two values of one unit to 0 decimals, on integers: for
+ * code that divides integers, such as a compiler's runtime, with no quantity
+ * built. It never throws.
+ *
+ * **Example** (Integers past 2^53, either sign, exactly)
+ *
+ * ```ts import.meta.vitest
+ * import { Quantity } from "@lescommitters/effect-quantity"
+ *
+ * Quantity.divideIntegers(7n, 2n, "half-even") // => 4n
+ * Quantity.divideIntegers(7n, -2n, "to-zero") // => -3n
+ * Quantity.divideIntegers(9007199254740993n, 2n, "half-even") // => 4503599627370496n
+ * Quantity.divideIntegers(7n, 2n, "unnecessary") // => "inexact"
+ * Quantity.divideIntegers(7n, 0n, "floor") // => "division-by-zero"
+ * ```
+ *
+ * @see {@link divideRounded} for quantities
+ * @stability unstable
+ * @category math
+ * @since 0.9.0
+ */
+export const divideIntegers: {
+  <M extends RoundingMode>(y: bigint, mode: M): (x: bigint) => Outcome<bigint, "division-by-zero" | InexactBy<M>>
+  <M extends RoundingMode>(x: bigint, y: bigint, mode: M): Outcome<bigint, "division-by-zero" | InexactBy<M>>
+} = dual(3, (x: bigint, y: bigint, mode: RoundingMode): Outcome<bigint, "division-by-zero" | "inexact"> => {
+  if (y === BigInt(0)) return "division-by-zero"
+  inexact = false
+  const q = toBigInt(divideDigits(x, y, mode))
+  return inexact ? "inexact" : q
+})
+
+/**
  * Divides two quantities of one dimension into a plain number with `scale`
  * decimal places, rounded by `mode`. Returns `"out-of-domain"` for a scale
  * that is not a whole number, `"division-by-zero"` when `that` is zero, and

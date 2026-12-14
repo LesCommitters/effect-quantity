@@ -76,6 +76,24 @@ for (const [symbol, e] of Object.entries<any>(json("spec/vocabulary/constants.js
 // the kinds the specification names (spec/vocabulary/kinds.json), each symbol this vocabulary reads
 // An operation of the quantities, held to the kinds' (QuantityKind): its answer, then the kinds' agreeing; its refusal,
 // then the kinds' refusing two kinds
+// Integers of one unit divided to a whole number of one (D92) are `divideIntegers`'s, held to the quantities' answer
+const integerOf = (x: Quantity.Quantity): bigint | undefined => {
+  const { scale, value } = x.amount
+  if (scale <= 0) return value * 10n ** BigInt(-scale)
+  const p = 10n ** BigInt(scale)
+  return value % p === 0n ? value / p : undefined
+}
+let integersHeld = 0
+const integerHeld = (c: any, a: Quantity.Quantity, b: Quantity.Quantity, r: unknown): void => {
+  if (c.unit !== "" || c.scale !== 0 || typeof c.mode !== "string" || !Equal.equals(a.unit, b.unit)) return
+  const x = integerOf(a)
+  const y = integerOf(b)
+  if (x === undefined || y === undefined) return
+  const q = Quantity.divideIntegers(x, y, c.mode)
+  const want = Quantity.isQuantity(r) ? integerOf(r) : r
+  if (q !== want) throw new Error(`divideIntegers(${x}, ${y}, ${c.mode}) is ${String(q)}, the quantities ${String(r)}`)
+  integersHeld++
+}
 const kindHeld = <T>(
   args: ReadonlyArray<unknown>,
   a: Quantity.Quantity,
@@ -1412,7 +1430,9 @@ const operate = (c: any): unknown => {
       }
       const u = unitOf(c.unit)
       if (!Dimension.equals(u.dimension, Dimension.divide(a.unit.dimension, b.unit.dimension))) return "refused"
-      return outcome(Quantity.divideRounded(a, b, { ...stepOf(c), mode: modeOf(c), unit: u as any } as any), valueOf)
+      const r = Quantity.divideRounded(a, b, { ...stepOf(c), mode: modeOf(c), unit: u as any } as any)
+      integerHeld(c, a, b, r)
+      return outcome(r, valueOf)
     }
     case "compare": {
       // the checked comparisons refuse two dimensions; `Quantity.Order` is a total order over every dimension (to sort
@@ -1863,6 +1883,8 @@ describe("Quantity against its quantity-spec suite", { concurrent: false, timeou
       )
     }
     assertTrue(lines.length > 0)
+    // the family integer-quotients (D92): 12 dividends × 3 divisors × 11 modes, each held to divideIntegers
+    assertTrue(integersHeld >= 396, `${integersHeld} integer quotients held to divideIntegers`)
     deepStrictEqual({
       new: detail.filter((_, i) => !listed.includes(found[i])),
       fixed: listed.filter((a) => !found.includes(a))
