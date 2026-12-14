@@ -1,6 +1,6 @@
 {
   "name": "@lescommitters/effect-quantity",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Exact money, measurements and temperatures for Effect: decimal amounts, exact units, dimensions checked by the compiler",
   "keywords": [
     "effect",
@@ -60,7 +60,7 @@
     "coverage-spec": "vitest run --config vitest.spec.ts --coverage"
   },
   "peerDependencies": {
-    "effect": "^4.2.0"
+    "effect": "^4.1.7"
   },
   "devDependencies": {
     "@effect/doctest": "^4.2.0",
