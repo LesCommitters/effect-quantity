@@ -879,3 +879,13 @@ describe("a rounding to a quantum", () => {
     expect(Quantity.ratioRounded).type.not.toBeCallableWith(euros, euros, { quantum: cent, mode: "floor" })
   })
 })
+
+describe("divideIntegers", () => {
+  it("gives an integer or its reason, inexact only when the mode may be unnecessary", () => {
+    expect(Quantity.divideIntegers(7n, 2n, "half-even")).type.toBe<bigint | "division-by-zero">()
+    expect(Quantity.divideIntegers(7n, 2n, "unnecessary")).type.toBe<bigint | "division-by-zero" | "inexact">()
+    expect(Quantity.divideIntegers(2n, "floor")(7n)).type.toBe<bigint | "division-by-zero">()
+    expect(Quantity.divideIntegers).type.not.toBeCallableWith(7, 2, "floor")
+    expect(Quantity.divideIntegers).type.not.toBeCallableWith(7n, 2n, "round")
+  })
+})

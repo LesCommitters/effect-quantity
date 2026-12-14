@@ -3,6 +3,17 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.9.0
+
+Agrees with every case and property of quantity-spec 0.11.2.
+
+### Added
+
+- `Quantity.divideIntegers(x, y, mode)`: an integer divided by an integer, rounded to a whole number by the mode,
+  `round(x / y, mode)` over the rationals, exactly at any size, on `bigint`s with no quantity built (for generated
+  code, such as a compiler's runtime). It gives the integer, `"division-by-zero"`, or `"inexact"` when the mode may be
+  `"unnecessary"`; it never throws. The suite's family `integer-quotients` (quantity-spec D92) holds it, case by case.
+
 ## 0.8.0
 
 Agrees with every case and property of quantity-spec 0.10.0.

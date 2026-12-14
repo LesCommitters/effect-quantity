@@ -82,6 +82,7 @@ export {
   decompose,
   divide,
   divideAndRemainder,
+  divideIntegers,
   divideRounded,
   type DivisionOptions,
   equals,
