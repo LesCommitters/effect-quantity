@@ -3,6 +3,13 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.9.1
+
+### Changed
+
+- The peer range of `effect` is `^4.1.7` (was `^4.2.0`): the library needs nothing of 4.2, and CI runs every check
+  but lint on the lowest Effect of the range as well.
+
 ## 0.9.0
 
 Agrees with every case and property of quantity-spec 0.11.2.

@@ -426,7 +426,7 @@ strictEqual(gross.unit.kind, "GrossPrice")
 
 ## Status
 
-Version 0.9.0 agrees with every case of quantity-spec 0.11.2. Before 1.0 the API may still change between minor
+Version 0.9.1 agrees with every case of quantity-spec 0.11.2. Before 1.0 the API may still change between minor
 versions; the [CHANGELOG](CHANGELOG.md) says what changed and how to migrate. effect-quantity is developed as a standalone library first, to be proposed to Effect once it has proven itself
 in use. To work on it, see [CONTRIBUTING](CONTRIBUTING.md).
 

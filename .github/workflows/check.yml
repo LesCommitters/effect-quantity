@@ -42,3 +42,29 @@ jobs:
           pnpm build
           pnpm pack --pack-destination "$RUNNER_TEMP"
           node scripts/package/smoke.ts "$RUNNER_TEMP"/*.tgz
+
+  # the lowest Effect the peer range admits, so that the range is a tested promise
+  lowest-effect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The lowest Effect of the peer range
+        run: |
+          lowest=$(node -p "require('./package.json').peerDependencies.effect.replace(/^\\^/, '')")
+          pnpm add -D "effect@$lowest" "@effect/vitest@$lowest" "@effect/doctest@$lowest"
+          node -p "'effect ' + require('effect/package.json').version"
+      - name: Types
+        run: pnpm check
+      - name: Tests, the quantity-spec conformance suite included
+        run: pnpm vitest run
+      - name: Type tests
+        run: pnpm test-types
+      - name: Documentation examples
+        run: pnpm vitest run --config vitest.docs.ts
