@@ -29,8 +29,9 @@ temperatures. With effect-quantity none of that happens silently:
 - **Effect-native.** `Equal`, `Hash`, `Order`, `Result`, `Duration`, and `effect/Schema` schemas for JSON and for
   boundaries.
 - **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
-  an open conformance suite of over 98,000 cases derived from the mathematics and physics of quantities, and agree
-  with every one.
+  an open conformance suite of over 100,000 cases derived from the mathematics and physics of quantities, and agree
+  with every one. Its Lean 4 sibling, [quantity](https://github.com/LesCommitters/quantity), is held to the same
+  suite.
 
 ```ts
 import { Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
