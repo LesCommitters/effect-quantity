@@ -22,8 +22,8 @@ const eur = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount
 const total = Quantity.sumAll([eur("49.99"), eur("0.10"), eur("0.20")])
 strictEqual(Quantity.format(total), "50.29 EUR")
 
-// Split three ways: the parts are whole cents, and they sum back to the total exactly. allocate returns the parts,
-// or the reason there are none: a value, never an exception
+// Split three ways: the parts are whole cents, and they sum back to the total exactly. allocate returns the parts
+// or a reason such as "division-by-zero", never an exception: isDefined tells them apart
 const parts = Quantity.allocate(total, { ratios: [1, 1, 1], quantum: eur("0.01") })
 if (!Quantity.isDefined(parts)) throw new Error(parts)
 deepStrictEqual(parts.map(Quantity.format), ["16.77 EUR", "16.76 EUR", "16.76 EUR"])
@@ -74,8 +74,8 @@ pnpm add effect @lescommitters/effect-quantity
 
 ## Failures are values
 
-An operation that can fail for a known reason returns an `Outcome`: the value itself, or a string literal naming the
-reason (`"division-by-zero"`, `"out-of-range"`, `"non-terminating"`, …), and allocates nothing when it succeeds.
+An operation that can fail returns either its result or a string naming the reason (`"division-by-zero"`,
+`"out-of-range"`, `"non-terminating"`, …): an `Outcome`, which allocates nothing when it succeeds.
 Narrow it with `Quantity.isDefined`, or turn it into a `Result` where you compose with Effect:
 
 ```ts
@@ -116,8 +116,7 @@ import { deepStrictEqual, strictEqual } from "node:assert"
 // The currencies you handle, and a codec writing them as a French invoice does, to the cent
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
 const invoice = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
-// Text read is of a dimension known at run time only: refined to euros, it is typed as euros. Helpers defined once
-// are flows: their steps are built once, not on every call
+// Text read carries its dimension at run time only: refine makes it a typed amount of euros
 const EUR = Dimension.make("EUR")
 const read = flow(QuantityCodec.decode(invoice), Result.flatMap(Quantity.refine(EUR)), Result.getOrThrow)
 const write = flow(QuantityCodec.encode(invoice), Result.getOrThrow)

@@ -5,8 +5,7 @@ import { deepStrictEqual, strictEqual } from "node:assert"
 // The currencies you handle, and a codec writing them as a French invoice does, to the cent
 const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
 const invoice = QuantityCodec.codec(Money, { ...QuantityCodec.notations.fr, write: { scale: 2, mode: "half-even" } })
-// Text read is of a dimension known at run time only: refined to euros, it is typed as euros. Helpers defined once
-// are flows: their steps are built once, not on every call
+// Text read carries its dimension at run time only: refine makes it a typed amount of euros
 const EUR = Dimension.make("EUR")
 const read = flow(QuantityCodec.decode(invoice), Result.flatMap(Quantity.refine(EUR)), Result.getOrThrow)
 const write = flow(QuantityCodec.encode(invoice), Result.getOrThrow)

@@ -9,8 +9,8 @@ const eur = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount
 const total = Quantity.sumAll([eur("49.99"), eur("0.10"), eur("0.20")])
 strictEqual(Quantity.format(total), "50.29 EUR")
 
-// Split three ways: the parts are whole cents, and they sum back to the total exactly. allocate returns the parts,
-// or the reason there are none: a value, never an exception
+// Split three ways: the parts are whole cents, and they sum back to the total exactly. allocate returns the parts
+// or a reason such as "division-by-zero", never an exception: isDefined tells them apart
 const parts = Quantity.allocate(total, { ratios: [1, 1, 1], quantum: eur("0.01") })
 if (!Quantity.isDefined(parts)) throw new Error(parts)
 deepStrictEqual(parts.map(Quantity.format), ["16.77 EUR", "16.76 EUR", "16.76 EUR"])
