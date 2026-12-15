@@ -1,102 +1,110 @@
 # effect-quantity
 
-Money, measurements and temperatures you can trust, for [Effect](https://effect.website).
+[![check](https://github.com/LesCommitters/effect-quantity/actions/workflows/check.yml/badge.svg)](https://github.com/LesCommitters/effect-quantity/actions/workflows/check.yml)
+[![npm](https://img.shields.io/npm/v/@lescommitters/effect-quantity)](https://www.npmjs.com/package/@lescommitters/effect-quantity)
+[![quantity-spec](https://img.shields.io/badge/quantity--spec-every%20case-brightgreen)](https://github.com/LesCommitters/quantity-spec)
+[![license](https://img.shields.io/npm/l/@lescommitters/effect-quantity)](LICENSE)
 
-Plain numbers lose cents (`0.1 + 0.2` is `0.30000000000000004`), let you add kilometres to hours, and let you add two
-temperatures. With effect-quantity none of that happens silently:
+Exact money, measurements and temperatures for [Effect](https://effect.website): no cent lost to floating point,
+no euros added to kilometres, and nothing rounded unless you name how.
 
-- **Exact.** Amounts are decimals, and units are exact factors (powers of ten, miles, hours, km/h). Nothing is rounded
-  unless you say how.
-- **Checked by the compiler.** Adding metres to seconds does not compile, and a length divided by a time is typed as
-  a speed, `Quantity<{ m: 1; s: -1 }>`.
-- **Money that adds up.** Round to the cent in any of eleven modes, from half-even (banker's) to `"unnecessary"`
-  (refused if it would change the value). Split a total by ratios, into equal parts or into bands (`allocate`,
-  `split`, `partition`), and the parts always sum back to it; prorate a price with a single rounding. A value rounded
-  to the cent is typed as a multiple of the cent, and sums of such values stay multiples.
-- **Kinds that do not mix.** A gray and a sievert, a hertz and a becquerel, a net and a gross price share a dimension
-  but not a meaning. Their units name their kinds, which never add or compare, at run time and, with `QuantityKind`,
-  in the types. A value keeps its kind through conversions, and is written in its kind's units: `1000 N·m` is never
-  printed as `1 kJ`.
-- **Temperatures done right.** A temperature is a point on a scale: two of them subtract to a difference in kelvins,
-  and never add.
-- **Failures you can see.** Division by zero, or an amount with no finite decimal, comes back as a typed reason
-  (`"division-by-zero"`), never as an exception, and with no wrapper allocated.
-- **Text in and out, your way.** Read and write quantities in your locale's notation (`19,99 €`), in compound form
-  (`3 h 20 min`), in the units you choose or by a ladder (`mm`, `m`, `km`), with your own currencies and units. What
-  is written reads back as the same value.
-- **Fast.** A sum or a comparison takes about 50 ns, and reading or writing a text about 120 ns (Apple M4 Max,
-  Node 26). Values are plain objects with no wrapper per operation, and writers can be compiled.
-- **Effect-native.** `Equal`, `Hash`, `Order`, `Result`, `Duration`, and `effect/Schema` schemas for JSON and for
-  boundaries.
-- **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
-  an open conformance suite of over 100,000 cases derived from the mathematics and physics of quantities, and agree
-  with every one. Its Lean 4 sibling, [quantity](https://github.com/LesCommitters/quantity), is held to the same
-  suite.
+An invoice, totalled and split three ways:
 
 ```ts
-import { Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
+import { Dimension, Quantity, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
 import { BigDecimal } from "effect"
+import { deepStrictEqual, strictEqual } from "node:assert"
 
-const { km, h } = QuantitySI.units
-const distance = Quantity.make(BigDecimal.fromStringUnsafe("120"), km)
-const time = Quantity.make(BigDecimal.fromStringUnsafe("1.5"), h)
+const euro = QuantityUnit.make(Dimension.make("EUR"))
+const eur = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), euro)
 
-const speed = Quantity.divide(distance, time) // a quantity, or "division-by-zero"
-if (Quantity.isDefined(speed)) {
-  // a codec states how it writes what has no finite decimal: exactly, or rounded as it says
-  const exactly = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
-  const inKmh = QuantityCodec.codec(QuantitySI.vocabulary, { unit: { "m·s^-1": "km/h" }, write: "fraction" })
-  const cents = QuantityCodec.codec(QuantitySI.vocabulary, { write: { scale: 2, mode: "half-even" } })
-  QuantityCodec.encode(speed, exactly) // Result.succeed("200/9 m·s^-1"): the base unit, exactly
-  QuantityCodec.encode(speed, inKmh) // Result.succeed("80 km/h")
-  QuantityCodec.encode(speed, cents) // Result.succeed("22.22 m·s^-1")
-}
+// Exact: in floating point, 49.99 + 0.10 + 0.20 is 50.290000000000006
+const total = Quantity.sumAll([eur("49.99"), eur("0.10"), eur("0.20")])
+strictEqual(Quantity.format(total), "50.29 EUR")
+
+// Split three ways: the parts are whole cents, and they sum back to the total exactly. allocate returns the parts,
+// or the reason there are none: a value, never an exception
+const parts = Quantity.allocate(total, { ratios: [1, 1, 1], quantum: eur("0.01") })
+if (!Quantity.isDefined(parts)) throw new Error(parts)
+deepStrictEqual(parts.map(Quantity.format), ["16.77 EUR", "16.76 EUR", "16.76 EUR"])
+
+// Checked by the compiler: euros and kilometres do not add
+const distance = Quantity.make(BigDecimal.fromStringUnsafe("12"), QuantitySI.units.km)
+// @ts-expect-error: a quantity of EUR plus a quantity of m does not type-check
+const _nonsense = () => Quantity.sum(total, distance)
 ```
 
 ## Install
 
-With `effect` 4.2 or later as a peer:
+With `effect` 4.1.7 or later as a peer:
 
 ```sh
 pnpm add effect @lescommitters/effect-quantity
 ```
 
-Every release is built and published by CI, with npm provenance.
+## Why effect-quantity
+
+- **Exact.** Amounts are decimals, and units are exact factors (powers of ten, miles, hours, km/h). A result with no
+  finite decimal stays exact (`200/9 m·s^-1`) until you round it, in the mode you name.
+- **Checked by the compiler.** Metres and seconds do not add, and a length divided by a time is typed as a speed,
+  `Quantity<{ m: 1; s: -1 }>`.
+- **Money that adds up.** Eleven rounding modes, from half-even (banker's) to `"unnecessary"`. Allocations, splits and
+  prorations whose parts always sum back to the total.
+- **Failures are values.** Division by zero or an amount out of range comes back as a typed reason, never as an
+  exception, and success allocates nothing.
+- **Text in and out, your way.** Your locale's notation (`19,99 €`), compound amounts (`3 h 20 min`), the units you
+  choose. What is written reads back as the same value.
+- **The physics, not just the arithmetic.** Temperatures are points on a scale, so two of them subtract but never add.
+  Kinds keep apart what shares a dimension: a torque is not an energy, a net price is not a gross price.
+- **Effect-native.** `Equal`, `Hash`, `Order`, `Result`, `Duration`, and `effect/Schema` schemas for JSON and for
+  boundaries.
+
+## Built to be relied on
+
+- **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
+  an open conformance suite of over 100,000 cases derived from the mathematics and physics of quantities, and agree
+  with every one. The suite alone reaches every statement and every branch of the library, and CI holds it there.
+  Its Lean 4 sibling, [quantity](https://github.com/LesCommitters/quantity), proves its laws and passes the same suite.
+- **Tested from every side.** Property tests against independent references, over 1,300 type-level assertions, and
+  every example in the API documentation and in this README, run as a test exactly as written.
+- **Fast.** A sum or a comparison takes about 50 ns, and reading or writing a text about 120 ns (Apple M4 Max,
+  Node 26). Values are plain objects with no wrapper per operation, and writers can be compiled.
+- **Released with care.** Every release is built and published by CI, with npm provenance. The
+  [CHANGELOG](CHANGELOG.md) says what changed in each one, and how to migrate.
 
 ## Failures are values
 
-Operations that can fail for a known reason return an `Outcome`: the value itself, or a string literal naming the
-reason (`"division-by-zero"`, `"out-of-range"`, `"non-terminating"`, …). Arithmetic is the hot path, and an `Outcome`
-allocates nothing when the operation succeeds. Narrow it with `Quantity.isDefined`, or turn it into a `Result` or an
-`Option` where you compose with Effect:
+An operation that can fail for a known reason returns an `Outcome`: the value itself, or a string literal naming the
+reason (`"division-by-zero"`, `"out-of-range"`, `"non-terminating"`, …), and allocates nothing when it succeeds.
+Narrow it with `Quantity.isDefined`, or turn it into a `Result` where you compose with Effect:
 
 ```ts
-import { Quantity } from "@lescommitters/effect-quantity"
-import { Effect, Result } from "effect"
+import { Quantity, QuantitySI } from "@lescommitters/effect-quantity"
+import { BigDecimal, Effect } from "effect"
+import { strictEqual } from "node:assert"
 
-const speed = Quantity.divide(distance, time) // Quantity | "division-by-zero" | "out-of-range"
+const { km, h } = QuantitySI.units
+const distance = Quantity.make(BigDecimal.fromStringUnsafe("120"), km)
+const none = Quantity.make(BigDecimal.fromStringUnsafe("0"), h)
+
+// The reason is a value of the result's type: Quantity | "division-by-zero" | "out-of-range"
+const speed = Quantity.divide(distance, none)
+strictEqual(speed, "division-by-zero")
 if (Quantity.isDefined(speed)) {
-  // speed is a Quantity
+  // here, speed is a Quantity
 }
 
-Quantity.toResult(Quantity.divide(distance, time)).pipe(
-  Result.match({ onFailure: (reason) => reason, onSuccess: (speed) => speed })
-)
-
-Effect.gen(function*() {
-  // the reason becomes the error channel
-  const speed = yield* Effect.fromResult(Quantity.toResult(Quantity.divide(distance, time)))
-})
+// In Effect, the reason becomes the error channel
+const program = Effect.fromResult(Quantity.toResult(Quantity.divide(distance, none)))
+strictEqual(Effect.runSync(Effect.flip(program)), "division-by-zero")
 ```
 
-A reason is the answer for values of the right kinds. The types are the contract, as in Effect: functions do not check
-at run time that their arguments are quantities, units or points, so a value typed away (`as any`, plain JavaScript)
-may throw a `TypeError` or answer nonsense. Data from outside comes in through a codec (`QuantityCodec.decode`) or a
-schema (`QuantitySchema`), and `Quantity.isQuantity` narrows an `unknown`.
+Data from outside comes in through a codec (`QuantityCodec.decode`) or a schema (`QuantitySchema`), which check it, and
+`Quantity.isQuantity` narrows an `unknown`.
 
 ## Recipes
 
-Every recipe below is type-checked and run by the test suite, exactly as written.
+Every recipe is type-checked and run by the test suite, exactly as written.
 
 ### Money: exact sums, rounding where you say, a total split to the cent
 
@@ -134,84 +142,6 @@ if (!Quantity.isDefined(parts)) throw new Error(parts)
 deepStrictEqual(parts.map(write), ["8,83 €", "8,83 €", "8,82 €"])
 ```
 
-### A cart: prices per item, a percentage, an invoice that adds up
-
-```ts
-import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, flow, Result } from "effect"
-import { deepStrictEqual, strictEqual } from "node:assert"
-
-// A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
-const euro = QuantityUnit.make(Dimension.make("EUR"))
-const item = QuantityUnit.make(Dimension.make("item"))
-const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.divide(euro, item))
-const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
-
-// An invoice rounds each amount it prints to the cent, then adds the rounded amounts: what it prints adds up.
-// The cent is a step: rounding to it cannot fail, and its type says it is whole cents, as sums of whole cents are
-const Cent = Quantity.step("Cent", Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro))
-type Cents = Quantity.MultipleOf<{ readonly EUR: 1 }, "Cent">
-const toCent = (amount: Quantity.Quantity<{ readonly EUR: 1 }>): Cents =>
-  Quantity.round(amount, { quantum: Cent, mode: "half-even" })
-const lines = [
-  toCent(Quantity.multiply(price("0.333"), count("3"))),
-  toCent(Quantity.multiply(price("5.01"), count("2")))
-] as const
-const subtotal: Cents = Quantity.sumAll(lines)
-
-// A percentage is a number with a unit of dimension one: euros times 20 % is euros
-const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"])))
-const total: Cents = Quantity.sum(subtotal, vat)
-
-// Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
-const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
-const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = flow(QuantityCodec.encode(receipt), Result.getOrThrow)
-deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
-strictEqual(write(subtotal), "11.02 €")
-strictEqual(write(vat), "2.20 €")
-strictEqual(write(total), "13.22 €")
-```
-
-### Currencies: a rate is a quantity, minor units
-
-```ts
-import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
-import { BigDecimal, flow, Result } from "effect"
-import { strictEqual } from "node:assert"
-
-// Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
-const EUR = QuantityUnit.make(Dimension.make("EUR"))
-const USD = QuantityUnit.make(Dimension.make("USD"))
-const amount = BigDecimal.fromStringUnsafe
-const rate = Quantity.make(amount("1.0832"), QuantityUnit.divide(USD, EUR))
-
-// Euros times dollars per euro is dollars: exact, then rounded once, to the dollar cent
-const price = Quantity.make(amount("19.99"), EUR)
-const charged = Quantity.round(Quantity.multiply(price, rate), {
-  quantum: Quantity.make(amount("0.01"), USD),
-  mode: "half-even"
-})
-if (!Quantity.isDefined(charged)) throw new Error(charged)
-
-// Back to euros: the inverse of a rate rarely has a finite decimal, so the division rounds, in the unit asked
-const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-even", unit: EUR })
-if (!Quantity.isDefined(refunded)) throw new Error(refunded)
-
-const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
-const twoDecimals = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
-const write = flow(QuantityCodec.encode(twoDecimals), Result.getOrThrow)
-strictEqual(write(charged), "21.65 $")
-strictEqual(write(refunded), "19.99 €")
-
-// Minor units, as payment APIs and integer columns take them: the amount counted in cents, and back
-const usCent = Quantity.make(amount("0.01"), USD)
-const cents = Quantity.ratio(charged, usCent)
-if (!Quantity.isDefined(cents)) throw new Error(cents)
-strictEqual(Quantity.format(cents), "2165")
-strictEqual(write(Quantity.timesBigInt(usCent, 2165n)), "21.65 $")
-```
-
 ### Converting and displaying
 
 ```ts
@@ -223,18 +153,12 @@ const { m, s, km, h } = QuantitySI.units
 const distance = Quantity.make(BigDecimal.fromStringUnsafe("42195"), m)
 const time = Quantity.make(BigDecimal.fromStringUnsafe("7200"), s)
 
-// Exact arithmetic: the speed is held in m/s, whatever you display it in
+// A length divided by a time is a speed, held exactly
 const speed = Quantity.divide(distance, time)
 if (!Quantity.isDefined(speed)) throw new Error(speed)
 
-// Convert to a unit: exact, or "non-terminating" when no finite decimal exists in it
-const kmh = Quantity.convert(speed, QuantityUnit.divide(km, h))
-if (!Quantity.isDefined(kmh)) throw new Error(kmh)
-
-// format writes the value itself, in base units, for logs and keys: the unit it was made in is not part of it
-strictEqual(Quantity.format(kmh), "2813/480 m·s^-1")
-
-// Display: a codec chooses the unit (keys are dimensions) and how to write what has no finite decimal
+// Display: a codec says, per dimension, the unit to write in (a list is a ladder: the best fit wins),
+// and how to round (here to a tenth, trailing zeros dropped)
 const display = QuantityCodec.codec(QuantitySI.vocabulary, {
   write: { scale: 1, mode: "half-even", minimum: 0 },
   unit: { "m·s^-1": "km/h", m: ["m", "km"] }
@@ -243,6 +167,13 @@ const write = flow(QuantityCodec.encode(display), Result.getOrThrow)
 strictEqual(write(speed), "21.1 km/h")
 strictEqual(write(distance), "42.2 km")
 strictEqual(write(Quantity.make(BigDecimal.fromStringUnsafe("800"), m)), "800 m")
+
+// Convert to a unit: exact, or "non-terminating" when no finite decimal exists in it. A conversion changes the
+// unit, never the value: format, which writes the value itself for logs and keys, writes it exactly in base units
+const kmh = Quantity.convert(speed, QuantityUnit.divide(km, h))
+if (!Quantity.isDefined(kmh)) throw new Error(kmh)
+strictEqual(Quantity.equals(kmh, speed), true)
+strictEqual(Quantity.format(kmh), "2813/480 m·s^-1")
 ```
 
 ### Reading what people type
@@ -299,37 +230,6 @@ strictEqual(written, "1.25 kg")
 strictEqual(Quantity.equals(QuantityCodec.decodeUnsafe(written, text), mass), true)
 ```
 
-### Compound amounts: `3 h 20 min`
-
-```ts
-import { Dimension, Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
-import { Result } from "effect"
-import { strictEqual } from "node:assert"
-
-// "3 h 20 min" is one amount in several units: a codec reads it when asked to
-const plain = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
-const refused = QuantityCodec.decode("3 h 20 min", plain)
-strictEqual(
-  Result.isFailure(refused) && refused.failure.message,
-  "Invalid Quantity \"3 h 20 min\": a compound amount (1 h 30 min): read with { read: { compound: true } }"
-)
-
-const lenient = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", read: { compound: true } })
-// read, then refined to a time: its dimension is known at run time only
-const duration = Result.getOrThrow(
-  Quantity.refine(QuantityCodec.decodeUnsafe("3 h 20 min", lenient), Dimension.make("s"))
-)
-const minutes = Quantity.convert(duration, QuantitySI.units.min)
-if (!Quantity.isDefined(minutes)) throw new Error(minutes)
-strictEqual(Quantity.format(minutes), "12000 s")
-strictEqual(
-  Result.getOrThrow(
-    QuantityCodec.encode(minutes, QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", unit: { s: "min" } }))
-  ),
-  "200 min"
-)
-```
-
 ### Temperatures: points on a scale
 
 ```ts
@@ -375,6 +275,117 @@ strictEqual(QuantityPoint.format(mean), "247/12 °C")
 const shown = QuantityPoint.convertRounded(mean, QuantitySI.fahrenheit, { scale: 1, mode: "half-even" })
 if (!Quantity.isDefined(shown)) throw new Error(shown)
 strictEqual(QuantityPoint.format(shown), "69 °F")
+```
+
+## Going further
+
+### Currencies: a rate is a quantity, minor units
+
+```ts
+import { Dimension, Quantity, QuantityCodec, QuantityUnit } from "@lescommitters/effect-quantity"
+import { BigDecimal, flow, Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// Each currency is a dimension: euros and dollars do not add. A rate is dollars per euro, a quantity like any other
+const EUR = QuantityUnit.make(Dimension.make("EUR"))
+const USD = QuantityUnit.make(Dimension.make("USD"))
+const amount = BigDecimal.fromStringUnsafe
+const rate = Quantity.make(amount("1.0832"), QuantityUnit.divide(USD, EUR))
+
+// Euros times dollars per euro is dollars: exact, then rounded once, to the dollar cent
+const price = Quantity.make(amount("19.99"), EUR)
+const charged = Quantity.round(Quantity.multiply(price, rate), {
+  quantum: Quantity.make(amount("0.01"), USD),
+  mode: "half-even"
+})
+if (!Quantity.isDefined(charged)) throw new Error(charged)
+
+// Back to euros: the inverse of a rate rarely has a finite decimal, so the division rounds, in the unit asked
+const refunded = Quantity.divideRounded(charged, rate, { scale: 2, mode: "half-even", unit: EUR })
+if (!Quantity.isDefined(refunded)) throw new Error(refunded)
+
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 }, USD: { $: 0 } })
+const twoDecimals = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = flow(QuantityCodec.encode(twoDecimals), Result.getOrThrow)
+strictEqual(write(charged), "21.65 $")
+strictEqual(write(refunded), "19.99 €")
+
+// Minor units, as payment APIs and integer columns take them: the amount counted in cents, and back
+const usCent = Quantity.make(amount("0.01"), USD)
+const cents = Quantity.ratio(charged, usCent)
+if (!Quantity.isDefined(cents)) throw new Error(cents)
+strictEqual(Quantity.format(cents), "2165")
+strictEqual(write(Quantity.timesBigInt(usCent, 2165n)), "21.65 $")
+```
+
+### Compound amounts: `3 h 20 min`
+
+```ts
+import { Dimension, Quantity, QuantityCodec, QuantitySI } from "@lescommitters/effect-quantity"
+import { Result } from "effect"
+import { strictEqual } from "node:assert"
+
+// "3 h 20 min" is one amount in several units: a codec reads it when asked to
+const plain = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction" })
+const refused = QuantityCodec.decode("3 h 20 min", plain)
+strictEqual(
+  Result.isFailure(refused) && refused.failure.message,
+  "Invalid Quantity \"3 h 20 min\": a compound amount (1 h 30 min): read with { read: { compound: true } }"
+)
+
+const lenient = QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", read: { compound: true } })
+// read, then refined to a time: its dimension is known at run time only
+const duration = Result.getOrThrow(
+  Quantity.refine(QuantityCodec.decodeUnsafe("3 h 20 min", lenient), Dimension.make("s"))
+)
+const minutes = Quantity.convert(duration, QuantitySI.units.min)
+if (!Quantity.isDefined(minutes)) throw new Error(minutes)
+strictEqual(Quantity.format(minutes), "12000 s")
+strictEqual(
+  Result.getOrThrow(
+    QuantityCodec.encode(minutes, QuantityCodec.codec(QuantitySI.vocabulary, { write: "fraction", unit: { s: "min" } }))
+  ),
+  "200 min"
+)
+```
+
+### A cart: whole cents in the types
+
+```ts
+import { Dimension, Quantity, QuantityCodec, QuantitySI, QuantityUnit } from "@lescommitters/effect-quantity"
+import { BigDecimal, flow, Result } from "effect"
+import { deepStrictEqual, strictEqual } from "node:assert"
+
+// A price is per item: euros divided by items, so a price times a count is euros, and nothing else compiles
+const euro = QuantityUnit.make(Dimension.make("EUR"))
+const item = QuantityUnit.make(Dimension.make("item"))
+const price = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), QuantityUnit.divide(euro, item))
+const count = (amount: string) => Quantity.make(BigDecimal.fromStringUnsafe(amount), item)
+
+// An invoice rounds each amount it prints to the cent, then adds the rounded amounts: what it prints adds up.
+// The cent is a step: rounding to it cannot fail, and its type says it is whole cents, as sums of whole cents are
+const Cent = Quantity.step("Cent", Quantity.make(BigDecimal.fromStringUnsafe("0.01"), euro))
+type Cents = Quantity.MultipleOf<{ readonly EUR: 1 }, "Cent">
+const toCent = (amount: Quantity.Quantity<{ readonly EUR: 1 }>): Cents =>
+  Quantity.round(amount, { quantum: Cent, mode: "half-even" })
+const lines = [
+  toCent(Quantity.multiply(price("0.333"), count("3"))),
+  toCent(Quantity.multiply(price("5.01"), count("2")))
+] as const
+const subtotal: Cents = Quantity.sumAll(lines)
+
+// A percentage is a number with a unit of dimension one: euros times 20 % is euros
+const vat = toCent(Quantity.multiply(subtotal, Quantity.make(BigDecimal.fromStringUnsafe("20"), QuantitySI.units["%"])))
+const total: Cents = Quantity.sum(subtotal, vat)
+
+// Written with the mode "unnecessary": a codec that rounds nothing, so an amount off the cent would be refused
+const Money = QuantityCodec.vocabulary({ EUR: { "€": 0 } })
+const receipt = QuantityCodec.codec(Money, { write: { scale: 2, mode: "unnecessary" } })
+const write = flow(QuantityCodec.encode(receipt), Result.getOrThrow)
+deepStrictEqual(lines.map(write), ["1.00 €", "10.02 €"])
+strictEqual(write(subtotal), "11.02 €")
+strictEqual(write(vat), "2.20 €")
+strictEqual(write(total), "13.22 €")
 ```
 
 ### Kinds: a net price is not a gross price
@@ -428,8 +439,9 @@ strictEqual(gross.unit.kind, "GrossPrice")
 ## Status
 
 Version 0.9.1 agrees with every case of quantity-spec 0.11.2. Before 1.0 the API may still change between minor
-versions; the [CHANGELOG](CHANGELOG.md) says what changed and how to migrate. effect-quantity is developed as a standalone library first, to be proposed to Effect once it has proven itself
-in use. To work on it, see [CONTRIBUTING](CONTRIBUTING.md).
+versions. effect-quantity is developed as a standalone library
+first, to be proposed to Effect once it has proven itself in use. Issues and pull requests are welcome: see
+[CONTRIBUTING](CONTRIBUTING.md).
 
 ## License
 
