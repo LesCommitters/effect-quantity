@@ -4730,6 +4730,8 @@ const groupDigits = (integer: string, notation: Notation): string => {
 // integer arithmetic: registers, read once `splitAmount` has returned
 let splitWhole = 0
 let splitFraction = ""
+const twoDigits: ReadonlyArray<string> = Array.from({ length: 100 }, (_, i) => i < 10 ? `0${i}` : `${i}`)
+
 const splitAmount = (digits: number, exponent: number): void => {
   const magnitude = digits < 0 ? -digits : digits
   const p = powersOfTen[-exponent]
@@ -4739,7 +4741,11 @@ const splitAmount = (digits: number, exponent: number): void => {
   const whole = Math.trunc(magnitude / p)
   const fraction = magnitude - whole * p
   splitWhole = whole
-  splitFraction = fraction >= powersOfTen[-exponent - 1] ? `${fraction}` : `${fraction}`.padStart(-exponent, "0")
+  splitFraction = exponent === -2
+    ? twoDigits[fraction]
+    : fraction >= powersOfTen[-exponent - 1]
+    ? `${fraction}`
+    : `${fraction}`.padStart(-exponent, "0")
 }
 
 // Called with a group only: an amount without one is written by plainAmount
