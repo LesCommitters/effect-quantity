@@ -5354,7 +5354,11 @@ const makeWriter = (lexicon: Lexicon): Writer => {
   return (self) => {
     const from = self.unit as UnitImpl
     if (from === lastUnit) {
-      const e = strip(self.digits, self.exponent + lastExpDelta)
+      const d = self.digits
+      if (typeof d === "number" && d % 10 !== 0) {
+        return digitsOf(d, self.exponent + lastExpDelta) + lastTail
+      }
+      const e = strip(d, self.exponent + lastExpDelta)
       return digitsOf(strippedDigits, e) + lastTail
     }
     const dimension = from.dimension
