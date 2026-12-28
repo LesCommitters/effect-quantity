@@ -2368,9 +2368,9 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
     return addFast(unit, self.digits, self.exponent, that.digits, that.exponent, negate)
   }
   if (unit.decimal && other.decimal) {
-    assertSameKind(unit, other)
+    if (unit.dimension !== other.dimension || unit.kind !== other.kind) assertSameKind(unit, other)
     return addFast(
-      joined(unit, unit, other),
+      unit.kind === other.kind ? unit : joined(unit, unit, other),
       self.digits,
       self.exponent,
       that.digits,

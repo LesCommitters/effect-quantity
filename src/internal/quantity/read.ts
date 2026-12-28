@@ -184,15 +184,15 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
   // Exactly the notation's space, then a unit that starts and ends without spaces and is not an exponent
   const space = notation.space
   if (space.length !== 1 || input.charCodeAt(i) !== space.charCodeAt(0)) return undefined
-  const first = input.charCodeAt(i + 1)
-  if (i + 1 >= length || isSpaceCode(first) || first === 0xD7 || first === 0xB7 || first === 42) return undefined
-  if (isSpaceCode(input.charCodeAt(length - 1))) return undefined
-  // A unit has no space: what follows is more than a unit, not to be hashed for the cache
-  if (input.indexOf(" ", i + 2) !== -1) return undefined
   const last = lexicon.lastUnitText
   let unit: Unit
   if (last !== undefined && last.length === length - i - 1 && input.endsWith(last)) unit = lexicon.lastUnit!
   else {
+    const first = input.charCodeAt(i + 1)
+    if (i + 1 >= length || isSpaceCode(first) || first === 0xD7 || first === 0xB7 || first === 42) return undefined
+    if (isSpaceCode(input.charCodeAt(length - 1))) return undefined
+    // A unit has no space: what follows is more than a unit, not to be hashed for the cache
+    if (input.indexOf(" ", i + 2) !== -1) return undefined
     const rest = input.slice(i + 1)
     const cached = unitsCache(lexicon).get(rest)
     if (cached === undefined || Result.isFailure(cached)) return undefined
