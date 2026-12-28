@@ -4754,8 +4754,10 @@ const canonicalNumber = (n: bigint, d: bigint, e: number): string => {
     e--
   }
   let digits = n.toString()
-  const zeros = digits.length - digits.replace(/0+$/, "").length
-  digits = digits.slice(0, digits.length - zeros)
+  let end = digits.length
+  while (end > 0 && digits.charCodeAt(end - 1) === 48) end--
+  const zeros = digits.length - end
+  digits = digits.slice(0, end)
   e += zeros
   if (Math.abs(e) > textExponentBound) {
     return invalid(
@@ -4809,13 +4811,34 @@ export const canonicalAmount = (self: Quantity, unit: Unit): string =>
  * @category converting
  * @since 0.1.0
  */
+const canonicalDecimalNumber = (n: number, e: number): string => {
+  if (n === 0) return "0"
+  const sign = n < 0 ? "-" : ""
+  if (n < 0) n = -n
+  while (n % 10 === 0) {
+    n /= 10
+    e++
+  }
+  const digits = String(n)
+  if (e >= 0) return sign + digits + "0".repeat(e)
+  const k = -e
+  return sign + (digits.length > k
+    ? `${digits.slice(0, digits.length - k)}.${digits.slice(digits.length - k)}`
+    : `0.${"0".repeat(k - digits.length)}${digits}`)
+}
+
 export const format = (self: Quantity): string => {
-  const amount = canonicalNumber(
-    self.amount.value * self.unit.numerator,
-    self.unit.denominator,
-    self.unit.exponent - self.amount.scale
-  )
-  return Dimension.isDimensionless(self.unit.dimension) ? amount : `${amount} ${Dimension.format(self.unit.dimension)}`
+  const impl = self as QuantityImpl
+  const unit = impl.unit as UnitImpl
+  const amount =
+    typeof impl.digits === "number" && unit.decimal && Math.abs(impl.exponent + unit.exponent) <= textExponentBound - 16
+      ? canonicalDecimalNumber(impl.digits, impl.exponent + unit.exponent)
+      : canonicalNumber(
+        self.amount.value * self.unit.numerator,
+        self.unit.denominator,
+        self.unit.exponent - self.amount.scale
+      )
+  return Dimension.isDimensionless(unit.dimension) ? amount : `${amount} ${Dimension.format(unit.dimension)}`
 }
 
 const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, QuantityError> => {
