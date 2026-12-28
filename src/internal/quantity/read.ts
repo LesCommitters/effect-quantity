@@ -186,7 +186,7 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
   if (space.length !== 1 || input.charCodeAt(i) !== space.charCodeAt(0)) return undefined
   const ulen = length - i - 1
   const first = input.charCodeAt(i + 1)
-  const uslot = (ulen + first) & 3
+  const uslot = ((ulen * 31) ^ first ^ (ulen > 1 ? input.charCodeAt(length - 1) * 7 : 0)) & 15
   const last = lexicon.lastUnitTexts?.[uslot]
   let unit: Unit
   if (
@@ -202,8 +202,8 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
     const cached = unitsCache(lexicon).get(rest)
     if (cached === undefined || Result.isFailure(cached)) return undefined
     unit = cached.success
-    const texts = lexicon.lastUnitTexts ??= new Array(4)
-    const units = lexicon.lastUnits ??= new Array(4)
+    const texts = lexicon.lastUnitTexts ??= new Array(16)
+    const units = lexicon.lastUnits ??= new Array(16)
     texts[uslot] = rest
     units[uslot] = unit
   }

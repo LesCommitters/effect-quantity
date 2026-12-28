@@ -4907,7 +4907,7 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
   const q = self as QuantityImpl
   const fastUnits = lexicon.fastWriteUnits
   if (fastUnits !== undefined && typeof q.digits === "number") {
-    const slot = ((q.unit.dimension as unknown as { readonly hash: number }).hash + q.unit.exponent) & 3
+    const slot = (((q.unit.dimension as unknown as { readonly hash: number }).hash >>> 0) ^ (q.unit.exponent * 5)) & 15
     if (fastUnits[slot] === q.unit) {
       const e0 = q.exponent + lexicon.fastWriteExpDeltas![slot]
       const d = q.digits * lexicon.fastWriteMuls![slot]
@@ -5404,11 +5404,11 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     if (from.decimal && target.decimal) {
       amount = amountOf(self.digits, exponentIn(self, target), decimals)
       if (usual && kind === undefined && precision === undefined && these.rungs.length === 1) {
-        const slot = ((from.dimension as unknown as { readonly hash: number }).hash + from.exponent) & 3
-        const units = lexicon.fastWriteUnits ??= new Array(4)
-        const tails = lexicon.fastWriteTails ??= new Array(4)
-        const deltas = lexicon.fastWriteExpDeltas ??= new Array(4)
-        const muls = lexicon.fastWriteMuls ??= new Array(4)
+        const slot = (((from.dimension as unknown as { readonly hash: number }).hash >>> 0) ^ (from.exponent * 5)) & 15
+        const units = lexicon.fastWriteUnits ??= new Array(16)
+        const tails = lexicon.fastWriteTails ??= new Array(16)
+        const deltas = lexicon.fastWriteExpDeltas ??= new Array(16)
+        const muls = lexicon.fastWriteMuls ??= new Array(16)
         units[slot] = from
         tails[slot] = written === undefined ? "" : tail
         deltas[slot] = from.exponent - target.exponent
@@ -5423,11 +5423,12 @@ const makeWriter = (lexicon: Lexicon): Writer => {
           usual && kind === undefined && precision === undefined && these.rungs.length === 1 &&
           target.decimal && from.denominator === 1n && from.numerator <= 100_000n
         ) {
-          const slot = ((from.dimension as unknown as { readonly hash: number }).hash + from.exponent) & 3
-          const units = lexicon.fastWriteUnits ??= new Array(4)
-          const tails = lexicon.fastWriteTails ??= new Array(4)
-          const deltas = lexicon.fastWriteExpDeltas ??= new Array(4)
-          const muls = lexicon.fastWriteMuls ??= new Array(4)
+          const slot = (((from.dimension as unknown as { readonly hash: number }).hash >>> 0) ^ (from.exponent * 5)) &
+            15
+          const units = lexicon.fastWriteUnits ??= new Array(16)
+          const tails = lexicon.fastWriteTails ??= new Array(16)
+          const deltas = lexicon.fastWriteExpDeltas ??= new Array(16)
+          const muls = lexicon.fastWriteMuls ??= new Array(16)
           units[slot] = from
           tails[slot] = written === undefined ? "" : tail
           deltas[slot] = from.exponent - target.exponent
