@@ -2305,22 +2305,44 @@ const roundedIn = (self: QuantityImpl, unit: UnitImpl, scale: number, mode: Roun
 }
 
 // `self + sign × that`, in `self`'s unit
+const addFast = (
+  target: UnitImpl,
+  xd: Digits,
+  xe: number,
+  yd: Digits,
+  ye: number,
+  negate: boolean
+): Quantity => {
+  if (typeof xd === "number" && typeof yd === "number") {
+    const diff = xe - ye
+    if (diff >= -15 && diff <= 15) {
+      const ax = diff > 0 ? xd * powersOfTen[diff]! : xd
+      const ay = diff < 0 ? yd * powersOfTen[-diff]! : yd
+      const r = negate ? ax - ay : ax + ay
+      if (Number.isSafeInteger(r)) return unchecked(target, r === 0 ? 0 : r, diff > 0 ? ye : xe)
+    }
+  }
+  const e = alignAt(xd, xe, yd, ye)
+  return unchecked(target, addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
+}
+
 const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity => {
   const unit = self.unit as UnitImpl
   const other = that.unit as UnitImpl
   // Powers of ten: aligned here, in the first unit, with no register written
   if (unit === other) {
-    if (self.exponent === that.exponent && typeof self.digits === "number" && typeof that.digits === "number") {
-      const r = negate ? self.digits - that.digits : self.digits + that.digits
-      if (Number.isSafeInteger(r)) return unchecked(unit, r === 0 ? 0 : r, self.exponent)
-    }
-    const e = alignAt(self.digits, self.exponent, that.digits, exponentIn(that, unit))
-    return unchecked(unit, addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
+    return addFast(unit, self.digits, self.exponent, that.digits, that.exponent, negate)
   }
   if (unit.decimal && other.decimal) {
     assertSameKind(unit, other)
-    const e = alignAt(self.digits, self.exponent, that.digits, exponentIn(that, unit))
-    return unchecked(joined(unit, unit, other), addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
+    return addFast(
+      joined(unit, unit, other),
+      self.digits,
+      self.exponent,
+      that.digits,
+      that.exponent + other.exponent - unit.exponent,
+      negate
+    )
   }
   const e = alignIn(self, that)
   return unchecked(
