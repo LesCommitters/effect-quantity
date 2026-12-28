@@ -184,14 +184,16 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
   // Exactly the notation's space, then a unit that starts and ends without spaces and is not an exponent
   const space = notation.space
   if (space.length !== 1 || input.charCodeAt(i) !== space.charCodeAt(0)) return undefined
-  const last = lexicon.lastUnitText
+  const ulen = length - i - 1
+  const first = input.charCodeAt(i + 1)
+  const uslot = (ulen + first) & 3
+  const last = lexicon.lastUnitTexts?.[uslot]
   let unit: Unit
   if (
-    last !== undefined && last.length === length - i - 1 &&
-    (last.length === 1 ? input.charCodeAt(i + 1) === last.charCodeAt(0) : input.endsWith(last))
-  ) unit = lexicon.lastUnit!
+    last !== undefined && last.length === ulen &&
+    (ulen === 1 ? first === last.charCodeAt(0) : input.endsWith(last))
+  ) unit = lexicon.lastUnits![uslot]!
   else {
-    const first = input.charCodeAt(i + 1)
     if (i + 1 >= length || isSpaceCode(first) || first === 0xD7 || first === 0xB7 || first === 42) return undefined
     if (isSpaceCode(input.charCodeAt(length - 1))) return undefined
     // A unit has no space: what follows is more than a unit, not to be hashed for the cache
@@ -200,8 +202,10 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
     const cached = unitsCache(lexicon).get(rest)
     if (cached === undefined || Result.isFailure(cached)) return undefined
     unit = cached.success
-    lexicon.lastUnitText = rest
-    lexicon.lastUnit = unit
+    const texts = lexicon.lastUnitTexts ??= new Array(4)
+    const units = lexicon.lastUnits ??= new Array(4)
+    texts[uslot] = rest
+    units[uslot] = unit
   }
   return withinPrecision(lexicon, unchecked(unit, signed, -fraction || 0) as QuantityImpl)
 }

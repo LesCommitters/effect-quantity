@@ -4905,18 +4905,22 @@ export const format = (self: Quantity): string => {
 
 const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, QuantityError> => {
   const q = self as QuantityImpl
-  if (q.unit === lexicon.fastWriteUnit && typeof q.digits === "number") {
-    const e0 = q.exponent + lexicon.fastWriteExpDelta
-    if (e0 >= -15 && e0 <= 0) {
-      const d = q.digits
-      let text: string
-      if (d % 10 !== 0) {
-        text = lexicon.fastWriteDigits!(d, e0) + lexicon.fastWriteTail
-      } else {
-        const e = strip(d, e0)
-        text = lexicon.fastWriteDigits!(strippedDigits, e) + lexicon.fastWriteTail
+  const fastUnits = lexicon.fastWriteUnits
+  if (fastUnits !== undefined && typeof q.digits === "number") {
+    const slot = ((q.unit.dimension as unknown as { readonly hash: number }).hash + q.unit.exponent) & 3
+    if (fastUnits[slot] === q.unit) {
+      const e0 = q.exponent + lexicon.fastWriteExpDeltas![slot]
+      if (e0 >= -15 && e0 <= 0) {
+        const d = q.digits
+        let text: string
+        if (d % 10 !== 0) {
+          text = lexicon.fastWriteDigits!(d, e0) + lexicon.fastWriteTails![slot]
+        } else {
+          const e = strip(d, e0)
+          text = lexicon.fastWriteDigits!(strippedDigits, e) + lexicon.fastWriteTails![slot]
+        }
+        if (text.length <= lexicon.notation.read.maximumLength) return Result.succeed(text)
       }
-      if (text.length <= lexicon.notation.read.maximumLength) return Result.succeed(text)
     }
   }
   // A writer's refusal is a value (a failure, `non-terminating` for one), never a crash: no stack trace is captured
@@ -5400,9 +5404,13 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     if (from.decimal && target.decimal) {
       amount = amountOf(self.digits, exponentIn(self, target), decimals)
       if (usual && kind === undefined && precision === undefined && these.rungs.length === 1) {
-        lexicon.fastWriteUnit = from
-        lexicon.fastWriteTail = written === undefined ? "" : tail
-        lexicon.fastWriteExpDelta = from.exponent - target.exponent
+        const slot = ((from.dimension as unknown as { readonly hash: number }).hash + from.exponent) & 3
+        const units = lexicon.fastWriteUnits ??= new Array(4)
+        const tails = lexicon.fastWriteTails ??= new Array(4)
+        const deltas = lexicon.fastWriteExpDeltas ??= new Array(4)
+        units[slot] = from
+        tails[slot] = written === undefined ? "" : tail
+        deltas[slot] = from.exponent - target.exponent
         lexicon.fastWriteDigits = digitsOf
       }
     } else {
