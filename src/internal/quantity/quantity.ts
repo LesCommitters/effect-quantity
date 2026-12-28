@@ -2310,6 +2310,10 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
   const other = that.unit as UnitImpl
   // Powers of ten: aligned here, in the first unit, with no register written
   if (unit === other) {
+    if (self.exponent === that.exponent && typeof self.digits === "number" && typeof that.digits === "number") {
+      const r = negate ? self.digits - that.digits : self.digits + that.digits
+      if (Number.isSafeInteger(r)) return unchecked(unit, r === 0 ? 0 : r, self.exponent)
+    }
     const e = alignAt(self.digits, self.exponent, that.digits, exponentIn(that, unit))
     return unchecked(unit, addDigits(alignedX, negate ? negateDigits(alignedY) : alignedY), e)
   }
@@ -3893,17 +3897,10 @@ const sumByClusters = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray
 
 // The sum of quantities in `unit`, accumulated in locals
 const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<QuantityImpl>): Quantity<D> => {
-  // The kind of the sum: the one its quantities name, two refused (VIM 1.2)
-  let kind = unit.kind
-  for (let j = 0; j < values.length; j++) {
-    const k = values[j].unit.kind
-    if (k === undefined || k === kind) continue
-    if (kind !== undefined) throw kindMismatch(kind, k)
-    kind = k
-  }
-  if (kind !== unit.kind) unit = withKind(unit, kind)
   const target = unit as unknown as UnitImpl
   // Fast path: plain-number digits, aligned by powers of ten while they stay safe integers
+  // (fuses VIM 1.2 kind tracking into the single pass to halve memory traffic)
+  let kind = unit.kind
   let digits: Digits = 0
   let exponent = 0
   let i = 0
@@ -3921,6 +3918,11 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
       let e: number
       if (q.unit === unit) e = q.exponent
       else if (q.unit.dimension === unit.dimension && (q.unit as UnitImpl).decimal) {
+        const k = q.unit.kind
+        if (k !== undefined && k !== kind) {
+          if (kind !== undefined) throw kindMismatch(kind, k)
+          kind = k
+        }
         e = q.exponent + q.unit.exponent - unit.exponent
       } else break
       if (e !== exponent) {
@@ -3940,8 +3942,19 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
       if (!Number.isSafeInteger(r)) break
       acc = r
     }
+    if (i === values.length) {
+      if (kind !== unit.kind) unit = withKind(unit, kind)
+      return unchecked(unit, acc === 0 ? 0 : acc, exponent)
+    }
     digits = acc
   }
+  for (let j = i; j < values.length; j++) {
+    const k = values[j].unit.kind
+    if (k === undefined || k === kind) continue
+    if (kind !== undefined) throw kindMismatch(kind, k)
+    kind = k
+  }
+  if (kind !== unit.kind) unit = withKind(unit, kind)
   // General path: align exponents, widen to bigint when needed
   for (; i < values.length; i++) {
     const q = values[i]
