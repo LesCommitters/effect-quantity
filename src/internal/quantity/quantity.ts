@@ -4910,8 +4910,8 @@ const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, Quan
     const slot = ((q.unit.dimension as unknown as { readonly hash: number }).hash + q.unit.exponent) & 3
     if (fastUnits[slot] === q.unit) {
       const e0 = q.exponent + lexicon.fastWriteExpDeltas![slot]
-      if (e0 >= -15 && e0 <= 0) {
-        const d = q.digits
+      const d = q.digits * lexicon.fastWriteMuls![slot]
+      if (e0 >= -15 && e0 <= 0 && Number.isSafeInteger(d)) {
         let text: string
         if (d % 10 !== 0) {
           text = lexicon.fastWriteDigits!(d, e0) + lexicon.fastWriteTails![slot]
@@ -5408,15 +5408,33 @@ const makeWriter = (lexicon: Lexicon): Writer => {
         const units = lexicon.fastWriteUnits ??= new Array(4)
         const tails = lexicon.fastWriteTails ??= new Array(4)
         const deltas = lexicon.fastWriteExpDeltas ??= new Array(4)
+        const muls = lexicon.fastWriteMuls ??= new Array(4)
         units[slot] = from
         tails[slot] = written === undefined ? "" : tail
         deltas[slot] = from.exponent - target.exponent
+        muls[slot] = 1
         lexicon.fastWriteDigits = digitsOf
       }
     } else {
       const e = convertDigits(self.digits, self.exponent, from, target)
-      if (e !== undefined) amount = amountOf(convertedDigits, e, decimals)
-      else if (decimals !== undefined) {
+      if (e !== undefined) {
+        amount = amountOf(convertedDigits, e, decimals)
+        if (
+          usual && kind === undefined && precision === undefined && these.rungs.length === 1 &&
+          target.decimal && from.denominator === 1n && from.numerator <= 100_000n
+        ) {
+          const slot = ((from.dimension as unknown as { readonly hash: number }).hash + from.exponent) & 3
+          const units = lexicon.fastWriteUnits ??= new Array(4)
+          const tails = lexicon.fastWriteTails ??= new Array(4)
+          const deltas = lexicon.fastWriteExpDeltas ??= new Array(4)
+          const muls = lexicon.fastWriteMuls ??= new Array(4)
+          units[slot] = from
+          tails[slot] = written === undefined ? "" : tail
+          deltas[slot] = from.exponent - target.exponent
+          muls[slot] = Number(from.numerator)
+          lexicon.fastWriteDigits = digitsOf
+        }
+      } else if (decimals !== undefined) {
         amount = amountOf(roundedIn(self, target, decimals.scale, decimals.mode), -decimals.scale, decimals)
       } else {
         // No precision for the dimension: its write is "fraction" (D79), every codec stating one

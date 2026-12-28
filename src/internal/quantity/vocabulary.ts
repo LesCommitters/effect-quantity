@@ -250,6 +250,7 @@ class Lexicon extends internal.Value {
   fastWriteUnits: Array<Unit | undefined> | undefined = undefined
   fastWriteTails: Array<string> | undefined = undefined
   fastWriteExpDeltas: Array<number> | undefined = undefined
+  fastWriteMuls: Array<number> | undefined = undefined
   fastWriteDigits: ((digits: number | bigint, exponent: number) => string) | undefined = undefined
   // Tokens by their lower case, for codecs reading units in any case; made on first use
   folded: Map<string, Unit> | undefined = undefined
