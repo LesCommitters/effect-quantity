@@ -246,6 +246,11 @@ class Lexicon extends internal.Value {
   // The unit text last read by the common shapes, and its unit: compared in place, it needs no slice nor hashing
   lastUnitText: string | undefined = undefined
   lastUnit: Unit | undefined = undefined
+  // 1-slot monomorphic writer fast path (bypasses Error.stackTraceLimit mutation and try/finally in writeWith)
+  fastWriteUnit: Unit | undefined = undefined
+  fastWriteTail = ""
+  fastWriteExpDelta = 0
+  fastWriteDigits: ((digits: number | bigint, exponent: number) => string) | undefined = undefined
   // Tokens by their lower case, for codecs reading units in any case; made on first use
   folded: Map<string, Unit> | undefined = undefined
   // A pair's encoder: the units its symbols name when written (writtenUnit); undefined for one codec

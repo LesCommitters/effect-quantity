@@ -4904,6 +4904,21 @@ export const format = (self: Quantity): string => {
 }
 
 const writeWith = (lexicon: Lexicon, self: Quantity): Result.Result<string, QuantityError> => {
+  const q = self as QuantityImpl
+  if (q.unit === lexicon.fastWriteUnit && typeof q.digits === "number") {
+    const e0 = q.exponent + lexicon.fastWriteExpDelta
+    if (e0 >= -15 && e0 <= 0) {
+      const d = q.digits
+      let text: string
+      if (d % 10 !== 0) {
+        text = lexicon.fastWriteDigits!(d, e0) + lexicon.fastWriteTail
+      } else {
+        const e = strip(d, e0)
+        text = lexicon.fastWriteDigits!(strippedDigits, e) + lexicon.fastWriteTail
+      }
+      if (text.length <= lexicon.notation.read.maximumLength) return Result.succeed(text)
+    }
+  }
   // A writer's refusal is a value (a failure, `non-terminating` for one), never a crash: no stack trace is captured
   // for it, the most of a refusal's cost (6 µs → 0.2 µs). Restored before returning, whatever happens
   const limit = Error.stackTraceLimit
@@ -5353,20 +5368,8 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     return !negative ? text : parentheses ? "(" + text + ")" : "-" + text
   }
   const usual = !before && !parentheses
-  // 1-slot monomorphic cache for single-rung decimal units in usual layout
-  let lastUnit: UnitImpl | undefined = undefined
-  let lastTail = ""
-  let lastExpDelta = 0
   return (self) => {
     const from = self.unit as UnitImpl
-    if (from === lastUnit) {
-      const d = self.digits
-      if (typeof d === "number" && d % 10 !== 0) {
-        return digitsOf(d, self.exponent + lastExpDelta) + lastTail
-      }
-      const e = strip(d, self.exponent + lastExpDelta)
-      return digitsOf(strippedDigits, e) + lastTail
-    }
     const dimension = from.dimension
     // a value of a kind with its kind's view (quantity-spec D88); of none, with the view at hand
     const kind = from.kind
@@ -5397,9 +5400,10 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     if (from.decimal && target.decimal) {
       amount = amountOf(self.digits, exponentIn(self, target), decimals)
       if (usual && kind === undefined && precision === undefined && these.rungs.length === 1) {
-        lastUnit = from
-        lastTail = written === undefined ? "" : tail
-        lastExpDelta = from.exponent - target.exponent
+        lexicon.fastWriteUnit = from
+        lexicon.fastWriteTail = written === undefined ? "" : tail
+        lexicon.fastWriteExpDelta = from.exponent - target.exponent
+        lexicon.fastWriteDigits = digitsOf
       }
     } else {
       const e = convertDigits(self.digits, self.exponent, from, target)
