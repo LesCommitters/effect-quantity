@@ -780,6 +780,11 @@ class UnitImpl extends internal.Value {
   powers: Map<number, UnitImpl> | undefined = undefined
   // Its conversions to other units of its dimension, each reduced once (conversionOf)
   conversions: Map<UnitImpl, Conversion> | undefined = undefined
+  // 1-slot monomorphic caches for hot multiplyUnit and conversionOf loops
+  lastMulOther: UnitImpl | undefined = undefined
+  lastMulResult: UnitImpl | undefined = undefined
+  lastConvTo: UnitImpl | undefined = undefined
+  lastConv: Conversion | undefined = undefined
   // Its text, written once: units are interned
   text: string | undefined = undefined
   // The kind it names, if any (withKind); its twin naming none, the unit arithmetic reads; its twins naming a kind
@@ -1153,9 +1158,14 @@ export const multiplyUnit: {
   <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Multiply<A, B>>
   <A extends Exponents, B extends Exponents>(self: Unit<A>, that: Unit<B>): Unit<Dimension.Multiply<A, B>>
 } = dual(2, (self: UnitImpl, that: UnitImpl): Unit => {
+  if (self.lastMulOther === that) return self.lastMulResult!
   let products = self.products
   const cached = products?.get(that)
-  if (cached !== undefined) return cached
+  if (cached !== undefined) {
+    self.lastMulOther = that
+    self.lastMulResult = cached
+    return cached
+  }
   // Read before the dimension arithmetic: a value typed away fails here as the host's error, not as a reason
   const a = self.dimension
   const b = that.dimension
@@ -1170,6 +1180,8 @@ export const multiplyUnit: {
       factoredUnit(dimension, scale, self.numerator * that.numerator, self.denominator * that.denominator))) as UnitImpl
   if (products === undefined) products = self.products = new Map()
   internal.remember(products, productLimit, that, product)
+  self.lastMulOther = that
+  self.lastMulResult = product
   return product
 })
 
@@ -1781,7 +1793,18 @@ const compareValues = (self: QuantityImpl, that: QuantityImpl): -1 | 0 | 1 => {
   const x = self.unit as UnitImpl
   const y = that.unit as UnitImpl
   if (x.decimal && y.decimal) {
-    return compareAt(self.digits, self.exponent + x.exponent, that.digits, that.exponent + y.exponent)
+    const xd = self.digits
+    const yd = that.digits
+    if (typeof xd === "number" && typeof yd === "number") {
+      const diff = (self.exponent + x.exponent) - (that.exponent + y.exponent)
+      if (diff >= -15 && diff <= 15) {
+        const ax = diff > 0 ? xd * powersOfTen[diff]! : xd
+        const ay = diff < 0 ? yd * powersOfTen[-diff]! : yd
+        const r = ax - ay
+        if (Number.isSafeInteger(r)) return r < 0 ? -1 : r > 0 ? 1 : 0
+      }
+    }
+    return compareAt(xd, self.exponent + x.exponent, yd, that.exponent + y.exponent)
   }
   // Factors cross-multiplied: positive denominators keep the order
   return compareAt(
@@ -1817,8 +1840,13 @@ interface Conversion {
 }
 
 const conversionOf = (from: UnitImpl, to: UnitImpl): Conversion => {
+  if (from.lastConvTo === to) return from.lastConv!
   const cached = from.conversions?.get(to)
-  if (cached !== undefined) return cached
+  if (cached !== undefined) {
+    from.lastConvTo = to
+    from.lastConv = cached
+    return cached
+  }
   let p = from.numerator * to.denominator
   let q = from.denominator * to.numerator
   const g = gcd(p, q)
@@ -1846,6 +1874,8 @@ const conversionOf = (from: UnitImpl, to: UnitImpl): Conversion => {
   }
   const conversions = from.conversions ??= new Map()
   internal.remember(conversions, unitLimit, to, conversion)
+  from.lastConvTo = to
+  from.lastConv = conversion
   return conversion
 }
 
@@ -1856,6 +1886,10 @@ const scaleDigits = (d: Digits, e: number, c: Conversion): number | undefined =>
     // Exact while the product is a safe integer: a larger one takes the long path
     const x = d * c.pNumber
     if (Number.isSafeInteger(x)) {
+      if (c.rNumber === 1) {
+        convertedDigits = x
+        return e - c.k
+      }
       if (x % c.rNumber !== 0) return undefined
       convertedDigits = x / c.rNumber
       return e - c.k
@@ -2306,7 +2340,7 @@ const roundedIn = (self: QuantityImpl, unit: UnitImpl, scale: number, mode: Roun
 
 // `self + sign × that`, in `self`'s unit
 const addFast = (
-  target: UnitImpl,
+  target: Unit,
   xd: Digits,
   xe: number,
   yd: Digits,
@@ -5313,10 +5347,19 @@ const makeWriter = (lexicon: Lexicon): Writer => {
     return !negative ? text : parentheses ? "(" + text + ")" : "-" + text
   }
   const usual = !before && !parentheses
+  // 1-slot monomorphic cache for single-rung decimal units in usual layout
+  let lastUnit: UnitImpl | undefined = undefined
+  let lastTail = ""
+  let lastExpDelta = 0
   return (self) => {
-    const dimension = self.unit.dimension
+    const from = self.unit as UnitImpl
+    if (from === lastUnit) {
+      const e = strip(self.digits, self.exponent + lastExpDelta)
+      return digitsOf(strippedDigits, e) + lastTail
+    }
+    const dimension = from.dimension
     // a value of a kind with its kind's view (quantity-spec D88); of none, with the view at hand
-    const kind = self.unit.kind
+    const kind = from.kind
     const view = kind === undefined ? plain : viewFor(lexicon, kind)
     let these = kind === undefined ? choices.get(dimension) : choicesOf(view, dimension)
     if (these === undefined) these = internal.remember(choices, parsedLimit, dimension, choicesOf(plain, dimension))
@@ -5338,12 +5381,17 @@ const makeWriter = (lexicon: Lexicon): Writer => {
       }
     }
     const { tail, token: written, unit: target } = writtenOf(view, chosen)
-    const from = self.unit as UnitImpl
     const decimals = precision === undefined ? undefined : decimalsIn(precision, self, target)
     let amount: string
     inexact = false
-    if (from.decimal && target.decimal) amount = amountOf(self.digits, exponentIn(self, target), decimals)
-    else {
+    if (from.decimal && target.decimal) {
+      amount = amountOf(self.digits, exponentIn(self, target), decimals)
+      if (usual && kind === undefined && precision === undefined && these.rungs.length === 1) {
+        lastUnit = from
+        lastTail = written === undefined ? "" : tail
+        lastExpDelta = from.exponent - target.exponent
+      }
+    } else {
       const e = convertDigits(self.digits, self.exponent, from, target)
       if (e !== undefined) amount = amountOf(convertedDigits, e, decimals)
       else if (decimals !== undefined) {
