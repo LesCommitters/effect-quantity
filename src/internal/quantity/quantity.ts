@@ -780,11 +780,16 @@ class UnitImpl extends internal.Value {
   powers: Map<number, UnitImpl> | undefined = undefined
   // Its conversions to other units of its dimension, each reduced once (conversionOf)
   conversions: Map<UnitImpl, Conversion> | undefined = undefined
-  // 1-slot monomorphic caches for hot multiplyUnit and conversionOf loops
+  // 1-slot monomorphic caches for hot multiplyUnit, divideUnit, and conversionOf loops
   lastMulOther: UnitImpl | undefined = undefined
   lastMulResult: UnitImpl | undefined = undefined
+  lastDivOther: UnitImpl | undefined = undefined
+  lastDivResult: UnitImpl | undefined = undefined
   lastConvTo: UnitImpl | undefined = undefined
   lastConv: Conversion | undefined = undefined
+  // Factored units `this / d` for small safe-integer denominators `d` (quotientIn fast path)
+  smallDenomsArr: Array<UnitImpl | undefined> | undefined = undefined
+  smallDenoms: Map<number, UnitImpl> | undefined = undefined
   // Its text, written once: units are interned
   text: string | undefined = undefined
   // The kind it names, if any (withKind); its twin naming none, the unit arithmetic reads; its twins naming a kind
@@ -1518,34 +1523,137 @@ const gcdDigits = (x: Digits, y: Digits): Digits => demote(gcd(toBigInt(absDigit
 
 let quotientDigits: Digits = 0
 
+// Precomputed small powers of 2 and 5 for divideExactly (avoids Math.pow in hot loops)
+const powersOfTwo = [
+  1,
+  2,
+  4,
+  8,
+  16,
+  32,
+  64,
+  128,
+  256,
+  512,
+  1024,
+  2048,
+  4096,
+  8192,
+  16384,
+  32768,
+  65536,
+  131072,
+  262144,
+  524288,
+  1048576,
+  2097152,
+  4194304,
+  8388608,
+  16777216,
+  33554432
+]
+const powersOfFive = [
+  1,
+  5,
+  25,
+  125,
+  625,
+  3125,
+  15625,
+  78125,
+  390625,
+  1953125,
+  9765625,
+  48828125,
+  244140625,
+  1220703125,
+  6103515625,
+  30517578125,
+  152587890625,
+  762939453125,
+  3814697265625,
+  19073486328125,
+  95367431640625,
+  476837158203125,
+  2384185791015625
+]
+
+// Stashed reduced (num, den) from divideExactly when a safe-integer quotient does not terminate,
+// so quotientIn skips a redundant Euclidean GCD.
+let nonTermNum = 0
+let nonTermDen = 0
+
 // The quotient `x / y × 10^exponent` in `unit` when it has no finite decimal: the reduced numerator as the amount, the
 // denominator in the unit's factor. Exact, and a value for every pair of amounts: equal values, equal quotients
-const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome<Quantity, "out-of-range"> => {
-  let n: Digits
-  let d: bigint
-  if (typeof x === "number" && typeof y === "number") {
-    // Safe integers: reduced in doubles
-    let a = Math.abs(x)
-    let b = Math.abs(y)
-    while (b !== 0) {
-      const t = a % b
-      a = b
-      b = t
-    }
-    n = (y < 0 ? -x : x) / a
-    d = BigInt(Math.abs(y) / a)
-  } else {
-    let p = toBigInt(x)
-    let q = toBigInt(y)
-    if (q < bigZero) {
-      p = -p
-      q = -q
-    }
-    const g = gcd(p, q)
-    n = demote(p / g)
-    d = q / g
-  }
+const quotientIn = (
+  unit: Unit,
+  x: Digits,
+  y: Digits,
+  exponent: number,
+  hasReduced = false
+): Outcome<Quantity, "out-of-range"> => {
   const u = unit as UnitImpl
+  if (typeof x === "number" && typeof y === "number") {
+    let n: number
+    let dNum: number
+    if (hasReduced) {
+      n = nonTermNum
+      dNum = nonTermDen
+    } else {
+      let a = x < 0 ? -x : x
+      let b = y < 0 ? -y : y
+      while (b !== 0) {
+        const t = a % b
+        a = b
+        b = t
+      }
+      n = (y < 0 ? -x : x) / a
+      dNum = (y < 0 ? -y : y) / a
+    }
+    if (u.decimal) {
+      if (dNum < 64) {
+        let arr = u.smallDenomsArr
+        let cached = arr !== undefined ? arr[dNum] : undefined
+        if (cached === undefined) {
+          try {
+            cached = factoredUnit(u.dimension, u.exponent, bigOne, BigInt(dNum)) as UnitImpl
+          } catch {
+            return "out-of-range"
+          }
+          if (arr === undefined) arr = u.smallDenomsArr = new Array(64)
+          arr[dNum] = cached
+        }
+        return unchecked(cached, n, exponent)
+      }
+      let cached = u.smallDenoms?.get(dNum)
+      if (cached === undefined) {
+        try {
+          cached = factoredUnit(u.dimension, u.exponent, bigOne, BigInt(dNum)) as UnitImpl
+        } catch {
+          return "out-of-range"
+        }
+        const map = u.smallDenoms ??= new Map()
+        internal.remember(map, unitLimit, dNum, cached)
+      }
+      return unchecked(cached, n, exponent)
+    }
+    let factored: Unit
+    try {
+      factored = factoredUnit(u.dimension, u.exponent, u.numerator, u.denominator * BigInt(dNum))
+    } catch {
+      return "out-of-range"
+    }
+    return unchecked(factored, n, exponent)
+  }
+  let p = toBigInt(x)
+  let q = toBigInt(y)
+  if (q < bigZero) {
+    p = -p
+    q = -q
+  }
+  const g = gcd(p, q)
+  const n = demote(p / g)
+  const d = q / g
   let factored: Unit
   try {
     factored = factoredUnit(u.dimension, u.exponent, u.numerator, u.denominator * d)
@@ -1560,16 +1668,9 @@ const quotientIn = (unit: Unit, x: Digits, y: Digits, exponent: number): Outcome
 // or `undefined` when it does not terminate; `y` is not zero (every caller refuses a zero divisor first)
 const divideExactly = (x: Digits, y: Digits): number | undefined => {
   if (typeof x === "number" && typeof y === "number") {
-    // Safe integers: reduced in doubles; the reduced divisor is ±2^a × 5^b when the quotient terminates, and the
-    // quotient is then the reduced dividend times 2^(k - a) × 5^(k - b), exact while it stays a safe integer
-    let g = Math.abs(x)
-    let b = Math.abs(y)
-    while (b !== 0) {
-      const t = g % b
-      g = b
-      b = t
-    }
-    let d = Math.abs(y) / g
+    // Safe integers: strip 2s and 5s from |y| first so power-of-2/5 divisors skip GCD completely
+    const ay = y < 0 ? -y : y
+    let d = ay
     let twos = 0
     let fives = 0
     while (d % 2 === 0) {
@@ -1580,13 +1681,48 @@ const divideExactly = (x: Digits, y: Digits): number | undefined => {
       d /= 5
       fives++
     }
-    if (d !== 1) return undefined
-    const k = Math.max(twos, fives)
-    const n = (y < 0 ? -x : x) / g
-    const m = n * 2 ** (k - twos) * 5 ** (k - fives)
-    quotientDigits = Number.isSafeInteger(m)
+    let n: number
+    if (d === 1) {
+      n = y < 0 ? -x : x
+    } else {
+      let g = x < 0 ? -x : x
+      let b = d
+      while (b !== 0) {
+        const t = g % b
+        g = b
+        b = t
+      }
+      if (d !== g) {
+        // Non-terminating: also reduce any shared 2s and 5s for quotientIn
+        let a2 = x < 0 ? -x : x
+        let b2 = ay
+        if (g > 1) {
+          a2 /= g
+          b2 /= g
+        }
+        while (a2 % 2 === 0 && b2 % 2 === 0) {
+          a2 /= 2
+          b2 /= 2
+        }
+        while (a2 % 5 === 0 && b2 % 5 === 0) {
+          a2 /= 5
+          b2 /= 5
+        }
+        nonTermNum = (x < 0) !== (y < 0) ? -a2 : a2
+        nonTermDen = b2
+        return undefined
+      }
+      n = (y < 0 ? -x : x) / g
+    }
+    const k = twos >= fives ? twos : fives
+    const diff2 = k - twos
+    const diff5 = k - fives
+    const factor = (diff2 < powersOfTwo.length ? powersOfTwo[diff2] : 2 ** diff2) *
+      (diff5 < powersOfFive.length ? powersOfFive[diff5] : 5 ** diff5)
+    const m = n * factor
+    quotientDigits = m <= 9007199254740991 && m >= -9007199254740991
       ? m + 0
-      : demote(BigInt(n) * BigInt(2) ** BigInt(k - twos) * BigInt(5) ** BigInt(k - fives))
+      : demote(BigInt(n) * BigInt(2) ** BigInt(diff2) * BigInt(5) ** BigInt(diff5))
     return k
   }
   const g = gcdDigits(x, y)
@@ -2555,10 +2691,19 @@ export const divide: {
   ): Outcome<Quantity<Dimension.Divide<A, B>>, "division-by-zero" | "out-of-range">
 } = dual(2, (self: QuantityImpl, that: QuantityImpl): Outcome<Quantity, "division-by-zero" | "out-of-range"> => {
   if (signDigits(that.digits) === 0) return "division-by-zero"
-  const unit = divideUnit(self.unit, that.unit)
+  const su = self.unit as UnitImpl
+  const tu = that.unit as UnitImpl
+  let unit: Unit
+  if (su.lastDivOther === tu) {
+    unit = su.lastDivResult!
+  } else {
+    unit = divideUnit(su, tu)
+    su.lastDivOther = tu
+    su.lastDivResult = unit as UnitImpl
+  }
   const k = divideExactly(self.digits, that.digits)
   return k === undefined
-    ? quotientIn(unit, self.digits, that.digits, self.exponent - that.exponent)
+    ? quotientIn(unit, self.digits, that.digits, self.exponent - that.exponent, true)
     : unchecked(unit, quotientDigits, self.exponent - that.exponent - k)
 })
 
@@ -3040,12 +3185,24 @@ export const timesNumber: {
  * @since 0.1.0
  */
 export const ratio: Binary<"ratio"> = dual(2, (self: QuantityImpl, that: QuantityImpl) => {
+  const unit = self.unit as UnitImpl
+  const other = that.unit as UnitImpl
+  if (
+    unit === other || (unit.decimal && other.decimal && unit.dimension === other.dimension && unit.kind === other.kind)
+  ) {
+    const x = self.digits
+    const y = that.digits
+    if (signDigits(y) === 0) return "division-by-zero"
+    const gap = self.exponent - (that.exponent + other.exponent - unit.exponent)
+    const k = divideExactly(x, y)
+    return k === undefined ? quotientIn(one, x, y, gap, true) : unchecked(one, quotientDigits, gap - k)
+  }
   // The exponents' gap goes to the result's scale: aligning the amounts would cost its square in digits
   const gap = unalignedIn(self, that)
   if (signDigits(unalignedY) === 0) return "division-by-zero"
   const k = divideExactly(unalignedX, unalignedY)
   // A finite decimal: a plain decimal of `one`; else the reduced fraction, its denominator in the unit's factor
-  return k === undefined ? quotientIn(one, unalignedX, unalignedY, gap) : unchecked(one, quotientDigits, gap - k)
+  return k === undefined ? quotientIn(one, unalignedX, unalignedY, gap, true) : unchecked(one, quotientDigits, gap - k)
 })
 
 /**
@@ -3967,6 +4124,7 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
     if (first.unit !== unit) assertSameDimension(unit, first.unit)
     exponent = exponentIn(first, unit)
     let acc = 0
+    const MAX_SAFE = 9007199254740991
     for (; i < values.length; i++) {
       const q = values[i]
       let d = q.digits
@@ -3985,17 +4143,17 @@ const sumInto = <D extends Exponents>(unit: Unit<D>, values: ReadonlyArray<Quant
         if (e > exponent) {
           if (e - exponent > 15) break
           d = d * powersOfTen[e - exponent]
-          if (!Number.isSafeInteger(d)) break
+          if (d > MAX_SAFE || d < -MAX_SAFE) break
         } else {
           if (exponent - e > 15) break
           const scaled = acc * powersOfTen[exponent - e]
-          if (!Number.isSafeInteger(scaled)) break
+          if (scaled > MAX_SAFE || scaled < -MAX_SAFE) break
           acc = scaled
           exponent = e
         }
       }
       const r = acc + d
-      if (!Number.isSafeInteger(r)) break
+      if (r > MAX_SAFE || r < -MAX_SAFE) break
       acc = r
     }
     if (i === values.length) {

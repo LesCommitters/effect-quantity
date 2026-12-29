@@ -63,13 +63,17 @@ const writerSource = (notation: Notation): string | undefined => {
       out += t.slice(0, i)
       for (; i < w; i += 3) out += ${literal(group)} + t.slice(i, i + 3)`
   return `const written = new Map()
+  let lastDim, lastE
   return function write(self) {
-    // The unit written and what follows the amount, found once per dimension
-    let e = written.get(self.unit.dimension)
+    // The unit written and what follows the amount, found once per dimension (with 1-slot monomorphic cache)
+    const dim = self.unit.dimension
+    let e = dim === lastDim ? lastE : written.get(dim)
     if (e === undefined) {
       e = R.written(lexicon, self)
-      if (written.size < 1024) written.set(self.unit.dimension, e)
+      if (written.size < 1024) written.set(dim, e)
     }
+    lastDim = dim
+    lastE = e
     const d = self.digits
     // Units with a factor other than a power of ten convert exactly in the interpreted writer, as a kind's symbol is chosen
     if (typeof d !== "number" || !self.unit.decimal || !e.unit.decimal || self.unit.kind !== undefined) {
@@ -84,9 +88,8 @@ const writerSource = (notation: Notation): string | undefined => {
     if (f > 0) {
       if (f > 15) return R.fallback(lexicon, self)
       const p = R.powersOfTen[f]
-      whole = Math.trunc(m / p)
-      fraction = m - whole * p
-      if (fraction < 0) { whole -= 1; fraction += p } else if (fraction >= p) { whole += 1; fraction -= p }
+      fraction = m % p
+      whole = (m - fraction) / p
     }
     const t = \`\${whole}\`
     const w = t.length
