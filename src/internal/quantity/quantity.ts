@@ -1159,10 +1159,7 @@ export const one: Unit<{}> = uncheckedUnit(Dimension.dimensionless, 0)
  * @category math
  * @since 0.1.0
  */
-export const multiplyUnit: {
-  <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Multiply<A, B>>
-  <A extends Exponents, B extends Exponents>(self: Unit<A>, that: Unit<B>): Unit<Dimension.Multiply<A, B>>
-} = dual(2, (self: UnitImpl, that: UnitImpl): Unit => {
+const multiplyUnitImpl = (self: UnitImpl, that: UnitImpl): UnitImpl => {
   if (self.lastMulOther === that) return self.lastMulResult!
   let products = self.products
   const cached = products?.get(that)
@@ -1188,7 +1185,12 @@ export const multiplyUnit: {
   self.lastMulOther = that
   self.lastMulResult = product
   return product
-})
+}
+
+export const multiplyUnit: {
+  <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Multiply<A, B>>
+  <A extends Exponents, B extends Exponents>(self: Unit<A>, that: Unit<B>): Unit<Dimension.Multiply<A, B>>
+} = dual(2, multiplyUnitImpl)
 
 /**
  * Raises a unit to an integer power: the dimension's exponents and the unit's exponent
@@ -1279,10 +1281,13 @@ export const invertUnit = <A extends Exponents>(self: Unit<A>): Unit<Dimension.I
  * @category math
  * @since 0.1.0
  */
+const divideUnitImpl = (self: UnitImpl, that: UnitImpl): UnitImpl =>
+  multiplyUnitImpl(self, invertUnit(that) as unknown as UnitImpl)
+
 export const divideUnit: {
   <B extends Exponents>(that: Unit<B>): <A extends Exponents>(self: Unit<A>) => Unit<Dimension.Divide<A, B>>
   <A extends Exponents, B extends Exponents>(self: Unit<A>, that: Unit<B>): Unit<Dimension.Divide<A, B>>
-} = dual(2, (self: Unit, that: Unit): Unit => multiplyUnit(self, invertUnit(that)))
+} = dual(2, divideUnitImpl)
 
 /**
  * Provides structural equivalence for units: equal dimensions and exponents.
@@ -2623,7 +2628,7 @@ export const multiply: {
   2,
   (self: Quantity, that: Quantity): Quantity =>
     unchecked(
-      multiplyUnit(self.unit, that.unit),
+      multiplyUnitImpl(self.unit as UnitImpl, that.unit as UnitImpl),
       multiplyDigits((self as QuantityImpl).digits, (that as QuantityImpl).digits),
       (self as QuantityImpl).exponent + (that as QuantityImpl).exponent
     )
@@ -2697,7 +2702,7 @@ export const divide: {
   if (su.lastDivOther === tu) {
     unit = su.lastDivResult!
   } else {
-    unit = divideUnit(su, tu)
+    unit = divideUnitImpl(su, tu)
     su.lastDivOther = tu
     su.lastDivResult = unit as UnitImpl
   }
