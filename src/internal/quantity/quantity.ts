@@ -2566,7 +2566,17 @@ const add = (self: QuantityImpl, that: QuantityImpl, negate: boolean): Quantity 
  */
 export const sum: Keeping & Binary<"quantity"> = dual(
   2,
-  (self: Quantity, that: Quantity): Quantity => add(self as QuantityImpl, that as QuantityImpl, false)
+  (self: Quantity, that: Quantity): Quantity => {
+    const a = self as QuantityImpl
+    const b = that as QuantityImpl
+    if (
+      a.unit === b.unit && a.exponent === b.exponent && typeof a.digits === "number" && typeof b.digits === "number"
+    ) {
+      const r = a.digits + b.digits
+      if (r <= 9007199254740991 && r >= -9007199254740991) return unchecked(a.unit, r === 0 ? 0 : r, a.exponent)
+    }
+    return add(a, b, false)
+  }
 )
 
 /**
@@ -2590,7 +2600,17 @@ export const sum: Keeping & Binary<"quantity"> = dual(
  */
 export const subtract: Keeping & Binary<"quantity"> = dual(
   2,
-  (self: Quantity, that: Quantity): Quantity => add(self as QuantityImpl, that as QuantityImpl, true)
+  (self: Quantity, that: Quantity): Quantity => {
+    const a = self as QuantityImpl
+    const b = that as QuantityImpl
+    if (
+      a.unit === b.unit && a.exponent === b.exponent && typeof a.digits === "number" && typeof b.digits === "number"
+    ) {
+      const r = a.digits - b.digits
+      if (r <= 9007199254740991 && r >= -9007199254740991) return unchecked(a.unit, r === 0 ? 0 : r, a.exponent)
+    }
+    return add(a, b, true)
+  }
 )
 
 /**
