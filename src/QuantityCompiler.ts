@@ -58,6 +58,7 @@ const writerSource = (notation: Notation): string | undefined => {
     }`
   const group = notation.group
   const decLit = literal(notation.decimal)
+  const grpLit = literal(group)
   const formatOut = group === ""
     ? `const sign = negative ? "-" : ""
     if (f > 0) {
@@ -66,29 +67,26 @@ const writerSource = (notation: Notation): string | undefined => {
     }
     return \`\${sign}\${whole}\${e.tail}\``
     : `const sign = negative ? "-" : ""
-    let intStr
-    if (whole < 1000) {
-      intStr = \`\${whole}\`
-    } else if (whole < 1000000) {
+    const tail = f > 0
+      ? \`\${${decLit}}\${fraction >= R.powersOfTen[f - 1] ? fraction : \`\${fraction}\`.padStart(f, "0")}\${e.tail}\`
+      : e.tail
+    if (whole < 1000) return \`\${sign}\${whole}\${tail}\`
+    if (whole < 1000000) {
       const g0 = whole % 1000
-      intStr = \`\${(whole - g0) / 1000}\${${literal(group)}}\${R.pad3[g0]}\`
-    } else if (whole < 1000000000) {
+      return \`\${sign}\${(whole - g0) / 1000}\${${grpLit}}\${R.pad3[g0]}\${tail}\`
+    }
+    if (whole < 1000000000) {
       const g0 = whole % 1000
       const q1 = (whole - g0) / 1000
       const g1 = q1 % 1000
-      intStr = \`\${(q1 - g1) / 1000}\${${literal(group)}}\${R.pad3[g1]}\${${literal(group)}}\${R.pad3[g0]}\`
-    } else {
-      const t = \`\${whole}\`
-      const w = t.length
-      let i = w % 3 || 3
-      intStr = t.slice(0, i)
-      for (; i < w; i += 3) intStr += ${literal(group)} + t.slice(i, i + 3)
+      return \`\${sign}\${(q1 - g1) / 1000}\${${grpLit}}\${R.pad3[g1]}\${${grpLit}}\${R.pad3[g0]}\${tail}\`
     }
-    if (f > 0) {
-      const fracStr = fraction >= R.powersOfTen[f - 1] ? \`\${fraction}\` : \`\${fraction}\`.padStart(f, "0")
-      return \`\${sign}\${intStr}\${${decLit}}\${fracStr}\${e.tail}\`
-    }
-    return \`\${sign}\${intStr}\${e.tail}\``
+    const t = \`\${whole}\`
+    const w = t.length
+    let i = w % 3 || 3
+    let intStr = t.slice(0, i)
+    for (; i < w; i += 3) intStr += ${grpLit} + t.slice(i, i + 3)
+    return \`\${sign}\${intStr}\${tail}\``
   return `const written = new Map()
   let lastDim, lastE
   return function write(self) {

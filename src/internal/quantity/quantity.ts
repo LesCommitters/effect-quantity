@@ -3531,6 +3531,21 @@ const roundTo = (
   quantum: QuantityImpl,
   mode: RoundingMode
 ): Outcome<Quantity, "out-of-domain" | "inexact"> => {
+  if (
+    self.unit === quantum.unit &&
+    quantum.digits === 1 &&
+    typeof self.digits === "number"
+  ) {
+    checkMode(mode)
+    const diff = quantum.exponent - self.exponent
+    if (diff <= 0) return self
+    if (diff <= 15) {
+      const p = powersOfTen[diff]
+      inexact = false
+      const q = divideDigits(self.digits, p, mode)
+      return inexact ? "inexact" : unchecked(self.unit, q, quantum.exponent)
+    }
+  }
   const e = alignQuantum(self, quantum)
   if (e === undefined) return "out-of-domain"
   const step = alignedY
