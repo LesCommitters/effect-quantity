@@ -131,10 +131,10 @@ class PointImpl {
   // The point denoted, worked out once when the point is made: a point too far from its scale's origin to be
   // denoted exactly is refused then, so equality, hashing and order never fail
   readonly denoted: Quantity.Quantity
-  constructor(scale: Scale, offset: Quantity.Quantity) {
+  constructor(scale: Scale, offset: Quantity.Quantity, denoted?: Quantity.Quantity) {
     this.scale = scale
     this.offset = offset
-    this.denoted = unchecked.sum(offset, scale.origin)
+    this.denoted = denoted ?? unchecked.sum(offset, scale.origin)
   }
   declare readonly [TypeId]: { readonly _D: (_: never) => any };
   [Equal.symbol](that: unknown): boolean {
@@ -378,6 +378,17 @@ export const convert: {
 } = dual(
   2,
   (self: Point, scale: Scale): Quantity.Outcome<Point, "non-terminating" | "out-of-domain"> => {
+    if (self.scale === scale) return self
+    if (scale.origin.unit === scale.unit) {
+      const denoted = (self as unknown as PointImpl).denoted
+      const absInScale = unchecked.convert(denoted, scale.unit)
+      if (typeof absInScale === "string") return absInScale
+      const offset = unchecked.subtract(absInScale, scale.origin)
+      if (scale.lowest === undefined || scale.lowest === self.scale.lowest) {
+        return new PointImpl(scale, offset, denoted) as unknown as Point
+      }
+      return pointIn(scale, offset)
+    }
     const offset = unchecked.convert(fromOrigin(self, scale), scale.unit)
     return typeof offset === "string" ? offset : pointIn(scale, offset)
   }
