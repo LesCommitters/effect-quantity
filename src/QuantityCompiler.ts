@@ -57,11 +57,38 @@ const writerSource = (notation: Notation): string | undefined => {
         : ""
     }`
   const group = notation.group
-  const integer = group === ""
-    ? `out += t`
-    : `let i = w % 3 || 3
-      out += t.slice(0, i)
-      for (; i < w; i += 3) out += ${literal(group)} + t.slice(i, i + 3)`
+  const decLit = literal(notation.decimal)
+  const formatOut = group === ""
+    ? `const sign = negative ? "-" : ""
+    if (f > 0) {
+      const fracStr = fraction >= R.powersOfTen[f - 1] ? \`\${fraction}\` : \`\${fraction}\`.padStart(f, "0")
+      return \`\${sign}\${whole}\${${decLit}}\${fracStr}\${e.tail}\`
+    }
+    return \`\${sign}\${whole}\${e.tail}\``
+    : `const sign = negative ? "-" : ""
+    let intStr
+    if (whole < 1000) {
+      intStr = \`\${whole}\`
+    } else if (whole < 1000000) {
+      const g0 = whole % 1000
+      intStr = \`\${(whole - g0) / 1000}\${${literal(group)}}\${R.pad3[g0]}\`
+    } else if (whole < 1000000000) {
+      const g0 = whole % 1000
+      const q1 = (whole - g0) / 1000
+      const g1 = q1 % 1000
+      intStr = \`\${(q1 - g1) / 1000}\${${literal(group)}}\${R.pad3[g1]}\${${literal(group)}}\${R.pad3[g0]}\`
+    } else {
+      const t = \`\${whole}\`
+      const w = t.length
+      let i = w % 3 || 3
+      intStr = t.slice(0, i)
+      for (; i < w; i += 3) intStr += ${literal(group)} + t.slice(i, i + 3)
+    }
+    if (f > 0) {
+      const fracStr = fraction >= R.powersOfTen[f - 1] ? \`\${fraction}\` : \`\${fraction}\`.padStart(f, "0")
+      return \`\${sign}\${intStr}\${${decLit}}\${fracStr}\${e.tail}\`
+    }
+    return \`\${sign}\${intStr}\${e.tail}\``
   return `const written = new Map()
   let lastDim, lastE
   return function write(self) {
@@ -91,14 +118,7 @@ const writerSource = (notation: Notation): string | undefined => {
       fraction = m % p
       whole = (m - fraction) / p
     }
-    const t = \`\${whole}\`
-    const w = t.length
-    let out = negative ? "-" : ""
-    ${integer}
-    if (f > 0) out += ${
-    literal(notation.decimal)
-  } + (fraction >= R.powersOfTen[f - 1] ? \`\${fraction}\` : \`\${fraction}\`.padStart(f, "0"))
-    return out + e.tail
+    ${formatOut}
   }`
 }
 
