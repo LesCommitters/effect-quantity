@@ -2489,12 +2489,17 @@ const addFast = (
   negate: boolean
 ): Quantity => {
   if (typeof xd === "number" && typeof yd === "number") {
-    const diff = xe - ye
-    if (diff >= -15 && diff <= 15) {
-      const ax = diff > 0 ? xd * powersOfTen[diff]! : xd
-      const ay = diff < 0 ? yd * powersOfTen[-diff]! : yd
-      const r = negate ? ax - ay : ax + ay
-      if (Number.isSafeInteger(r)) return unchecked(target, r === 0 ? 0 : r, diff > 0 ? ye : xe)
+    if (xe === ye) {
+      const r = negate ? xd - yd : xd + yd
+      if (r <= 9007199254740991 && r >= -9007199254740991) return unchecked(target, r === 0 ? 0 : r, xe)
+    } else {
+      const diff = xe - ye
+      if (diff >= -15 && diff <= 15) {
+        const ax = diff > 0 ? xd * powersOfTen[diff]! : xd
+        const ay = diff < 0 ? yd * powersOfTen[-diff]! : yd
+        const r = negate ? ax - ay : ax + ay
+        if (Number.isSafeInteger(r)) return unchecked(target, r === 0 ? 0 : r, diff > 0 ? ye : xe)
+      }
     }
   }
   const e = alignAt(xd, xe, yd, ye)

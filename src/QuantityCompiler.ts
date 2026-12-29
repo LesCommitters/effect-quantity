@@ -67,26 +67,43 @@ const writerSource = (notation: Notation): string | undefined => {
     }
     return \`\${sign}\${whole}\${e.tail}\``
     : `const sign = negative ? "-" : ""
-    const tail = f > 0
-      ? \`\${${decLit}}\${fraction >= R.powersOfTen[f - 1] ? fraction : \`\${fraction}\`.padStart(f, "0")}\${e.tail}\`
-      : e.tail
-    if (whole < 1000) return \`\${sign}\${whole}\${tail}\`
+    if (f > 0) {
+      const fracStr = fraction >= R.powersOfTen[f - 1] ? fraction : \`\${fraction}\`.padStart(f, "0")
+      if (whole < 1000) return \`\${sign}\${whole}\${${decLit}}\${fracStr}\${e.tail}\`
+      if (whole < 1000000) {
+        const g0 = whole % 1000
+        return \`\${sign}\${(whole - g0) / 1000}\${${grpLit}}\${R.pad3[g0]}\${${decLit}}\${fracStr}\${e.tail}\`
+      }
+      if (whole < 1000000000) {
+        const g0 = whole % 1000
+        const q1 = (whole - g0) / 1000
+        const g1 = q1 % 1000
+        return \`\${sign}\${(q1 - g1) / 1000}\${${grpLit}}\${R.pad3[g1]}\${${grpLit}}\${R.pad3[g0]}\${${decLit}}\${fracStr}\${e.tail}\`
+      }
+      const t = \`\${whole}\`
+      const w = t.length
+      let i = w % 3 || 3
+      let intStr = t.slice(0, i)
+      for (; i < w; i += 3) intStr += ${grpLit} + t.slice(i, i + 3)
+      return \`\${sign}\${intStr}\${${decLit}}\${fracStr}\${e.tail}\`
+    }
+    if (whole < 1000) return \`\${sign}\${whole}\${e.tail}\`
     if (whole < 1000000) {
       const g0 = whole % 1000
-      return \`\${sign}\${(whole - g0) / 1000}\${${grpLit}}\${R.pad3[g0]}\${tail}\`
+      return \`\${sign}\${(whole - g0) / 1000}\${${grpLit}}\${R.pad3[g0]}\${e.tail}\`
     }
     if (whole < 1000000000) {
       const g0 = whole % 1000
       const q1 = (whole - g0) / 1000
       const g1 = q1 % 1000
-      return \`\${sign}\${(q1 - g1) / 1000}\${${grpLit}}\${R.pad3[g1]}\${${grpLit}}\${R.pad3[g0]}\${tail}\`
+      return \`\${sign}\${(q1 - g1) / 1000}\${${grpLit}}\${R.pad3[g1]}\${${grpLit}}\${R.pad3[g0]}\${e.tail}\`
     }
     const t = \`\${whole}\`
     const w = t.length
     let i = w % 3 || 3
     let intStr = t.slice(0, i)
     for (; i < w; i += 3) intStr += ${grpLit} + t.slice(i, i + 3)
-    return \`\${sign}\${intStr}\${tail}\``
+    return \`\${sign}\${intStr}\${e.tail}\``
   return `const written = new Map()
   let lastDim, lastE
   return function write(self) {
