@@ -381,9 +381,8 @@ export const convert: {
     if (self.scale === scale) return self
     if (scale.origin.unit === scale.unit) {
       const denoted = (self as unknown as PointImpl).denoted
-      const absInScale = unchecked.convert(denoted, scale.unit)
-      if (typeof absInScale === "string") return absInScale
-      const offset = unchecked.subtract(absInScale, scale.origin)
+      const offset = unchecked.convertAndSubtract(denoted, scale.unit, scale.origin)
+      if (typeof offset === "string") return offset
       if (scale.lowest === undefined || scale.lowest === self.scale.lowest) {
         return new PointImpl(scale, offset, denoted) as unknown as Point
       }

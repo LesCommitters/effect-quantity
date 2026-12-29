@@ -5774,6 +5774,18 @@ export const unchecked$ = unchecked
 export const digitCount$ = digitCount
 export const compareValues$ = compareValues
 export const roundedIn$ = roundedIn
+export const convertAndSubtract$ = (
+  self: Quantity,
+  unit: Unit,
+  origin: Quantity
+): Outcome<Quantity, "non-terminating"> => {
+  const s = self as QuantityImpl
+  const o = origin as QuantityImpl
+  const e = convertDigits(s.digits, s.exponent, s.unit as UnitImpl, unit as UnitImpl)
+  if (e === undefined) return "non-terminating"
+  return addFast(kept(unit, s.unit), convertedDigits, e, o.digits, o.exponent, true)
+}
+
 export const add$ = add
 export const groupDigits$ = groupDigits
 export const interpretedWriter$ = interpretedWriter
