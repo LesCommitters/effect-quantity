@@ -30,7 +30,7 @@ temperatures. With effect-quantity none of that happens silently:
   boundaries.
 - **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
   an open conformance suite of over 100,000 cases derived from the mathematics and physics of quantities, and agree
-  with every one. Its Lean 4 sibling, [quantity](https://github.com/LesCommitters/quantity), is held to the same
+  with every one. Its Lean 4 sibling, [lean-quantity](https://github.com/LesCommitters/lean-quantity), is held to the same
   suite.
 
 ```ts
