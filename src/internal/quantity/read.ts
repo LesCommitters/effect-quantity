@@ -191,7 +191,11 @@ const readSimple = (lexicon: Lexicon, input: string): Quantity | undefined => {
   let unit: Unit
   if (
     last !== undefined && last.length === ulen &&
-    (ulen === 1 ? first === last.charCodeAt(0) : input.endsWith(last))
+    (ulen === 1
+      ? first === last.charCodeAt(0)
+      : ulen === 2
+      ? first === last.charCodeAt(0) && input.charCodeAt(i + 2) === last.charCodeAt(1)
+      : input.endsWith(last))
   ) unit = lexicon.lastUnits![uslot]!
   else {
     if (i + 1 >= length || isSpaceCode(first) || first === 0xD7 || first === 0xB7 || first === 42) return undefined
