@@ -3779,7 +3779,7 @@ const allocateIn = (
     for (let i = 0; i < n; i++) if ((weights[i] as number) > largest) largest = weights[i] as number
   }
   if (typeof size === "number" && typeof total === "number" && Number.isSafeInteger(size * largest)) {
-    // Every product a safe integer: shares and remainders in doubles
+    // Every product a safe integer: shares and remainders in doubles (zero BigInt / given-array fast path)
     let rest = size
     for (let i = 0; i < n; i++) {
       const exact = size * (weights[i] as number)
@@ -3788,7 +3788,61 @@ const allocateIn = (
       rests[i] = exact - share * total
       rest -= share
     }
-    left = rest
+    if (rest > 0) {
+      if (rest === 1) {
+        let best = 0
+        let bestRem = rests[0] as number
+        for (let i = 1; i < n; i++) {
+          const r = rests[i] as number
+          if (r > bestRem) {
+            bestRem = r
+            best = i
+          }
+        }
+        shares[best] = (shares[best] as number) + 1
+      } else if (rest === n - 1) {
+        let worst = 0
+        let worstRem = rests[0] as number
+        for (let i = 1; i < n; i++) {
+          const r = rests[i] as number
+          if (r <= worstRem) {
+            worstRem = r
+            worst = i
+          }
+        }
+        for (let i = 0; i < n; i++) {
+          if (i !== worst) shares[i] = (shares[i] as number) + 1
+        }
+      } else if (rest <= 8) {
+        const given: Array<boolean> = new Array(n).fill(false)
+        for (let k = 0; k < rest; k++) {
+          let best = -1
+          for (let i = 0; i < n; i++) {
+            if (!given[i] && (best === -1 || (rests[i] as number) > (rests[best] as number))) best = i
+          }
+          given[best] = true
+          shares[best] = (shares[best] as number) + 1
+        }
+      } else {
+        const order = Array.from({ length: n }, (_, i) => i).sort((i, j) =>
+          ((rests[j] as number) - (rests[i] as number)) || i - j
+        )
+        for (let k = 0; k < rest; k++) shares[order[k]] = (shares[order[k]] as number) + 1
+      }
+    }
+    const parts: Array<Quantity> = new Array(n)
+    if (step === 1) {
+      for (let i = 0; i < n; i++) {
+        const s = shares[i] as number
+        parts[i] = unchecked(unit, negative ? (s === 0 ? 0 : -s) : s, e)
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        const s = shares[i] as number
+        parts[i] = unchecked(unit, multiplyDigits(negative ? -s : s, step), e)
+      }
+    }
+    return parts
   } else {
     for (let i = 0; i < n; i++) {
       const exact = multiplyDigits(size, weights[i])
