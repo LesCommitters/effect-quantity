@@ -3,6 +3,17 @@
 The library follows [quantity-spec](https://github.com/LesCommitters/quantity-spec): each release names the version whose
 whole suite it agrees with. Until 1.0, a minor version may change behaviour; each such change is listed here.
 
+## 0.9.2
+
+Agrees with every case and property of quantity-spec 0.11.2.
+
+### Performance
+
+- Fast unboxed `Number` arithmetic paths for `sum`, `subtract`, `multiply`, `divide`, `convert`, `round`, `ratio`,
+  `allocate`, and `QuantityPoint.convert` (fused `convertAndSubtract$` eliminating intermediate allocations).
+- Compiled codec hot paths: inline 1–4 char unit lookup in `readSimple`, compact grouped decimal writer in
+  `QuantityCompiler`, and fast zero-allocation formatting.
+
 ## 0.9.1
 
 ### Changed
